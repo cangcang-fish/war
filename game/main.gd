@@ -4,6 +4,7 @@ const Campaign=preload("core/campaign.gd")
 const Board=preload("core/board.gd")
 const Legion=preload("core/legion.gd")
 const HUD=preload("view/hud.gd")
+const Guide=preload("view/field_guide.gd")
 const Continent=preload("view/continent.gd")
 const Terrain=preload("view/terrain.gd")
 const INK=HUD.INK
@@ -16,6 +17,7 @@ const ACTIVE=Color("17615e")
 var w=Campaign.new()
 var b=Board.new()
 var atlas=preload("view/atlas.gd").new()
+var guide
 var return_mode=""
 var default_preset=preload("core/catalog.gd").new().profile
 var new_preset=default_preset
@@ -70,6 +72,15 @@ func _ready():
 func verify_package():
 	set_process(false)
 	var ok=b.db.units.size()==112 and b.counts==[50,50] and field.models.used.size()==100
+	var prior_tick=b.tick
+	show_guide()
+	if mode!="guide": ok=false
+	else:
+		for i in 4:
+			guide.show_page(i)
+			guide.flip()
+		guide.close()
+	if mode!="battle" or b.tick!=prior_tick: ok=false
 	var count=0
 	var monarchs=0
 	for code in b.db.units:
@@ -115,7 +126,7 @@ func verify_package():
 		if not field.models.prepare("N%02d"%i): ok=false
 	if field.road.get_child_count()==0: ok=false
 	if ok and count==108 and monarchs==4:
-		print("PACKAGE_OK profile=",default_preset," units=",count," kings=",monarchs," sizes=24/36/48 roads=35/54/72 neutral=11 gold=530 legacy=420 scenery=dusk")
+		print("PACKAGE_OK profile=",default_preset," units=",count," kings=",monarchs," sizes=24/36/48 roads=35/54/72 neutral=11 gold=530 legacy=420 scenery=dusk guide=4")
 		get_tree().quit(0)
 	else:
 		printerr("PACKAGE_FAILED models=",count)
@@ -135,6 +146,20 @@ func close_atlas():
 		field.hide()
 		map_ui()
 	else: menu()
+
+func show_guide():
+	if mode not in ["menu","map","battle"]: return
+	if mode=="battle" and b.dragging: return
+	if mode=="map" and is_instance_valid(map_view) and map_view.moving: return
+	guide=Guide.new()
+	guide.closed.connect(close_guide,CONNECT_ONE_SHOT)
+	guide.open(ui,mode)
+	mode="guide"
+
+func close_guide():
+	if mode!="guide": return
+	mode=guide.previous
+	guide=null
 
 func exercise(large,formation=false):
 	training=true
@@ -194,7 +219,7 @@ func battle_ui():
 		labels[k]=text
 	marker=ui.rect(0,0,118,106,Color("4025ccff"),ICE)
 	marker.hide()
-	ui.label("增 援",19,755,125,38,24,GOLD)
+	ui.button("手册  F1",21,749,118,38,show_guide,Color("1c3a4e"),GOLD,17)
 	hp_btn=ui.button("血条 开 · H" if field.health_bars else "血条 关 · H",21,795,118,32,toggle_vitals,Color("1c3a4e"),MUTED,14)
 	ui.button("兵种图鉴",21,835,118,41,open_atlas,Color("1c3a4e"),ICE,17)
 	var cards=ui.list_area(154,752,1064,135,false)
@@ -333,6 +358,15 @@ func point(k):
 	else: hint.text="此处不可部署"
 
 func _input(event):
+	if mode=="guide":
+		if event is InputEventKey:
+			get_viewport().set_input_as_handled()
+			if event.pressed and not event.echo: guide.handle(event.keycode)
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F1:
+		show_guide()
+		if mode=="guide": get_viewport().set_input_as_handled()
+		return
 	if mode=="atlas":
 		atlas.handle(event)
 		return
@@ -443,6 +477,7 @@ func menu():
 	ui.rect(0,0,1440,900,Color("071728cd"),Color.TRANSPARENT,0)
 	ui.rect(98,59,1244,782,Color("0d1f2fdb"),Color("867754"),12)
 	ui.label("军  团  征  战",120,69,1200,80,48,GOLD)
+	ui.button("行军手册    F1",1100,87,176,43,show_guide,Color("213d50"),GOLD,17).name="OpenGuide"
 	var chosen=campaign_scales[campaign_players-2]
 	for j in campaign_scales.size():
 		var entry=campaign_scales[j]
@@ -648,7 +683,7 @@ func map_ui():
 	if not p.has("tax_lands"): income_line="旧战役    每城 %d 金    收入从下回合起记录"%w.economy.per_city
 	ui.rect(0,0,1440,900,INK,Color.TRANSPARENT,0)
 	ui.rect(0,0,1440,74,Color("152c3b"),Color("35484a"),0)
-	ui.label("军团征战",19,6,147,60,27,GOLD)
+	ui.button("行军手册  F1",19,14,147,46,show_guide,Color("213d50"),GOLD,17)
 	ui.label("第 %d 轮    ·    %s    ·    %d / %d 城"%( [w.cycle,w.cfg.races[w.player],owned,n]),184,4,320,34,20,HUD.PALE,0)
 	ui.label(income_line,184,36,450,28,16,MUTED,0)
 	ui.label("%d 金"%p.gold,517,6,130,35,22,GOLD)

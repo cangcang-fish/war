@@ -1,0 +1,172 @@
+extends Control
+# A modal overlay. Examples own only their UI and never write to a campaign,
+# the active hand, the battle clock, or the simulation random streams.
+signal closed
+const HUD=preload("hud.gd")
+const GOLD=HUD.GOLD
+const PAPER=HUD.PALE
+const ICE=HUD.ICE
+const LIGHT=HUD.MUTED
+const PINK=HUD.PINK
+const SEA=Color("102938")
+const EDGE=Color("425968")
+const TEAL=Color("185b5a")
+const CHAPTERS=["首次出征","布阵与增援","战损与晋升","地块与统一"]
+const TITLE=["拿下第一座邻城","把援军送到需要的地方","带着老兵打下一仗","守住通往龙巢的路"]
+const HOTKEYS=["K  定位国王      Home  全图      滚轮  缩放      拖动  平移",
+	"空格  暂停      Esc  取消拖牌      H  血条      F  特效",
+	"战后结算  返回地图      上场战报  查看军团去向",
+	"收支  查看开销      图鉴  对照原案      选王  返回主菜单"]
+const TEXT=[
+	[
+		["先招兵，再出发","新战役首回合有 530 金。点自己的主城，切到「招募」，买两张一阶牌。各城共享手牌。"],
+		["沿橙色道路进攻","点与国王相邻的中立城，再点「出兵攻城」。每回合 2 点行动力，行军一步用 1 点，攻城用 2 点。"],
+		["冲锋前检查阵形","把手牌拖到空格，点「开战」。赢下攻城战后，国王随军进入新城。占城收益从下次收税起计算。"]
+	],[
+		["前排扛住，后排输出","我方可用 A 至 D 列，近战靠 D，远程靠后。开战前拖军团换位。国王不能进备战列，也不能被替换。"],
+		["空位优先补同排","最左的六格可放备战军团。有空位就入场，同排优先，再找最近一排。即使士兵走远，格位仍属于原团。"],
+		["替换前看清代价","战中把手牌拖到普通军团格上可替换。旧团继续打完这场，战后离队。拖牌时减速至半速，暂停时保持暂停。"]
+	],[
+		["伤势带到下一战","战后只留下存活的士兵。点城池的「部队」页为幸存军团补给。全灭或被替换的军团无法买回原有经验。"],
+		["补给只补缺口","费用为损失战力对应金价的八成，向上取整。可逐团补给，也能用「全补」恢复当前城的部队。"],
+		["同一条路线逐阶晋升","交战并存活的可晋升军团每战最多得 1 经验。各阶分别需要 2、3、4、5 经验，晋升时恢复满编。"]
+	],[
+		["城外的菱形是栖息地","先夺城，再花 80 金占领地块。两种生物每轮合计限购一团，另付卡价。已买到的军团不会因失城消失。"],
+		["中型与大型有龙巢","国王驻己方核心城，用 2 点行动力占领龙巢。古龙 540 金，全图每 3 轮恢复一只，每方最多同时拥有一只。"],
+		["统一全部城池","盟友不共享胜利，剩两方时自动解盟。失去最后一城后，有可用兵力才有机会反攻。守方同灭也能保城。"]
+	]
+]
+const ACTION=["假设攻城获胜","演示同排补位","演示一次补给","演示占领龙巢"]
+const BACK=["回到首回合","回到补位前","回到补给前","回到占领前"]
+var hud
+var chapter=0
+var stepped=false
+var previous=""
+
+func open(ui,origin):
+	hud=ui
+	previous=origin
+	mouse_filter=Control.MOUSE_FILTER_STOP
+	mouse_force_pass_scroll_events=false
+	hud.place(self,0,0,1440,900)
+	show_page(1 if origin=="battle" else 0)
+
+func text_line(value,x,y,w,h,size=18,tint=PAPER,align=0):
+	return hud.label(value,x,y,w,h,size,tint,align,self)
+
+func box(x,y,w,h,color,border=Color.TRANSPARENT,radius=5):
+	return hud.rect(x,y,w,h,color,border,radius,self)
+
+func action(title,x,y,w,h,cb,color=SEA,tint=ICE):
+	return hud.button(title,x,y,w,h,cb,color,tint,18,self)
+
+func close():
+	if get_parent()==null: return
+	get_parent().remove_child(self)
+	closed.emit()
+	queue_free()
+
+func handle(key):
+	match key:
+		KEY_F1,KEY_ESCAPE: close()
+		KEY_LEFT: show_page(posmod(chapter-1,4))
+		KEY_RIGHT: show_page((chapter+1)%4)
+		KEY_ENTER,KEY_KP_ENTER: flip()
+
+func flip():
+	stepped=not stepped
+	build()
+
+func show_page(index):
+	chapter=index
+	stepped=false
+	build()
+
+func build():
+	for node in get_children():
+		remove_child(node)
+		node.queue_free()
+	box(0,0,1440,900,Color("030b15d9"),Color.TRANSPARENT,0)
+	box(107,62,1226,776,Color("0e1e2e"),Color("9f865a"),12)
+	text_line("行军手册",158,94,236,52,33,GOLD)
+	text_line("按左右键翻页，回车演示。示例不会改变本局。",389,98,676,49,17,LIGHT)
+	action("返回    Esc",1113,96,166,48,close,TEAL,GOLD).name="CloseGuide"
+	for i in 4:
+		var current=chapter==i
+		var tab=action("%02d      %s"%[i+1,CHAPTERS[i]],157+284*i,171,270,53,show_page.bind(i),TEAL if current else SEA,GOLD if current else PAPER)
+		tab.name="Page%d"%i
+		if current: box(171+284*i,221,242,3,GOLD)
+	text_line(TITLE[chapter],158,246,1088,54,29,PAPER)
+	box(157,320,504,383,Color("122d40"),EDGE,9)
+	for i in 3:
+		var y=310+i*134
+		var entry=TEXT[chapter][i]
+		text_line("0%d"%(i+1),705,y,44,38,20,GOLD)
+		text_line(entry[0],751,y,525,38,21,GOLD)
+		var desc=text_line(entry[1],752,y+40,520,88,18,PAPER)
+		desc.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		desc.vertical_alignment=VERTICAL_ALIGNMENT_TOP
+		desc.name="Description%d"%i
+	match chapter:
+		0: march()
+		1: reserve()
+		2: heal()
+		3: lair()
+	action(BACK[chapter] if stepped else ACTION[chapter],243,624,332,54,flip,TEAL,GOLD).name="TryStep"
+	box(157,729,1122,1,EDGE)
+	text_line(HOTKEYS[chapter],158,746,898,55,17,LIGHT)
+	var last=chapter==3
+	action("返回游戏" if last else "下一页    →",1082,751,197,47,close if last else show_page.bind(chapter+1),SEA,PAPER).name="ContinueGuide"
+
+func city(x,y,title,ours,king):
+	var tint=ICE if ours else GOLD
+	var base=TEAL if ours else Color("59452d")
+	box(x-61,y-42,122,84,base,tint,7)
+	if king:
+		box(x-34,y-64,68,29,GOLD)
+		text_line("国王",x-34,y-64,68,29,15,HUD.INK,1)
+	text_line(title,x-60,y-25,120,56,19,PAPER,1)
+
+func march():
+	text_line("新战役    /    攻城示例",184,341,433,36,17,LIGHT)
+	box(304,463,214,4,ICE if stepped else GOLD)
+	city(276,465,"主城",true,not stepped)
+	city(540,465,"邻城",stepped,stepped)
+	text_line("已占领" if stepped else "2 点",343,414,131,40,18,ICE if stepped else GOLD,1)
+	text_line("2 城    下回合收入 310 金" if stepped else "1 城    本轮收入 230 金",176,547,465,42,21,PAPER,1)
+
+func reserve():
+	for x in 9:
+		var px=184+x*50
+		var tone=ICE if x<5 else (LIGHT if x==5 else PINK)
+		text_line("备" if x==0 else char(64+x),px,337,46,34,17,tone,1)
+		for y in 6:
+			var py=373+y*32
+			var fill=Color("193f5a") if x<5 else (Color("20313b") if x==5 else Color("502f38"))
+			if x==0: fill=TEAL
+			var target=x==4 and y==2
+			var incoming=(x==0 and y==2 and not stepped) or (target and stepped)
+			if incoming: fill=GOLD
+			box(px,py,46,28,fill,GOLD if target else Color.TRANSPARENT,3)
+			var mark="援" if incoming else ("空" if target else ("王" if x==2 and y==3 else ""))
+			if not mark.is_empty(): text_line(mark,px,py,46,28,16,HUD.INK if incoming else GOLD,1)
+	text_line("备 3 进入 D3，原备战格腾空" if stepped else "D3 失守，备 3 等待补位",181,574,458,31,17,PAPER,1)
+
+func heal():
+	text_line("例    /    招募价 100 金的军团",184,341,433,36,17,LIGHT)
+	text_line("满编" if stepped else "总生命剩余一半",180,400,458,46,24,ICE if stepped else GOLD,1)
+	for j in 10:
+		box(206+j*41,473,36,39,ICE if j<5 or stepped else Color("2d4557"))
+	text_line("恢复满编，保留经验" if stepped else "100 × 50% × 80% = 40 金",185,548,448,46,20,PAPER,1)
+
+func lair():
+	text_line("大型战役    /    四座核心城",184,341,433,36,17,LIGHT)
+	box(252,414,314,142,SEA,EDGE)
+	for i in 4:
+		var px=252+(i%2)*314
+		var py=414+(i>>1)*142
+		box(px-56,py-22,112,44,TEAL if i==0 else Color("293d51"),GOLD if i==0 else EDGE)
+		text_line(["国王驻守","东北","西南","东南"][i],px-55,py-22,110,44,17,GOLD if i==0 else LIGHT,1)
+	box(336,448,146,74,TEAL if stepped else Color("553626"),GOLD)
+	text_line("已控制龙巢" if stepped else "中立龙巢",338,448,142,74,20,GOLD,1)
+	text_line("失去驻守的核心城，龙巢恢复中立" if stepped else "国王从己方核心城发起占领",184,580,450,32,17,PAPER,1)

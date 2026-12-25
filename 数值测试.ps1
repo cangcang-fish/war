@@ -55,13 +55,13 @@ try {
             Invoke-LegionCheck 'campaign_transactions' @($preset)
         }
         Invoke-LegionCheck 'regions' @("--maps=$mapCount")
-        foreach ($name in 'neutral_sites','region_config','regional_examples','dragon_lair') { Invoke-LegionCheck $name }
+        foreach ($name in 'neutral_sites','region_config','regional_examples','dragon_lair','multifront') { Invoke-LegionCheck $name }
     }
     if ($Mode -in 'crowd','all') {
         if ($Profile) { Invoke-LegionCheck 'crowd' @($Profile) } else { Invoke-LegionCheck 'crowd' }
     }
     if ($Mode -in 'assets','all') {
-        foreach ($name in 'model','materials','royal_guard','atlas','map_view','region_view','map_flow','integration','neutral_atlas','ox_wave','ox_impact') { Invoke-LegionCheck $name }
+        foreach ($name in 'model','materials','royal_guard','atlas','map_view','region_view','map_flow','integration','neutral_atlas','ox_wave','ox_impact','field_guide','typography') { Invoke-LegionCheck $name }
     }
     if ($Mode -in 'load','all') {
         if ($Profile) { Invoke-LegionCheck 'load' @($Profile) } else { Invoke-LegionCheck 'load' }

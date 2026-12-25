@@ -257,8 +257,12 @@ func prepare():
 	if cfg.ai.get("retake_window",0)>0: goal=mini(23+reserve_count(turn),goal)
 	# A large marching army cannot answer a distant siege. In the final
 	# duel, buy a genuine defensive reserve if treasury and stocks allow.
-	var trigger=int(cfg.ai.get("reserve_gold",0))
-	if trigger>0 and living()==2 and p.gold>=trigger:
+	# Optional multi-front reserve. After supply, use normal shop inventory
+	# and keep the existing reserve cap. No scouting or extra income.
+	var trigger=int(cfg.ai.get("reserve_gold",0)) if living()==2 else 0
+	if living()>2 and map_snapshot.map_version==2:
+		trigger=int(cfg.ai.get("multifront_gold",0))
+	if trigger>0 and p.gold>=trigger:
 		goal=maxi(goal,p.army.size()+reserve_count(turn))
 	while p.army.size()+cards(p)<goal:
 		var selection=find_recruit(owned,(p.army.size()+cards(p))%2==1,p.gold,rng)
