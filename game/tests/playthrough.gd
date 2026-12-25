@@ -24,7 +24,7 @@ func fingerprint():
 func resume_pending():
 	var expected=fingerprint()
 	var id=w.attack.city
-	if not w.restore() or w.pending_city!=id: return false
+	if not w.restore() or w.loaded_backup or w.pending_city!=id: return false
 	if not w.invade(w.pending_city) or fingerprint()!=expected: return false
 	checks+=1
 	return true
@@ -72,7 +72,7 @@ func play(limit):
 				for i in 2:
 					var gold=w.parties[player].gold
 					var battle=w.last_report.id
-					if not w.restore() or w.pending_city>=0: return "reload_post"
+					if not w.restore() or w.loaded_backup or w.pending_city>=0: return "reload_post"
 					if gold!=w.parties[player].gold or battle!=w.last_report.id: return "duplicate_settlement"
 					checks+=1
 			results.fights+=1
@@ -83,7 +83,7 @@ func play(limit):
 		w.next()
 		if results.turns%20==0:
 			var prior=[w.cycle,w.turn,int(w.parties[player].gold)]
-			if not w.restore() or prior!=[w.cycle,w.turn,int(w.parties[player].gold)]: return "reload_map"
+			if not w.restore() or w.loaded_backup or prior!=[w.cycle,w.turn,int(w.parties[player].gold)]: return "reload_map"
 			checks+=1
 		results.turns+=1
 	if w.ended<0: return "round_limit"
@@ -106,9 +106,13 @@ func _initialize():
 	w.save_name="pilot_%s_%d_%d"%[args[0],player,seed_value]
 	path=args[4] if args.size()>=5 else "res://.logs/"+w.save_name+".json"
 	w.autosave=true
-	w.start(player,seed_value)
-	w.save()
-	results={profile=w.db.profile,player=player,seed=seed_value,turns=0,fights=0,promotions=0}
+	var map_seed=int(args[5]) if args.size()>=6 else seed_value
+	if not w.start_continent("HOUE"[player],map_seed,seed_value) or not w.save():
+		printerr("Start failed ",w.last_map_error," ",w.last_save_error)
+		quit(2)
+		return
+	player=w.player
+	results={profile=w.db.profile,player=player,seed=seed_value,map_seed=map_seed,seats=w.seats,variant=w.map_snapshot.variant,turns=0,fights=0,promotions=0}
 	var reason=play(limit)
 	if not reason is String: reason="script_error"
 	var p=w.parties[player]

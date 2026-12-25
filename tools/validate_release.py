@@ -2,7 +2,7 @@
 Example: python tools/validate_release.py verify --modes mixed duel --jobs 4
 """
 import argparse
-from run_balance import ROOT, RUNS, load, run
+from run_balance import ROOT, RUNS, WAR_MODES, load, run
 from balance_stats import cases, summary, pretty
 from war_audit import audit
 import json
@@ -21,7 +21,7 @@ def execute(prefix,mode,profile,jobs,engine=None):
                             seed=p['seed'],jobs=jobs,godot=engine)
     run(args)
     records=cases(name)
-    if mode in ('fixed','rotate'):
+    if mode in WAR_MODES:
         audit(records)
     else:
         n=sum(b[0]<0 for r in records for b in r['b'])
@@ -42,7 +42,7 @@ def paired(prefix,mode,profile,require_same_core=True):
             if inputs[1]['hashes'].get(path)!=h: raise ValueError('Code changed across arms '+path)
     data=[cases(n) for n in names]
     for a,b in zip(*data,strict=True):
-        for key in ['key','rep','armies','kings','formation','seats','limit','seed','tier','budget']:
+        for key in ['key','rep','armies','kings','formation','seats','limit','seed','tier','budget','first','map_seed','map_id','attempt','variant','n','rules_id']:
             if a.get(key)!=b.get(key): raise ValueError('Unpaired '+str((mode,a['key'],key)))
     return data
 

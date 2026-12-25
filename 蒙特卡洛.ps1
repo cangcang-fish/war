@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('duel','swap','mixed','kings','promotion','budget','fixed','rotate')]
+    [ValidateSet('duel','swap','mixed','kings','promotion','budget','fixed','rotate','legacy20','formula20','example24','continent')]
     [string]$Mode='mixed',
     [string]$Profile='',
     [ValidateRange(1,100000)]
@@ -30,6 +30,10 @@ if (-not $Run) { $Run="local_$(Get-Date -Format 'yyyyMMdd_HHmmss')_$Mode" }
 if ($Run -notmatch '^[\p{L}\d_-]+$' -or $Profile -notmatch '^[A-Za-z][A-Za-z0-9_]*$') {
     throw 'Use letters, digits or underscores for the experiment and profile.'
 }
+if ($Mode -in 'legacy20','formula20','example24','continent') {
+    if (-not $PSBoundParameters.ContainsKey('Cap')) { $Cap=100 }
+    if (-not $PSBoundParameters.ContainsKey('Rounds')) { $Rounds=12 }
+}
 $profiles=@($Profile)
 if ($Compare -and $Profile -ne 'original') { $profiles=@('original',$Profile) }
 $runs=@()
@@ -41,7 +45,7 @@ foreach ($s in $profiles) {
 }
 & $Python -X utf8 (Join-Path $PSScriptRoot 'tools/balance_stats.py') @runs
 if ($LASTEXITCODE -ne 0) {throw 'Statistical summary failed.'}
-if ($Mode -in 'fixed','rotate') {
+if ($Mode -in 'fixed','rotate','legacy20','formula20','example24','continent') {
     & $Python -X utf8 (Join-Path $PSScriptRoot 'tools/war_audit.py') @runs
     if ($LASTEXITCODE -ne 0) {throw 'Campaign audit failed.'}
 }

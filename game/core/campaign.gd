@@ -38,11 +38,12 @@ func target(betray=false):
 		remaining-=used
 	var strongest=0
 	for i in 4:
-		if i!=turn: strongest=maxi(strongest,lands(i).size())
+		if i!=turn and (betray or i!=p.ally or map_snapshot.map_version==0):
+			strongest=maxi(strongest,lands(i).size())
 	var best={score=-INF,path=[],id=-1,guard=-1,threat=-1.0,guard_path=[]}
 	var paths=routes()
 	# Vary only exact ties in the selected profile. Do not reseed from wall time.
-	var rng=decision_rng(14) if campaign_seed and cfg.ai.get("target_ties",0)>0 else null
+	var rng=decision_rng(14) if map_snapshot.map_version==0 and campaign_seed and cfg.ai.get("target_ties",0)>0 else null
 	var tied=0
 	for k in paths:
 		var path=paths[k]
@@ -51,11 +52,11 @@ func target(betray=false):
 			var c=cities[n]
 			if c.owner==turn or (not betray and c.owner>=0 and c.owner==p.ally): continue
 			var enemy=power(defense(c))
-			threat+=enemy
-			if enemy>strength: continue
+			if c.owner>=0 or map_snapshot.map_version==0: threat+=enemy
+			if enemy>strength or strength<=0: continue
 			var score=cfg.ai.get("level_weight",2)*c.level+int((strength-enemy)/cfg.ai.get("power_divisor",100))-path.size()*cfg.ai.get("march_cost",3)
 			if c.owner>=0 and lands(c.owner).size()==strongest: score+=cfg.ai.get("leader_bonus",6)
-			var window=cfg.ai.get("retake_window",0)
+			var window=cfg.ai.get("retake_window",0) if map_snapshot.map_version==0 else 0
 			if window>0:
 				if cycle-p.get("taken",{}).get(str(n),-100)<=window: score-=cfg.ai.retake_cost
 				# Break repeated exchanges by confronting an exposed opposing
@@ -71,7 +72,7 @@ func target(betray=false):
 				best.score=score
 				best.id=n
 				best.path=path
-		if threat>best.threat:
+		if threat>best.threat or (threat==best.threat and (path.size()<best.guard_path.size() or (path.size()==best.guard_path.size() and k<best.guard))):
 			best.threat=threat
 			best.guard=k
 			best.guard_path=path

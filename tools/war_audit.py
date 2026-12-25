@@ -21,7 +21,25 @@ def audit(rows):
     war_minutes = {c:[] for c in SIDES}
     fights = {c:[] for c in SIDES}
     for q in rows:
+        n=q.get('n',len(q['map']))
+        assert len(q['map'])==n and n>0 and all(-1<=owner<=3 for owner in q['map'])
         assert len(q['trace'])==q['fights']
+        if q['result']=='unified':
+            assert 0<=q['winner']<4 and q['map'].count(q['winner'])==n
+        else:
+            assert q['winner']==-1
+        if 'history' in q:
+            h=q['history']
+            assert len(h)==q['round']==len(q['supply_history'])
+            assert [entry['lands'] for entry in h[:5]]==q['first_five_rounds']
+            assert (q['first_v'][0] if q['first_v'] else -1)==q['five']
+            if q['first_v']: assert 0<=q['first_v'][1]<n and 0<=q['first_v'][2]<4
+            for i,entry in enumerate(h):
+                assert entry['cycle']==i+1 and sum(entry['lands'])<=n
+                for seat in range(4):
+                    count=entry['lands'][seat]
+                    assert 0<=entry['five'][seat]<=count and entry['threat'][seat]>=0
+                    assert entry['net'][seat]==count-(h[i-3]['lands'][seat] if i>=3 else 1)
         assert q['result'] in ('round_limit','unified','battle_timeout')
         if q['winner']!=-1: assert len(q['dead'])==3
         last = {}
@@ -34,7 +52,7 @@ def audit(rows):
         foe = [0]*4
         for row in q['trace']:
             turn,a,d,city,outcome,tick,left,right=row[:8]
-            assert 0<=city<20 and 0<=a<=3 and -1<=d<=3 and a!=d
+            assert 0<=city<n and 0<=a<=3 and -1<=d<=3 and a!=d
             assert outcome in (0,1,2) and tick>=0
             if outcome==0: assert right==0 and left>0
             if outcome==1: assert left==0 and right>0

@@ -4,6 +4,8 @@ const Legion = preload("legion.gd")
 const Board = preload("board.gd")
 const Roads = preload("map/roads.gd")
 const Legacy = preload("map/legacy.gd")
+const Validator = preload("map/validator.gd")
+const Generator = preload("map/generator.gd")
 var save_name = "campaign"
 var b = Board.new()
 var db = b.db
@@ -28,6 +30,10 @@ var economy={}
 var roads=Roads.new(0,[])
 var first_seat=0
 var last_map_error=""
+var loaded_backup=false
+var trusted_save=""
+var round_history=[]
+var first_tier_v=[]
 
 # Seed per decision, so saving, replaying or changing a previous battle cannot consume
 # another turn's draw. Seat order is fixed NW/NE/SE/SW even in rotation experiments.
@@ -81,8 +87,38 @@ func note(message):
 func ledger():
 	return {income=0,recruit=0,upgrade=0,supply=0,stationed=0,attacks=0,conquests=0,defenses=0,holds=0,bought={}}
 
+func start_continent(code:String,map_seed:int,ai_seed:int,layout:String="",generator=null):
+	var g=Generator.new(db) if generator==null else generator
+	if layout.is_empty(): layout=Generator.seats_for(map_seed)
+	var snapshot=g.generate(map_seed,1,layout)
+	if snapshot.is_empty() or code.length()!=1 or not layout.contains(code):
+		last_map_error="地图未通过校验，原存档保留"
+		if not g.failures.is_empty(): last_map_error+=" · "+g.failures.back()
+		return false
+	return start(layout.find(code),ai_seed,layout,snapshot)
+
 func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0):
-	if snapshot==null: snapshot=Legacy.make(db.world,layout)
+	last_map_error=""
+	if not Validator.valid_seats(layout) or not integer_between(opening,0,3) or not integer_between(side,-1,3) or not integer_between(match_seed,0,1073741823):
+		last_map_error="无效的座次、先手或种子"
+		return false
+	if snapshot==null:
+		snapshot=Legacy.make(db.world,layout)
+	elif snapshot is Dictionary and snapshot.get("variant")=="legacy":
+		# Development control: swap just the economy on the unchanged old graph.
+		var standard=Legacy.make(db.world,layout)
+		var formula=snapshot.get("economy")
+		if not autosave and Validator.economy_valid(formula):
+			standard.economy=formula
+			standard.rules_id="control-20-150-80"
+		if snapshot!=standard:
+			last_map_error="旧图快照无效"
+			return false
+	else:
+		var issues=Validator.validate_map(snapshot,db)
+		if not issues.is_empty() or snapshot.seats!=layout:
+			last_map_error="地图未通过校验 "+", ".join(issues)
+			return false
 	install_map(snapshot)
 	first_seat=opening
 	campaign_seed=match_seed
@@ -94,6 +130,10 @@ func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0):
 	next_battle_id=1
 	ended=-1
 	attack={}
+	loaded_backup=false
+	round_history=[]
+	first_tier_v=[]
+	b.serial=0
 	cities.clear()
 	parties.clear()
 	logbook.clear()
@@ -108,7 +148,7 @@ func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0):
 				var temp=army[j]
 				army[j]=army[target]
 				army[target]=temp
-		parties.append({army=army,hand={},gold=cfg.gold,ledger=ledger(),taken={},repeat_count=0,king=int(cfg.start[i]),king_slot=-1,ally=-1,invited=false,ap=0,out=false,counter=-1,losses=0})
+		parties.append({army=army,hand={},gold=cfg.gold,ledger=ledger(),tax_base=0,tax_lands=0,taken={},repeat_count=0,king=int(cfg.start[i]),king_slot=-1,ally=-1,invited=false,ap=0,out=false,counter=-1,losses=0})
 	for node in map_snapshot.nodes:
 		var i=int(node.id)
 		var owner=cfg.start.find(i)
@@ -146,17 +186,39 @@ func open_turn():
 	p.gold+=tax
 	p.ledger.income+=tax
 
+func record_round():
+	if not round_history.is_empty() and round_history.back().cycle==cycle: return
+	var row={cycle=cycle,lands=[],five=[],net=[],threat=[]}
+	var prior=round_history[round_history.size()-3] if round_history.size()>=3 else null
+	for side in 4:
+		var owned=lands(side)
+		row.lands.append(owned.size())
+		row.net.append(owned.size()-(int(prior.lands[side]) if prior else 1))
+		var tier_v=0
+		for k in owned:
+			if cities[k].level==5: tier_v+=1
+		row.five.append(tier_v)
+		var visible=0.0
+		for k in neighbors(cfg.start[side]):
+			var c=cities[k]
+			if c.owner<0 or c.owner==side or c.owner==parties[side].ally: continue
+			for g in defense(c): visible+=Legion.strength(g,db)
+		row.threat.append(roundi(visible))
+	round_history.append(row)
+
 func next():
 	if not attack.is_empty() or ended>=0: return
 	parties[turn].ap=0
 	if parties[turn].counter>=0: eliminate(turn)
 	check_end()
 	if ended>=0:
+		record_round()
 		save()
 		return
 	for i in 4:
 		turn=(turn+1)%4
 		if turn==first_seat:
+			record_round()
 			cycle+=1
 			refresh()
 		if not parties[turn].out:
@@ -176,6 +238,7 @@ func upgrade(k):
 	p.gold-=cfg.upgrade[c.level]
 	c.up=cycle
 	c.level+=1
+	if c.level==5 and first_tier_v.is_empty(): first_tier_v=[cycle,k,turn]
 	return true
 
 func buy(k,code):
@@ -214,10 +277,41 @@ func transfer(k,g):
 	dest.append(g)
 	return true
 
+func action_at(k:int)->Dictionary:
+	var result={kind="none",cost=0,reason="",legal=false}
+	if k<0 or k>=cities.size() or ended>=0 or not attack.is_empty():
+		result.reason="当前不可行动"
+		return result
+	var p=parties[turn]
+	var c=cities[k]
+	if p.counter>=0:
+		if k!=p.counter:
+			result.reason="仅可反攻末城"
+			return result
+		result.kind="counter"
+		result.cost=2
+	elif k==p.king:
+		result.reason="国王驻地"
+		return result
+	elif k not in neighbors(p.king):
+		result.reason="未连通"
+		return result
+	elif c.owner==turn:
+		result.kind="march"
+		result.cost=1
+	else:
+		result.kind="invade"
+		result.cost=2
+	if c.owner>=0 and c.owner==p.ally: result.reason="盟友城池"
+	elif p.ap<result.cost: result.reason="行动点不足"
+	elif result.cost==2 and p.army.is_empty() and cards(p)==0: result.reason="缺少随军或手牌"
+	else: result.legal=true
+	return result
+
 func march(k):
 	if not can_manage(k): return false
 	var p=parties[turn]
-	if p.ap<1 or cities[k].owner!=turn or not k in neighbors(p.king): return false
+	if not action_at(k).legal: return false
 	p.king=k
 	p.ap-=1
 	return true
@@ -250,13 +344,11 @@ func deploy_ai(side,army,kind,limit):
 			army.append(b.make_group(code,kind))
 
 func invade(k):
-	if ended>=0 or not attack.is_empty() or k<0 or k>=cities.size(): return false
+	var action=action_at(k)
+	if not action.legal or action.cost!=2: return false
 	var c=cities[k]
 	var p=parties[turn]
-	if p.ap<2 or c.owner==turn or (c.owner>=0 and p.ally==c.owner): return false
-	if (p.counter>=0 and k!=p.counter) or (p.counter<0 and not k in neighbors(p.king)): return false
-	if p.army.is_empty() and cards(p)==0: return false
-	save(k)
+	if not save(k): return false
 	pending_city=-1
 	var reverse = player>=0 and c.owner==player
 	attack={id=next_battle_id,city=k,attacker=turn,defender=c.owner,reverse=reverse,
@@ -369,6 +461,7 @@ func finish():
 		if p.counter>=0: eliminate(turn)
 	attack={}
 	check_end()
+	if ended>=0: record_round()
 	save()
 	return true
 
@@ -403,27 +496,43 @@ func check_end():
 		if lands(i).size()==cities.size() and living()==1 and parties[i].counter<0: ended=i
 
 func save(upcoming=-1):
-	if not autosave or not attack.is_empty(): return
+	if not autosave: return true
+	if not attack.is_empty(): return false
 	last_save_error=""
 	var state={version=2,pending=upcoming,report=last_report,next_battle=next_battle_id,profile=db.profile,seed=campaign_seed,seats=seats,player=player,cycle=cycle,turn=turn,cities=cities,parties=parties,serial=b.serial,logbook=logbook,ended=ended}
+	if map_snapshot.map_version>0:
+		state.version=3
+		state.merge(map_snapshot,true)
+		state.history=round_history
+		state.first_v=first_tier_v
 	var f=FileAccess.open("user://"+save_name+".json.tmp",FileAccess.WRITE)
 	if not f:
 		last_save_error="存档目录不可写"
-		return
-	f.store_string(JSON.stringify(state,"",false,true))
+		return false
+	var content=JSON.stringify(state,"",false,true)
+	f.store_string(content)
 	f.flush()
 	var ok=f.get_error()==OK
 	f.close()
 	if not ok:
 		last_save_error="存档写入失败"
-		return
+		return false
 	var dir=DirAccess.open("user://")
-	if dir.file_exists(save_name+".json"):
-		if dir.rename(save_name+".json",save_name+".bak")!=OK:
-			last_save_error="存档备份失败"
-			return
-	if dir.rename(save_name+".json.tmp",save_name+".json")!=OK:
+	var main=save_name+".json"
+	var old="user://"+main
+	if dir.file_exists(main):
+		# Never rotate a corrupt primary over the last valid backup.
+		var verified=(trusted_save!="" and FileAccess.get_sha256(old)==trusted_save)
+		if verified or not read_candidate(old).is_empty():
+			if dir.rename(main,save_name+".bak")!=OK:
+				last_save_error="存档备份失败"
+				return false
+	if dir.rename(main+".tmp",main)!=OK:
 		last_save_error="保存失败，保留了上一份存档"
+		return false
+	trusted_save=content.sha256_text()
+	loaded_backup=false
+	return true
 
 func integer_between(value,low,high=9007199254740991):
 	return (value is int or value is float) and is_finite(value) and value==floor(value) and value>=low and value<=high
@@ -456,7 +565,7 @@ func valid_report(report,library,n):
 func validate_state(state,library,snapshot):
 	var n=snapshot.nodes.size()
 	var graph=Roads.new(n,snapshot.edges)
-	if not state is Dictionary or not integer_between(state.get("version"),1,2): return false
+	if not state is Dictionary or not integer_between(state.get("version"),1,3): return false
 	for key in ["cycle","turn","player","serial","ended","cities","parties","logbook"]:
 		if not state.has(key): return false
 	if not state.cities is Array or not state.parties is Array or not state.logbook is Array: return false
@@ -476,8 +585,14 @@ func validate_state(state,library,snapshot):
 	for i in n:
 		var c=state.cities[i]
 		if not c is Dictionary or not c.has_all(["id","owner","local","level","name","up","sold","extra","fixed"]): return false
-		if c.id!=i or not integer_between(c.owner,-1,3) or not integer_between(c.level,1,5) or not integer_between(c.local,0,3): return false
+		if not integer_between(c.id,i,i) or not integer_between(c.owner,-1,3) or not integer_between(c.level,1,5) or not integer_between(c.local,0,3): return false
 		if not integer_between(c.up,-1,state.cycle) or not c.name is String or not valid_inventory(c.sold,library): return false
+		if state.version==3:
+			var node=snapshot.nodes[i]
+			if c.level<node.level or node.name!=c.name or order[int(c.local)]!=node.race: return false
+			if not c.fixed is Array or c.fixed.size()>c.level: return false
+			for code in c.sold:
+				if code[0]!=node.race or library[code].tier!=5 or c.sold[code]!=state.cycle: return false
 		lists.append([c.extra,"extra"])
 		lists.append([c.fixed,"fixed"])
 	for i in 4:
@@ -499,10 +614,25 @@ func validate_state(state,library,snapshot):
 	for i in 4:
 		var p=state.parties[i]
 		if p.ally>=0 and state.parties[int(p.ally)].ally!=i: return false
+		if state.version==3:
+			if not integer_between(p.get("tax_base"),0,int(snapshot.economy.base)) or not integer_between(p.get("tax_lands"),0,n*int(snapshot.economy.per_city)): return false
+			var owned=0
+			for c in state.cities:
+				if c.owner==i: owned+=1
+			if p.out and (owned or p.counter>=0 or p.ally>=0): return false
+			if not p.out and p.counter<0 and state.cities[int(p.king)].owner!=i: return false
+			if p.counter>=0 and (owned or p.counter!=p.king): return false
+			if not p.out and state.ended>=0 and state.ended!=4 and (state.ended!=i or owned!=n or p.counter>=0): return false
+	if state.version==3:
+		if state.ended==4 and not state.parties[int(state.player)].out: return false
+		if state.ended<0 and state.parties[int(state.turn)].out: return false
+		if not state.get("report",{}).is_empty() and state.report.id>=state.next_battle: return false
+		if not valid_history(state,n): return false
 	if state.get("pending",-1)>=0:
 		var p=state.parties[int(state.turn)]
 		var k=int(state.pending)
 		var city=state.cities[k]
+		if not p.army is Array or (p.army.is_empty() and cards(p)==0): return false
 		if city.owner==state.turn or (city.owner>=0 and p.ally==city.owner) or p.ap<2 or p.out or state.ended>=0: return false
 		if (p.counter>=0 and k!=p.counter) or (p.counter<0 and k not in graph.neighbors(int(p.king))): return false
 	for entry in lists:
@@ -519,24 +649,57 @@ func validate_state(state,library,snapshot):
 				if not integer_between(hp,1,u.hp): return false
 	return true
 
+func valid_history(state,n:int):
+	var history=state.get("history",[])
+	if not history is Array or history.size()>state.cycle: return false
+	var previous=0
+	for row in history:
+		if not row is Dictionary or not integer_between(row.get("cycle"),previous+1,state.cycle): return false
+		previous=row.cycle
+		for key in ["lands","five","net","threat"]:
+			if not row.get(key) is Array or row[key].size()!=4: return false
+			for v in row[key]:
+				if not integer_between(v,-n if key=="net" else 0,99999999 if key=="threat" else n): return false
+	var first=state.get("first_v",[])
+	return first is Array and (first.is_empty() or (first.size()==3 and integer_between(first[0],1,state.cycle) and integer_between(first[1],0,n-1) and integer_between(first[2],0,3)))
+
+func read_candidate(path:String)->Dictionary:
+	if not FileAccess.file_exists(path): return {}
+	var parser=JSON.new()
+	if parser.parse(FileAccess.get_file_as_string(path))!=OK: return {}
+	var state=parser.data
+	if not state is Dictionary or not integer_between(state.get("version"),1,3): return {}
+	var profile=state.get("profile","original")
+	if not profile is String: return {}
+	var candidate=preload("catalog.gd").new("original")
+	if not candidate.select(profile): return {}
+	var layout=state.get("seats","HOUE")
+	if not Validator.valid_seats(layout): return {}
+	var snapshot={}
+	if state.version==3:
+		if not state.has_all(Validator.FIELDS) or not state.has_all(["profile","seed","next_battle","pending","report"]): return {}
+		for field in Validator.FIELDS: snapshot[field]=state[field]
+		if not Validator.validate_map(snapshot,candidate).is_empty(): return {}
+	else:
+		snapshot=Legacy.make(candidate.world,layout)
+	if not validate_state(state,candidate.units,snapshot): return {}
+	return {state=state,snapshot=snapshot,profile=profile}
+
 func restore():
-	for path in ["user://"+save_name+".json","user://"+save_name+".bak","user://"+save_name+".json.tmp"]:
-		if not FileAccess.file_exists(path): continue
-		var parser=JSON.new()
-		if parser.parse(FileAccess.get_file_as_string(path))!=OK: continue
-		var state=parser.data
-		if not state is Dictionary: continue
-		var profile=state.get("profile","original")
-		if not profile is String: continue
-		var candidate=preload("catalog.gd").new("original")
-		if not candidate.select(profile): continue
-		var layout=state.get("seats","HOUE")
-		if not layout is String or layout.length()!=4: continue
-		var snapshot=Legacy.make(candidate.world,layout)
-		if not validate_state(state,candidate.units,snapshot): continue
+	for path in ["user://"+save_name+".json","user://"+save_name+".bak"]:
+		var valid=read_candidate(path)
+		if valid.is_empty(): continue
+		var state=valid.state
+		var profile=valid.profile
+		var snapshot=valid.snapshot
 		if not configure(profile): continue
 		install_map(snapshot)
 		first_seat=0
+		loaded_backup=path.ends_with(".bak")
+		trusted_save="" if loaded_backup else FileAccess.get_sha256(path)
+		last_save_error=""
+		round_history=state.get("history",[]) if state.version==3 else []
+		first_tier_v=state.get("first_v",[]) if state.version==3 else []
 		campaign_seed=int(state.get("seed",0))
 		pending_city=int(state.get("pending",-1))
 		last_report=state.get("report",{})
@@ -555,8 +718,9 @@ func restore():
 			if not p.has("ledger"): p.ledger=ledger()
 			for key in ["king","ap","ally","counter","gold"]: p[key]=int(p[key])
 		attack={}
-		if not path.ends_with(".json"): note("已从上一次完整存档恢复")
+		if loaded_backup: note("已从上一次完整存档恢复")
 		return true
+	last_save_error="主档和备份均不可用，恢复失败"
 	return false
 
 

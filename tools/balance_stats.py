@@ -137,6 +137,7 @@ def war(rows):
     table=defaultdict(Counter)
     counter=Counter()
     for q in rows:
+        assert len(q['map'])==q.get('n',len(q['map']))>0
         if q['winner']!=-1:
             assert q['result']=='unified' and len(set(q['map']))==1 and q['map'][0]==q['winner']
             won[q['seats'][q['winner']]]+=1

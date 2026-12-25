@@ -19,6 +19,8 @@ ROOT=Path(__file__).resolve().parents[1]
 GAME=ROOT/'game'
 RUNS=ROOT/'bench'
 SIDES="HOUE"
+MAP_MODES=('legacy20','formula20','example24','continent')
+WAR_MODES=('fixed','rotate',*MAP_MODES)
 ALL_SEATS=list(map(''.join,itertools.permutations(SIDES)))
 
 
@@ -151,6 +153,20 @@ def case_list(mode,seed,rounds,cap):
                         army=list(zip(codes,r.sample(places,len(codes))))
                     armies.append(army)
                 add(i,armies,kings=with_king,formation=(i//2)%2)
+    elif mode in MAP_MODES:
+        # A block is one independently drawn AI seed and board, crossed with all
+        # four cyclic relabelings and all four opening seats. Four consecutive
+        # boards cover every road option exactly once. Preserve the same AI
+        # seeds across the income and fixed/variable topology control arms.
+        boards=r.sample(range(2**28),rounds)
+        for i,base in enumerate(boards):
+            map_seed=base*4+i%4
+            ai_seed=r.randrange(1,2**30)
+            for shift in range(4):
+                for first in range(4):
+                    cases.append(dict(key=f"{mode}-{len(cases):06d}",mode='war',rep=i,topology=mode,
+                                      map_seed=map_seed if mode in ('example24','continent') else 0,
+                                      seats=SIDES[shift:]+SIDES[:shift],first=first,seed=ai_seed,limit=cap))
     elif mode in ('fixed','rotate'):
         for i in range(rounds):
             layouts=[SIDES] if mode=='fixed' else ALL_SEATS[:]
@@ -219,7 +235,7 @@ def invoke(bin,project,work,preset,number,batch):
 
 
 def tasks_partition(tasks,jobs,mode):
-    if mode in ('fixed','rotate') and len(tasks)>=jobs*4:
+    if mode in WAR_MODES and len(tasks)>=jobs*4:
         return [tasks[j:j+3] for j in range(0,len(tasks),3)]
     return [tasks[j::jobs] for j in range(jobs)]
 
@@ -266,14 +282,15 @@ def run(args):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('name')
-    parser.add_argument('mode',choices=['duel','swap','mixed','kings','promotion','budget','fixed','rotate'])
+    parser.add_argument('mode',choices=['duel','swap','mixed','kings','promotion','budget',*WAR_MODES])
     parser.add_argument('--seed',type=int,default=20261225)
     parser.add_argument('--profile',default='original')
     parser.add_argument('--rounds',type=int,default=1)
     parser.add_argument('--jobs',type=int,default=3)
-    parser.add_argument('--cap',type=int,default=150)
+    parser.add_argument('--cap',type=int)
     parser.add_argument('--godot')
     args=parser.parse_args()
+    if args.cap is None: args.cap=100 if args.mode in MAP_MODES else 150
     if not 1<=args.jobs<=12 or args.rounds<1 or not 1<=args.cap<=1000: parser.error('invalid limits')
     run(args)
 

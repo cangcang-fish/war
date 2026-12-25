@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('check','load','monte_carlo','mirror','experiment','war','play','assets','all')]
+    [ValidateSet('check','load','monte_carlo','mirror','experiment','war','play','assets','maps','all')]
     [string]$Mode='check',
     [int]$Seed=20261225,
     [int]$Samples=100,
@@ -32,6 +32,11 @@ try {
     $env:APPDATA=$logs
     if ($Mode -in 'check','all') {
         foreach ($name in 'catalog','run','board','growth','world','ai','save','rules','skills','targeting','strategy','transactions','acceptance') { Invoke-LegionCheck $name }
+    }
+    if ($Mode -in 'check','maps','all') {
+        $mapCount=if ($Mode -eq 'check') { 128 } else { [Math]::Max($Samples,1000) }
+        Invoke-LegionCheck 'map_generation' @("--maps=$mapCount")
+        if ($Profile) { Invoke-LegionCheck 'continent' @($Profile) } else { Invoke-LegionCheck 'continent' }
     }
     if ($Mode -in 'assets','all') {
         foreach ($name in 'model','materials','atlas','integration') { Invoke-LegionCheck $name }

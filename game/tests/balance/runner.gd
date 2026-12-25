@@ -75,7 +75,25 @@ func pair(q):
 func campaign(q):
 	var w=Campaign.new()
 	if not w.configure(preset): assert(false,"Invalid profile")
-	w.start(-1,int(q.seed),q.seats)
+	var topology=q.get("topology","fixed")
+	var snapshot=null
+	var gen=w.Generator.new(w.db)
+	var opening=int(q.get("first",0))
+	match topology:
+		"formula20":
+			snapshot=w.Legacy.make(w.db.world,q.seats)
+			snapshot.economy=gen.spec.economy.duplicate(true)
+			snapshot.rules_id="control-20-150-80"
+		"example24": snapshot=gen.example(q.seats,int(q.map_seed))
+		"continent": snapshot=gen.generate(int(q.map_seed),1,q.seats)
+	if not w.start(-1,int(q.seed),q.seats,snapshot,opening):
+		assert(false,"Invalid map "+w.last_map_error)
+		return {}
+	var city_count=w.cities.size()
+	assert(city_count==(24 if topology in ["example24","continent"] else 20))
+	var board_id=map_identity(w.map_snapshot)
+	var supply_prior=[0,0,0,0]
+	var supply_now=[]
 	var fights=0
 	var turns=0
 	var trace=[]
@@ -98,6 +116,7 @@ func campaign(q):
 	var eliminated=[false,false,false,false]
 	while w.ended<0 and w.cycle<=int(q.limit):
 		var p=w.parties[w.turn]
+		supply_prior[w.turn]=p.ledger.supply
 		var side=w.turn
 		var before=w.cycle
 		var invite=w.invitation()
@@ -109,7 +128,6 @@ func campaign(q):
 			for c in w.cities:
 				if c.level>=5: first_five=w.cycle
 		if started:
-			fights+=1
 			var city=w.attack.city
 			var enemy=w.attack.defender
 			var power=[0.,0.]
@@ -129,11 +147,13 @@ func campaign(q):
 			if not w.resolve_ai():
 				reason="battle_timeout"
 				break
+			fights+=1
 			ticks.append(w.b.tick)
 			duration+=w.b.tick
 			if w.b.winner==2: ties+=1
 			trace.append([before,side,enemy,city,w.b.winner,w.b.tick,w.b.counts[0],w.b.counts[1],
-				roundi(power[0]),roundi(power[1]),forces[0],forces[1],int(defender_king),spent_cards])
+				roundi(power[0]),roundi(power[1]),forces[0],forces[1],int(defender_king),spent_cards,
+				p.ledger.supply-supply_prior[side],p.gold,w.parties[enemy].gold if enemy>=0 else 0])
 		turns+=1
 		w.next()
 		for i in 4:
@@ -142,6 +162,7 @@ func campaign(q):
 				eliminated[i]=true
 		if w.cycle!=before or w.ended>=0:
 			var state=""
+			supply_now.append(w.parties.map(func(party): return party.ledger.supply))
 			for i in 4: state+=str(w.lands(i).size())+" "
 			if state==previous_state: since_shift+=1
 			else: since_shift=0
@@ -150,7 +171,7 @@ func campaign(q):
 			last_turn=before
 		if w.ended>=0:
 			reason="unified"
-			assert(w.lands(w.ended).size()==20 and w.living()==1)
+			assert(w.lands(w.ended).size()==city_count and w.living()==1)
 			break
 	var final=[]
 	var check={}
@@ -169,10 +190,22 @@ func campaign(q):
 		economy.append([p.gold,budget.recruit,budget.upgrade,budget.stationed,budget.defenses,budget.holds])
 		for n in p.hand.values(): assert(n>=0)
 	ticks.sort()
-	return {"result":reason,"round":last_turn,"winner":w.ended,"turns":turns,"fights":fights,"map":final,
+	var m=w.map_snapshot
+	var history=w.round_history
+	return {"n":city_count,"map_id":board_id,"map_version":m.map_version,"variant":m.variant,"attempt":m.attempt,
+		"rules_id":m.rules_id,"first_v":w.first_tier_v,"history":history,"supply_history":supply_now,
+		"first_five_rounds":history.slice(0,5).map(func(row): return row.lands),
+		"result":reason,"round":last_turn,"winner":w.ended,"turns":turns,"fights":fights,"map":final,
 		"five":first_five,"ally":alliances,"betray":brawls,"stale":longest,"draws":ties,"dead":deaths,
 		"battle_ticks":duration,"median_ticks":ticks[int(ticks.size()/2)] if ticks.size() else 0,
 		"economy":economy,"income":income,"supply":repair,"purchases":purchases,"used":used,"trace":trace}
+
+func map_identity(snapshot):
+	# Normalize by seat to detect accidental rerolls when the factions rotate.
+	var nodes=[]
+	for node in snapshot.nodes:
+		nodes.append([node.id,node.x,node.y,node.name,node.level,snapshot.seats.find(node.race) if snapshot.map_version>0 else (node.race if node.id not in snapshot.starts else "S")])
+	return JSON.stringify([nodes,snapshot.edges]).sha256_text().left(16)
 
 func check_ids(army,seen):
 	for g in army:
