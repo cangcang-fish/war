@@ -1,6 +1,8 @@
 extends Control
 # The radar only visualizes active soldiers and the camera's footprint.
 const Art=preload("regalia.gd")
+const Marks=preload("map_camera_marks.gd")
+var enemy=Vector2.INF
 const GROUND=Plane(Vector3.UP,0)
 const EXTENT=Vector2(8,6)
 const SIDES=[Color("80dafa"),Color("ff9679")]
@@ -16,8 +18,10 @@ func sync(field,sim):
 	var inner=Rect2(Vector2(6,6),size-Vector2(12,12))
 	var scale_xz=inner.size/EXTENT
 	for dots in _dots: dots.clear()
+	enemy=Vector2.INF
 	for s in sim.alive:
 		_dots[s.team].append(inner.position+s.pos*scale_xz)
+		if s.team==1 and s.hp>0 and s.group.get("kind")=="king": enemy=s.pos
 	_footprint.clear()
 	# Account for the actual image offset, viewport scale and any clipping
 	# rather than assuming that all four camera rays land on the battlefield.
@@ -51,6 +55,14 @@ func _draw():
 	var radius=1.6 if _dots[0].size()+_dots[1].size()>180 else 2.25
 	for team in 2:
 		for p in _dots[team]: draw_circle(p,radius,SIDES[team],true,-1,true)
+	if enemy!=Vector2.INF:
+		var p=r.position+enemy*r.size/EXTENT
+		draw_circle(p,5.,Color("311424"))
+		draw_circle(p,3.,Art.SUN)
+		var pin=p-Vector2(10,24)
+		pin.x=clampf(pin.x,3,size.x-23)
+		if pin.y<3: pin.y=p.y+5
+		Marks.royal_pin(self,Rect2(pin,Vector2(20,21)),false)
 	if _footprint.size()<3: return
 	for i in _footprint.size():
 		var p=_footprint[i]

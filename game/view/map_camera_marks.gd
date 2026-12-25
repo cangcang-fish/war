@@ -71,6 +71,20 @@ static func lair(n,box:Rect2,ink:Color):
 	n.draw_string(font,Vector2(tag.position.x,tag.get_center().y+(font.get_ascent(px)-font.get_descent(px))*.5).round(),
 		"龙巢",HORIZONTAL_ALIGNMENT_CENTER,tag.size.x,px,CREAM)
 
+# The point of the pennant sits over the spire. Keep player gold distinct.
+static func royal_pin(n,box:Rect2,ally:bool):
+	var tint=Color("45edce") if ally else Color("ff705c")
+	var fill=Color("105759") if ally else Color("982036")
+	var origin=Vector2(box.get_center().x,box.position.y)
+	n.draw_set_transform(origin,0,box.size/Vector2(40,44))
+	Art.shape(n,[-20,6,-14,0,14,0,20,6,20,28,0,44,-20,28],INK)
+	Art.shape(n,[-18,7,-13,2,13,2,18,7,18,27,0,41,-18,27],tint)
+	Art.shape(n,[-16,8,-12,4,12,4,16,8,16,26,0,37,-16,26],fill)
+	Art.shape(n,[-12,11,-5,16,0,7,5,16,12,11,10,23,-10,23],CREAM)
+	n.draw_rect(Rect2(-9,25,18,2.5),GOLD)
+	Art.gem(n,Vector2(0,19),3,fill,fill)
+	n.draw_set_transform(Vector2.ZERO)
+
 static func crown(n,box:Rect2):
 	var s=box.size.x/84.0
 	var center=Vector2(box.get_center().x,box.position.y)

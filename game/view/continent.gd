@@ -51,6 +51,7 @@ var radii=PackedFloat32Array()
 var sites={}
 var tags={}
 var royal=Rect2()
+var rivals={}
 var dragon=Rect2()
 
 func _ready():
@@ -221,6 +222,7 @@ func _project_markers():
 	radii.clear()
 	sites.clear()
 	royal=Rect2()
+	rivals.clear()
 	dragon=Rect2()
 	var s=scale_factor()
 	for id in points.size():
@@ -246,7 +248,50 @@ func _project_markers():
 	if w.has_lair():
 		var side=clampf(65*s,42,85)
 		dragon=Rect2(to_screen(LAIR)-Vector2.ONE*side*.5,Vector2.ONE*side)
+	# During the turn replay the moving army already carries its own pennant.
+	if not observing:
+		for side in w.parties.size():
+			var party=w.parties[side]
+			var id=party.king
+			if side==w.player or party.out or party.counter>=0: continue
+			if id<0 or id>=bases.size() or w.cities[id].owner!=side: continue
+			rivals[id]=_pin_bounds(id,clampf(26*s,32,54))
 	_layout_tags()
+
+func enemy_seats()->Array:
+	var result=[]
+	for id in rivals:
+		var owner=w.cities[id].owner
+		if owner!=w.parties[w.player].ally: result.append(owner)
+	return result
+
+func over_rival(box:Rect2)->bool:
+	for pin in rivals.values():
+		if pin.intersects(box): return true
+	return false
+
+func _pin_bounds(id:int,width:float)->Rect2:
+	# Try a smaller pin or offset its stem before obscuring a nearby city.
+	var anchor=spires[id]-Vector2(0,4)
+	var best=Rect2()
+	var cost=INF
+	for scale in [1.,.8,.65]:
+		var extent=Vector2(width,width*1.1)*scale
+		for dx in [0.,-1.,1.]:
+			var pos=anchor+Vector2(extent.x*(dx-.5),-extent.y)
+			var box=Rect2(pos,extent)
+			var score=absf(dx)*3+(1.-scale)*6
+			if box.position.y<2 and bases[id].y>0: score+=15
+			if box.intersects(royal) or box.intersects(dragon) or over_rival(box): score+=100
+			for i in bases.size():
+				if i!=id and box.grow(5).has_point(bases[i]): score+=80
+			for site in sites.values():
+				if box.grow(_site_size()).has_point(site): score+=60
+			if score<cost:
+				cost=score
+				best=box
+			if cost==0: return best
+	return best
 
 func city_anchor(id:int)->Vector2:
 	return bases[id] if id>=0 and id<bases.size() else Vector2.INF
@@ -286,6 +331,7 @@ func _layout_tags():
 	var size_factor=clampf(s/2.25,.76,1.0)
 	var view=Rect2(Vector2.ZERO,size)
 	var priority=[w.parties[w.player].king,focus_city,hot]
+	priority.append_array(rivals.keys())
 	for i in orders.size():
 		if orders[i].legal: priority.append(i)
 	for id in priority:
@@ -294,7 +340,7 @@ func _layout_tags():
 		var height=31*size_factor
 		var pos=bases[id]+Vector2(-width*.5,city_radius(id)*SLOPE-height*.19)
 		var box=Rect2(pos.round(),Vector2(width,height))
-		if not view.encloses(box) or box.intersects(royal) or box.intersects(dragon): continue
+		if not view.encloses(box) or box.intersects(royal) or box.intersects(dragon) or over_rival(box): continue
 		var blocked=false
 		for other in tags.values():
 			if box.grow(2).intersects(other): blocked=true
@@ -312,6 +358,8 @@ func _pick(at:Vector2)->int:
 	for id in sites:
 		var delta=(at-sites[id]).abs()
 		if delta.x+delta.y<=_site_size()+3: return points.size()+id
+	for id in rivals:
+		if rivals[id].has_point(at): return id
 	for id in tags:
 		if tags[id].has_point(at): return id
 	var best=BLANK
@@ -455,4 +503,13 @@ func _draw():
 	for id in tags:
 		var c=w.cities[id]
 		Marks.plate(self,font,tags[id],c.name,c.owner==w.player,orders[id].legal or id==home)
+	for id in rivals:
+		var box=rivals[id]
+		if not view.intersects(box): continue
+		var ally=w.parties[w.player].ally==w.cities[id].owner
+		var end=Vector2(box.get_center().x,box.end.y-4)
+		if absf(end.x-spires[id].x)>1:
+			draw_line(spires[id],end,Marks.INK,5,true)
+			draw_line(spires[id],end,Marks.CREAM,2,true)
+		Marks.royal_pin(self,box,ally)
 	if royal.has_area() and view.intersects(royal): Marks.crown(self,royal)

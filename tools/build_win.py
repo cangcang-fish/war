@@ -211,7 +211,7 @@ def main():
     print('Staging',workspace,profile,flush=True)
     demo_name=folder.replace('_',' ') if opts.demo else None
     if folder=='军团征战_Demo01' and opts.demo: demo_name='军团征战 Demo'
-    if folder in ('军团征战_Demo05_动向版','军团征战_Demo05_前线版') and opts.demo: demo_name='军团征战 Demo05'
+    if folder in ('军团征战_Demo05_动向版','军团征战_Demo05_前线版','军团征战_Demo05_总览版') and opts.demo: demo_name='军团征战 Demo05'
     stage(project,profile,demo_name,opts.card_ids)
     out=workspace/RELEASE
     out.mkdir()

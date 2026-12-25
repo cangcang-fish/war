@@ -9,7 +9,9 @@ var clock
 var counts=[]
 var pause
 var speeds=[]
-var cameras=[]
+var overview
+var enemy_pin=Vector2.INF
+const Marks=preload("map_camera_marks.gd")
 var actions
 var status
 var extra
@@ -53,8 +55,7 @@ func build(app):
 		ui.text("手牌  %d"%total,424,851,91,39,17,ui.PALE,0,self)
 	var guide=ui.action("F1",483,852,37,35,game.show_guide,"plain","",13,self)
 	guide.tooltip_text="行军手册"
-	for i in 3:
-		cameras.append(ui.action(["全场总览","前线跟拍","交锋特写"][i],1056+119*i,836,113,45,game.choose_camera.bind(i),"plain","",16,self))
+	overview=ui.action("全场总览",1294,836,113,45,game.choose_camera.bind(0),"on","",16,self)
 	tracked=ui.art("tag",483,675,474,52,ui.ICE,self)
 	ui.text("按住手牌拖至战场  ·  松手部署  ·  Esc 取消",0,0,474,52,17,ui.PALE,1,tracked)
 	tracked.hide()
@@ -99,14 +100,20 @@ func refresh():
 	for side in 2: counts[side].text=str(sim.counts[side])
 	for i in 3:
 		_style(speeds[i],sim.speed==[.5,1.,2.][i])
-		_style(cameras[i],game.view_mode==i)
-		cameras[i].disabled=ended
+	overview.disabled=ended
 	if actions.visible:
 		status.text="演武场  ·  独立阵容" if game.training else ("国王   "+game.king_hp.text)
 		extra.text="血条  %s       特效  %s"%["开" if game.field.health_bars else "关","开" if game.field.show_effects else "关"]
 	radar.sync(game.field,sim)
+	var pin=Vector2.INF
+	if radar.enemy!=Vector2.INF and not ended:
+		pin=game.field.project_ground(radar.enemy).round()-Vector2(0,62)
+	if enemy_pin!=pin:
+		enemy_pin=pin
+		queue_redraw()
 
 func _draw():
+	if enemy_pin!=Vector2.INF: Marks.royal_pin(self,Rect2(enemy_pin-Vector2(14,0),Vector2(28,30)),false)
 	var ink=Color("091427f5")
 	Art.plate(self,Rect2(-10,-12,299,72),Color("122238"),ink,EDGE,9,1.6)
 	draw_line(Vector2(181,16),Vector2(181,43),Color("455974"))

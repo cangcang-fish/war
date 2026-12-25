@@ -76,6 +76,8 @@ func build(hud,db,hand,count,spacing,start,drag=Callable()):
 	get_viewport().size_changed.connect(resize_strip)
 
 func resize_strip():
+	# A panel can be detached and awaiting deletion during a window resize.
+	if not is_inside_tree(): return
 	capacity=full_capacity-1 if get_window().size.x<1050 else full_capacity
 	if compact: capacity=mini(capacity,maxi(nodes.size(),1))
 	size.x=step*capacity-(4 if compact else 16)

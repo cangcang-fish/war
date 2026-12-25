@@ -56,7 +56,7 @@ var expected=-1
 var marker
 var battle_hand
 var grid_labels: Control
-var view_mode=1
+var view_mode=0
 var front_hud
 var deploy_controls=[]
 var hand_index=0
@@ -221,7 +221,7 @@ func exercise(large,formation=false):
 	enter_battle()
 
 func enter_battle():
-	view_mode=1
+	view_mode=0
 	field.director.reset()
 	hand_index=0
 	accumulator=0.0
@@ -688,6 +688,7 @@ func _input(event):
 	if mode=="map" and event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode==KEY_HOME: map_view.overview()
 		elif event.keycode==KEY_K: locate_king()
+		elif event.keycode==KEY_J: locate_enemy()
 		elif event.keycode==KEY_ESCAPE: close_panel()
 		return
 	if mode!="battle": return
@@ -1187,11 +1188,14 @@ func map_footer(p):
 	map_hand=ui.place(HandStrip.new(),540,691,446,194)
 	map_hand.build(ui,w.db,p.hand,3,154,map_offset)
 	if tab in [3,4] or (tab>=0 and w.cities[selected].owner==w.player) or menu_open: return
-	ui.action("定位国王",1035,725,173,57,locate_king,"on","crown",18)
+	ui.action("定位我王",1035,725,173,57,locate_king,"on","crown",18)
 	var ready=ui.action("整备",1221,725,175,57,prepare_home,"plain","shield",18)
 	ready.disabled=not w.can_manage(p.king)
-	ui.action("行军手册",1035,798,173,49,show_guide,"plain","book")
-	ui.action("全图",1221,798,175,49,map_view.overview)
+	ui.action("行军手册",1035,798,127,49,show_guide,"plain","book",16)
+	var find=ui.action("找敌王",1171,798,127,49,locate_enemy,"danger","crown",16)
+	find.tooltip_text="J  依次定位仍有驻地的敌方国王"
+	find.disabled=map_view.enemy_seats().is_empty()
+	ui.action("全图",1307,798,89,49,map_view.overview)
 
 func prepare_home():
 	var id=w.parties[w.player].king
@@ -1200,6 +1204,24 @@ func prepare_home():
 func locate_king():
 	close_panel()
 	map_view.center_on(w.parties[w.player].king)
+
+func locate_enemy():
+	var seats=map_view.enemy_seats()
+	if seats.is_empty(): return
+	var index=(seats.find(map_camera.get("last_rival",-1))+1)%seats.size()
+	var side=seats[index]
+	var city=w.parties[side].king
+	map_camera.last_rival=side
+	close_panel()
+	map_view.center_on(city)
+	var text="%s  ·  %s 驻守 %s     %d / %d"%[w.cfg.races[side],w.db.units[w.cfg.codes[side]+"K"].name,w.cities[city].name,index+1,seats.size()]
+	var left=map_view.city_anchor(city).x<map_view.size.x*.5
+	var banner=ui.art("tag",962 if left else 32,145,446,44,PINK)
+	ui.label(text,8,0,430,44,17,HUD.PALE,1,banner)
+	var tween=banner.create_tween()
+	tween.tween_interval(2.2)
+	tween.tween_property(banner,"modulate:a",0.0,.35)
+	tween.tween_callback(banner.queue_free)
 
 func close_panel():
 	menu_open=false
@@ -1248,6 +1270,7 @@ func hover_city(id:int):
 	var k=selected if id<0 else id
 	var c=w.cities[k]
 	var ruler=w.cfg.races[c.owner] if c.owner>=0 else "中立"
+	if map_view.rivals.has(k): ruler+="  ·  "+w.db.units[w.cfg.codes[c.owner]+"K"].name
 	var order=w.action_at(k)
 	var action=order.reason
 	if order.legal: action="行军 1 点" if order.cost==1 else ("反攻 2 点" if order.kind=="counter" else "攻城 2 点")
@@ -1282,6 +1305,7 @@ func place_near(box,id,pointer,flip=false):
 			var rect=Rect2(Vector2(left,clampf(top,bounds.position.y,bounds.end.y-box.size.y)),box.size)
 			var score=absf(rect.position.y-y)+absf(left-x)
 			if crown.has_area() and rect.grow(6).intersects(crown): score+=4000
+			if map_view.over_rival(Rect2(rect.position-map_view.position,rect.size).grow(5)): score+=3500
 			if rect.intersects(visible_area): score+=8000
 			if flip and rect.intersects(map_panel.get_rect()): score+=6000
 			if score<best:
@@ -1307,6 +1331,7 @@ func attack_panel(c):
 	for g in troops: summary.append("%s  %d 人"%[w.db.units[g.code].name,g.hp.size()])
 	if troops.size()>0: ui.portrait(portraits,field.models,troops[0].code,21,68,62,65,box,Color("6e83a1"))
 	var caption="无守军" if troops.is_empty() else (w.db.units[troops[0].code].name if troops.size()==1 else "守军 %d 团"%troops.size())
+	if map_view.rivals.has(selected): caption=w.db.units[w.cfg.codes[c.owner]+"K"].name+"驻守"
 	var n=0
 	for g in troops: n+=g.hp.size()
 	ui.text(caption,98,69,127,33,17,HUD.PALE,0,box)
