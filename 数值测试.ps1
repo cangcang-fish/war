@@ -61,7 +61,7 @@ try {
         if ($Profile) { Invoke-LegionCheck 'crowd' @($Profile) } else { Invoke-LegionCheck 'crowd' }
     }
     if ($Mode -in 'assets','all') {
-        foreach ($name in 'model','materials','royal_guard','atlas','map_view','region_view','map_flow','integration','neutral_atlas','ox_wave','ox_impact','field_guide','typography') { Invoke-LegionCheck $name }
+        foreach ($name in 'model','materials','royal_guard','atlas','map_view','region_view','map_flow','integration','neutral_atlas','ox_wave','ox_impact','field_guide','typography','pointer_input') { Invoke-LegionCheck $name }
     }
     if ($Mode -in 'load','all') {
         if ($Profile) { Invoke-LegionCheck 'load' @($Profile) } else { Invoke-LegionCheck 'load' }

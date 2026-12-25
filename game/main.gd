@@ -18,6 +18,7 @@ var w=Campaign.new()
 var b=Board.new()
 var atlas=preload("view/atlas.gd").new()
 var guide
+var left_held=false
 var return_mode=""
 var default_preset=preload("core/catalog.gd").new().profile
 var new_preset=default_preset
@@ -55,6 +56,7 @@ var after=0.0
 
 
 func _ready():
+	get_window().focus_exited.connect(release_pointer)
 	campaign_scales=w.db.read("maps/campaign_scales").campaigns
 	add_child(field)
 	add_child(portraits)
@@ -357,13 +359,23 @@ func point(k):
 			hint.text=b.db.units[card].name+"  ·  "+action
 	else: hint.text="此处不可部署"
 
+func release_pointer():
+	# A release outside the window may never reach this viewport.
+	left_held=false
+	if mode=="battle" and b.dragging: battle_ui()
+
 func _input(event):
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		left_held=event.pressed
 	if mode=="guide":
 		if event is InputEventKey:
 			get_viewport().set_input_as_handled()
 			if event.pressed and not event.echo: guide.handle(event.keycode)
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F1:
+		# A button pressed before the modal opened would still receive the
+		# release, even through an opaque, input-blocking overlay.
+		if left_held or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): return
 		show_guide()
 		if mode=="guide": get_viewport().set_input_as_handled()
 		return
@@ -393,13 +405,16 @@ func _input(event):
 			start_drag("")
 			point(k)
 	elif b.dragging:
-		get_viewport().set_input_as_handled()
 		point(k)
 		var ok=b.swap(origin,k) if card=="" else b.drop(card,k,expected)
 		b.dragging=false
 		var stale=b.owner(k)!=expected
-		if ok: battle_ui()
+		if ok:
+			get_viewport().set_input_as_handled()
+			battle_ui()
 		else:
+			# The original button is still alive. Let it receive the release
+			# so the next attempt on this very card starts on the first press.
 			field.highlight=-1
 			field.sync(b)
 			marker.hide()
