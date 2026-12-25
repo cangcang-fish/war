@@ -1,7 +1,7 @@
 extends Node
-# Each card reuses a one-frame 3D viewport of the supplied GLB. The real battle
-# never reads these nodes and no images are written to disk.
-const SIZE=72
+# Only campaign portraits and the king selector use the model cache. Large
+# portraits use the same close-up camera as the reference artwork.
+const SIZE=160
 var cache={}
 var pending=[]
 
@@ -10,7 +10,8 @@ func texture(code,models):
 	if not models.prepare(code): return null
 	var meta=models.manifest[code]
 	var viewport=SubViewport.new()
-	viewport.size=Vector2i(SIZE,SIZE)
+	var pixels=384 if code.ends_with("K") else SIZE
+	viewport.size=Vector2i(pixels,pixels)
 	viewport.transparent_bg=true
 	viewport.world_3d=World3D.new()
 	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
@@ -19,10 +20,10 @@ func texture(code,models):
 	var camera=Camera3D.new()
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	var height=maxf(0.4,meta.height)
-	camera.size=height*(1.65 if code.left(2)=="H8" else 1.12)
+	camera.size=height*(1.65 if code.left(2)=="H8" else 1.4)
 	if code.begins_with("N"): camera.size=maxf(1.13,height*1.21)
-	camera.rotation_degrees.x=-16
-	camera.position=Vector3(0,height*.52,0)+camera.basis.z*8
+	camera.rotation_degrees.x=-7
+	camera.position=Vector3(0,height*.56,0)+camera.basis.z*10
 	viewport.add_child(camera)
 	var env=Environment.new()
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
@@ -36,7 +37,7 @@ func texture(code,models):
 	viewport.add_child(sun)
 	var model=models.templates[code].instantiate()
 	viewport.add_child(model)
-	model.rotation_degrees.y=-56+meta.yaw
+	model.rotation_degrees.y=-69+meta.yaw
 	var animator=model.find_child("AnimationPlayer",true,false)
 	if animator:
 		animator.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL

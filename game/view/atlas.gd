@@ -41,6 +41,7 @@ func open(stage,hud,catalog):
 	if not show_sites and current.begins_with("N"): current="H11"
 	view_transform=field.camera.transform
 	view_size=field.camera.size
+	field.set_gallery(true)
 	field.batches.ground.visible_instance_count=0
 	field.road.hide()
 	field.show()
@@ -56,6 +57,7 @@ func close():
 	field.batches.units.visible_instance_count=0
 	field.camera.transform=view_transform
 	field.camera.size=view_size
+	field.set_gallery(false)
 	rotating=false
 	closed.emit()
 
@@ -261,7 +263,7 @@ func handle(event):
 		if event.keycode==KEY_ESCAPE: close()
 		if event.keycode==KEY_SPACE: toggle_play()
 	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
-		rotating=event.pressed and Rect2(385,206,670,450).has_point(event.position)
+		rotating=event.pressed and Rect2(385,206,670,450).has_point(event.position-ui.panel.position)
 	elif event is InputEventMouseMotion and rotating:
 		heading+=event.relative.x*0.01
 		advance(0)

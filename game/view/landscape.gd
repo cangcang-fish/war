@@ -1,0 +1,398 @@
+extends Node3D
+# Snapshot coordinates map directly to XZ. Terrain construction never touches
+# the simulation RNG. Only the changed fort meshes are replaced on rebinding.
+const Batch=preload("landscape_mesh.gd")
+const Fort=preload("landscape_fort.gd")
+const STEP=6
+# Leave room for headlands behind the first and last rows of castles. These
+# margins change the silhouette only, never a node or camera coordinate.
+const GRID=209
+const OFFSET=124
+const SEA=-12.0
+const GRASS=[Color("80af46"),Color("c79a47"),Color("9195aa"),Color("5ea16c")]
+const TILE=[Color("4f587a"),Color("97462e"),Color("7e465c"),Color("3c7360")]
+const FLAGS=[Color("1495ef"),Color("ef4932"),Color("c671ff"),Color("35ca82")]
+const ROCKS=[Color("767767"),Color("8e8f78"),Color("7e8474")]
+const CLIFF=[Color("856850"),Color("91755c"),Color("705850")]
+const PATH=[Color("ebc981"),Color("dfb877"),Color("e2bf7b")]
+const NEEDLES=[
+	[Color("154338"),Color("23633c"),Color("3d874d")],
+	[Color("12363a"),Color("174e4c"),Color("216f53")],
+	[Color("1b4930"),Color("347332"),Color("66a437")],
+	[Color("604820"),Color("a98321"),Color("e1b331")],
+	[Color("8a311c"),Color("c3481f"),Color("ec7130")],
+	[Color("aa501d"),Color("d77b21"),Color("f2ad27")]
+]
+const FLOWERS=[Color("f2d95e"),Color("e1b744"),Color("c7dd55"),Color("669438"),Color("95c656")]
+var detailed=true
+var _rng=RandomNumberGenerator.new()
+var _noise=FastNoiseLite.new()
+var _land=ShaderMaterial.new()
+var _sea=StandardMaterial3D.new()
+var _sectors=1
+var _points=PackedVector2Array()
+var bridges={}
+var _forts:Array[MeshInstance3D]=[]
+var _models={}
+var _decoration:MeshInstance3D
+var _clearance=PackedFloat32Array()
+var _under_bridge=PackedByteArray()
+var _heights=PackedFloat32Array()
+
+func point(id:int)->Vector3:
+	return Vector3(_points[id].x,0,_points[id].y)
+
+func top(id:int)->Vector3:
+	var fort=_forts[id]
+	return fort.transform*Vector3(0,fort.get_meta("tip"),-15)
+
+func radius(id:int)->float:
+	return _forts[id].scale.x*81
+
+func set_detail(enabled:bool):
+	detailed=enabled
+	if is_instance_valid(_decoration): _decoration.visible=enabled
+
+func build(w,detail:bool=true):
+	for child in get_children():
+		remove_child(child)
+		child.queue_free()
+	_points.clear()
+	bridges.clear()
+	_forts.clear()
+	_models.clear()
+	var snapshot=w.map_snapshot
+	_sectors=w.parties.size() if snapshot.map_version>0 else 1
+	_rng.seed=int(snapshot.map_seed)*1000003+8173
+	_noise.seed=int(snapshot.map_seed)
+	_noise.noise_type=FastNoiseLite.TYPE_PERLIN
+	_noise.frequency=1.0
+	_noise.fractal_type=FastNoiseLite.FRACTAL_NONE
+	_lighting()
+	_clearance.resize(GRID*GRID)
+	_clearance.fill(1000.0)
+	_under_bridge.resize(GRID*GRID)
+	_under_bridge.fill(0)
+	for node in snapshot.nodes:
+		var p=Vector2(node.x,node.y)
+		_points.append(p)
+		_protect(p,33)
+		var fort=MeshInstance3D.new()
+		add_child(fort)
+		_forts.append(fort)
+	sync_cities(w)
+	var land=Batch.new()
+	var water=Batch.new()
+	_roads(snapshot,land)
+	_ground(land,water)
+	if w.has_lair(): _crater(land)
+	_layer(land,_land,"Terrain")
+	_layer(water,_sea,"Ocean").cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var plants=Batch.new()
+	_grow(plants)
+	_decoration=_layer(plants,_land,"Forest")
+	set_detail(detail)
+	_clearance.clear()
+	_under_bridge.clear()
+	_heights.clear()
+
+func _layer(batch,material:Material,title:String)->MeshInstance3D:
+	var instance=MeshInstance3D.new()
+	instance.name=title
+	instance.mesh=batch.commit(material)
+	add_child(instance)
+	return instance
+
+func sync_cities(w):
+	for i in _points.size():
+		var c=w.cities[i]
+		var royal=c.owner==w.player and i==w.parties[w.player].king
+		var flag=Color.TRANSPARENT
+		var tiles=TILE["HOUE".find(w.seats[c.local])]
+		if c.owner>=0:
+			var team=posmod(c.owner-w.player,w.parties.size())
+			flag=FLAGS[team]
+			tiles=Color("1667b0") if team==0 else flag.darkened(.36)
+		var key=[int(c.level),royal,tiles,flag]
+		if not _models.has(key):
+			var shape=Fort.new()
+			shape.build(c.level,royal,tiles,flag)
+			_models[key]=shape.commit(_land)
+		var fort=_forts[i]
+		if fort.mesh==_models[key]: continue
+		fort.mesh=_models[key]
+		fort.position=point(i)
+		fort.rotation.y=-.32 if royal else (.26 if i%2 else -.14)
+		var base=32.0 if royal else [0,22,27,29,31,32][c.level]
+		fort.scale=Vector3.ONE*base*(1.22 if _sectors==2 else 1.0)/81.0
+		fort.set_meta("tip",162 if flag.a>0 else 135)
+
+func _lighting():
+	# The prototype uses a warm, faceted key from the upper left and cooler
+	# shadows. Keep the authored palette independent of the battle environment.
+	_land.shader=Shader.new()
+	_land.shader.code="""
+shader_type spatial;
+render_mode ambient_light_disabled, specular_disabled;
+varying vec3 tint;
+void vertex() {
+	vec3 n = normalize(mat3(MODEL_MATRIX) * NORMAL);
+	float key = max(0.0, dot(n, normalize(vec3(-0.77, 1.0, -0.48))));
+	tint = COLOR.rgb * (0.72 + 0.03 * n.y + 0.48 * key);
+}
+void fragment() {
+	vec3 c = OUTPUT_IS_SRGB ? tint : pow(tint, vec3(2.2));
+	vec3 shade = vec3(0.74, 0.80, 0.89);
+	EMISSION = c * shade;
+	ALBEDO = c * (1.0 - shade);
+}
+void light() {
+	DIFFUSE_LIGHT += vec3(ATTENUATION);
+}
+"""
+	_sea.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	_sea.vertex_color_use_as_albedo=true
+	_sea.vertex_color_is_srgb=true
+	var sun=DirectionalLight3D.new()
+	add_child(sun)
+	sun.transform=Transform3D(Basis.looking_at(Vector3(.77,-1,.48)),Vector3.ZERO)
+	sun.shadow_enabled=true
+	sun.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance=2350
+	sun.shadow_bias=.035
+	sun.shadow_normal_bias=.5
+
+func _pick(palette:Array)->Color:
+	return palette[_rng.randi()%palette.size()]
+
+func _sample(p:Vector2,length_scale:float)->float:
+	return _noise.get_noise_2d(p.x/length_scale,p.y/length_scale)
+
+func _region(p:Vector2)->int:
+	if _sectors==1: return 0
+	if _sectors>=3 and p.y>=500: return 2 if _sectors==3 or p.x>500 else 3
+	return 0 if p.x<500 else 1
+
+# Positive inland, negative offshore. Cross-region channels follow the saved
+# region layout. In the three-player map the north fork ends at the lake.
+func _shore(p:Vector2)->float:
+	var edge=minf(minf(p.x,1000-p.x)+22,minf(p.y,1000-p.y)+72)
+	var d=edge+28*_sample(p,79)+9*_sample(p,22)
+	if _sectors==1: return d
+	if _sectors!=3 or p.y<500:
+		d=minf(d,absf(p.x-500+13*sin(p.y*.029)+7*_sample(p,53))-15)
+	if _sectors>=3:
+		d=minf(d,absf(p.y-500+12*sin(p.x*.025)+8*_sample(p,51))-16)
+		d=minf(d,p.distance_to(Vector2(500,500))-77)
+	return d+3*_sample(p,13)
+
+# Grade the roadbed and city foundations before tessellating. The same
+# clearance field keeps trees and mountain silhouettes off the playable paths.
+func _protect(p:Vector2,r:float):
+	var center=(p+Vector2.ONE*OFFSET)/STEP
+	var span=ceili((r+44)/STEP)
+	for j in range(maxi(0,floori(center.y)-span),mini(GRID,ceili(center.y)+span+1)):
+		for i in range(maxi(0,floori(center.x)-span),mini(GRID,ceili(center.x)+span+1)):
+			var k=j*GRID+i
+			_clearance[k]=minf(_clearance[k],center.distance_to(Vector2(i,j))*STEP-r)
+
+func _index(p:Vector2)->int:
+	var q=(p+Vector2.ONE*OFFSET)/STEP
+	return clampi(roundi(q.x),0,GRID-1)+clampi(roundi(q.y),0,GRID-1)*GRID
+
+func _roads(snapshot,land):
+	var group_size=12 if snapshot.map_version==2 else 6
+	for edge in snapshot.edges:
+		var a=int(edge[0])
+		var b=int(edge[1])
+		var p=_points[a]
+		var q=_points[b]
+		var length=p.distance_to(q)
+		var across=snapshot.map_version>0 and a/group_size!=b/group_size
+		var steps=ceili(length/4)
+		var side=(q-p).normalized().orthogonal()
+		var bend=_rng.randf_range(.48,1.0)*minf(19,length*.128)*(-1 if (a+b)%3==0 else 1)
+		var path=PackedVector2Array()
+		var start=steps
+		var end=0
+		for i in steps+1:
+			var t=float(i)/steps
+			var v=p.lerp(q,t)+side*bend*sin(t*PI)*(.9+.41*sin(2*PI*t)+.14*sin(5*PI*t))
+			path.append(v)
+			if across and _shore(v)<9:
+				start=mini(start,i-2)
+				end=maxi(end,i+2)
+		if across:
+			start=clampi(start,3,steps-3)
+			end=clampi(end,3,steps-3)
+			if end>start:
+				bridges[Vector2i(mini(a,b),maxi(a,b))]=path.slice(start,end+1)
+		for i in steps+1:
+			if (i<=start or i>=end) and (i%2==0 or i==start or i==end):
+				_protect(path[i],8)
+		var previous=PackedVector3Array()
+		for i in steps+1:
+			var v=path[i]
+			var dir=path[maxi(0,i-1)].direction_to(path[mini(i+1,steps)])
+			var lateral=Vector2(-dir.y,dir.x)
+			var row=PackedVector3Array()
+			for width in [-4.4,-3.35,3.35,4.4]:
+				var pt=v+lateral*width
+				row.append(Vector3(pt.x,.35,pt.y))
+			if i>start and i<=end:
+				_planks(land,path[i-1],v,i-start,i==end)
+			elif i>0:
+				for j in 3:
+					land.quad(previous[j],row[j],row[j+1],previous[j+1],_pick(PATH) if j==1 else Color("ae834c"))
+			previous=row
+
+func _planks(land,a:Vector2,b:Vector2,i:int,last:bool):
+	var v=a.lerp(b,.5)
+	# Preserve water depth under the span, including curved bridge approaches.
+	var center=_index(v)
+	for dz in range(-2,3):
+		for dx in range(-2,3): _under_bridge[center+dz*GRID+dx]=1
+	var angle=(b-a).angle()
+	var side=a.direction_to(b).orthogonal()
+	var span=a.distance_to(b)+.55
+	land.box(v,-1.25,span,12,2.2,Color("97633d") if i%2 else Color("d99b52"),angle)
+	for sign_value in [-1,1]:
+		var rail=v+side*5.6*sign_value
+		land.box(rail,3.3,span,.86,1,Color("7e4329"),angle)
+		if i%3==1 or last: land.box(rail,SEA-1,1.7,1.7,18,Color("60321e"),angle)
+
+func _ground(land,water):
+	# The surrounding ocean fills the viewport even at maximum pan and zoom-out.
+	water.quad(Vector3(-3000,SEA-.2,-3000),Vector3(4000,SEA-.2,-3000),
+		Vector3(4000,SEA-.2,4000),Vector3(-3000,SEA-.2,4000),Color("13538a"))
+	_heights.resize(GRID*GRID)
+	var previous=PackedVector3Array()
+	for j in GRID:
+		var row=PackedVector3Array()
+		for i in GRID:
+			var k=j*GRID+i
+			var corner2=Vector2(i*STEP-OFFSET,j*STEP-OFFSET)
+			var p=corner2+Vector2(_rng.randf_range(-1.2,1.2),_rng.randf_range(-1.2,1.2))
+			var d=_shore(p)
+			var hills=11*_sample(p,51)+3.5*_sample(p,19)+1.3*_sample(p,8)
+			var height=clampf(minf(hills,SEA+1.5+d*1.36),SEA-5,10)
+			height*=smoothstep(3,18,_clearance[k])
+			if _under_bridge[k]: height=minf(height,0)
+			_heights[k]=height
+			var v=Vector3(p.x,height,p.y)
+			row.append(v)
+			if i==0 or j==0: continue
+			if d<13:
+				var depth=pow(clampf(1+d/39,0,1),3)
+				var tint=Color("13538a").lerp(Color("47c0ca"),depth)*_rng.randf_range(.978,1.01)
+				var corner=Vector3(corner2.x,SEA,corner2.y)
+				var right=Vector3.RIGHT*STEP
+				var down=Vector3.BACK*STEP
+				water.quad(corner-right-down,corner-down,corner,corner-right,tint)
+				if d<0 and _rng.randf()<.16:
+					var glint=corner-Vector3(_rng.randf()*STEP,-.18,_rng.randf()*STEP)
+					var streak=Vector3(_rng.randf_range(1.8,6.2),0,-.46)
+					water.quad(glint,glint+streak,glint+streak+down*.088,glint+down*.088,Color("8acea9") if d>-12 else Color("62b5ca"))
+			var base=GRASS[_region(p)]
+			var strength=1+.23*_sample(p,34)+.1*_sample(p,17)+_rng.randf_range(-.05,.05)
+			var shade=Color(base.r*strength,base.g*strength,base.b*strength)
+			var a=previous[i-1]
+			var b=previous[i]
+			var c=row[i-1]
+			if (i+j)%2:
+				_facet(land,a,b,v,shade)
+				_facet(land,v,c,a,shade)
+			else:
+				_facet(land,a,b,c,shade)
+				_facet(land,b,v,c,shade)
+		previous=row
+
+func _facet(land,a:Vector3,b:Vector3,c:Vector3,tint:Color):
+	var high=maxf(a.y,maxf(b.y,c.y))
+	if high<SEA: return
+	var low=minf(a.y,minf(b.y,c.y))
+	var mean=(a.y+b.y+c.y)/3.0
+	if mean<SEA+2: tint=Color("f3d987")
+	elif mean<SEA+5: tint=Color("d2ab67")
+	elif mean<SEA+9 and high-low>4: tint=_pick(CLIFF)
+	land.triangle(a,b,c,tint)
+
+func _ground_y(p:Vector2)->float:
+	var q=(p+Vector2.ONE*OFFSET)/STEP
+	var k=floori(q.x)+floori(q.y)*GRID
+	var f=q-q.floor()
+	var near_y=lerpf(_heights[k],_heights[k+1],f.x)
+	var far_y=lerpf(_heights[k+GRID],_heights[k+GRID+1],f.x)
+	return lerpf(near_y,far_y,f.y)
+
+func _grow(plants):
+	# Independent of detail setting, so toggling detail never changes placement.
+	for i in 640:
+		var p=Vector2(_rng.randf_range(-8,1008),_rng.randf_range(-53,1053))
+		var r=_rng.randf_range(16,39)
+		var h=r*_rng.randf_range(.93,1.39)
+		if _clearance[_index(p)]<r+5 or _shore(p)<r*.8: continue
+		if _clearance[_index(p-Vector2(0,h*.6))]<r*.78+5: continue
+		if _clearance[_index(p-Vector2(0,h))]<10: continue
+		_peak(plants,p,r,h)
+		_protect(p,r*.45)
+	for i in 38600:
+		var p=Vector2(_rng.randf_range(-28,1028),_rng.randf_range(-78,1078))
+		var k=_index(p)
+		if _clearance[k]<3.8 or _under_bridge[k]: continue
+		var y=_ground_y(p)
+		if y<SEA+3: continue
+		var cluster=.67*_sample(p,34)+.33*_sample(p,18)
+		if cluster>.13 and _clearance[k]>7 and _rng.randf()<.72:
+			if y<-4 or _rng.randf()<.10:
+				var r=_rng.randf_range(1.5,5.5)
+				plants.cone(p,y-2.7,r,r*.61,_rng.randf_range(3.6,8),_pick(ROCKS),6,p.x)
+			else:
+				var h=_rng.randf_range(9.0,24)
+				if _clearance[_index(p-Vector2(0,h*.84))]>5:
+					_pine(plants,p,y,h)
+					if cluster>.2:
+						var q=p+Vector2.from_angle(i*2.4)*7.6
+						var key=_index(q)
+						if _clearance[key]>7 and not _under_bridge[key] and _ground_y(q)>-3:
+							_pine(plants,q,_ground_y(q),h*.79)
+		elif y>-4:
+			plants.cone(p,y-1.1,_rng.randf_range(.43,1.3),0,_rng.randf_range(2,3.45),_pick(FLOWERS),4,p.x)
+
+func _peak(plants,p:Vector2,r:float,h:float):
+	var base=PackedVector3Array()
+	var middle=PackedVector3Array()
+	var snow=PackedVector3Array()
+	var summit=PackedVector3Array()
+	var angle=_rng.randf()*PI
+	var y=_heights[_index(p)]
+	for i in 8:
+		var u=Vector2.from_angle(angle+TAU*i/8)*r*_rng.randf_range(.77,1.16)
+		base.append(Vector3(p.x+u.x,-9,p.y+u.y))
+		middle.append(Vector3(p.x+u.x*.6+1.5,y+h*_rng.randf_range(.33,.58),p.y+u.y*.58))
+		snow.append(Vector3(p.x+u.x*.36+2.5,y+h*_rng.randf_range(.59,.77),p.y+u.y*.35))
+		summit.append(Vector3(p.x+u.x*.09+4,y+h*_rng.randf_range(.93,1.02),p.y+u.y*.1))
+	var slopes=[Color("566681"),Color("617289"),Color("758495")]
+	if _region(p)==1: slopes=[Color("a6654b"),Color("c57c48"),Color("b7744d")]
+	plants.join_rings(base,middle,slopes)
+	plants.join_rings(middle,snow,slopes)
+	plants.join_rings(snow,summit,Color("f1fbff") if h>=30 else Color("9a9d9b"))
+	plants.cap(summit,Color("fff9de"))
+
+func _pine(plants,p:Vector2,y:float,h:float):
+	var width=h*_rng.randf_range(.19,.28)
+	var choice=_rng.randi_range(0,3)
+	if _region(p)==1: choice=_rng.randi_range(4,5)
+	var angle=_rng.randf()
+	plants.cone(p,y-2,width*.2,width*.19,h*.43+2,Color("63452b"),5)
+	for i in 3:
+		plants.cone(p,y+h*(.18+.21*i),width*(1-.18*i),0,h*(.52-.05*i),NEEDLES[choice][i],6,angle)
+
+func _crater(land):
+	var p=Vector2(500,500)
+	land.cone(p,SEA-1,37,26,14,Color("4b3c47"),10)
+	land.cone(p,1,26,19,4,Color("7f4240"),10)
+	land.cone(p,5,15,14,1,Color("ff913b"),10)
+	for i in 9:
+		var v=p+Vector2.from_angle(TAU*i/9)*20
+		land.cone(v,1,7,3,_rng.randf_range(6,14),Color("593d49"),6,i)

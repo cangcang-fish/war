@@ -1,4 +1,4 @@
-"""Stage, export and load-check a clean, offline Windows x64 distribution."""
+"""Stage and export an offline Windows x64 distribution without running simulations."""
 import argparse
 import datetime as dt
 import hashlib
@@ -70,12 +70,20 @@ def call(exe,args,folder,name,workspace,need='',allow_preview=False):
     print(name,'OK',next((x for x in lines if need and need in x),''),flush=True)
 
 
-def stage(project,profile,demo_name=None):
+def stage(project,profile,demo_name=None,card_ids=None):
     # The dusk battlefield contains the stage GLB and its embedded texture import.
     if not (GAME/'art/dusk/OldRoad.glb').is_file(): raise ValueError('Missing battlefield')
     shutil.copytree(GAME/'art/dusk',project/'art/dusk')
-    for path in (GAME/'core',GAME/'view'):
-        shutil.copytree(path,project/path.name)
+    shutil.copytree(GAME/'core',project/'core')
+    # Pin delivered faces when the art directory is being updated concurrently.
+    ignore=shutil.ignore_patterns('cards') if card_ids is not None else None
+    shutil.copytree(GAME/'view',project/'view',ignore=ignore)
+    if card_ids is not None:
+        cards=project/'view/cards'
+        cards.mkdir()
+        for code in {'back',*card_ids}:
+            if not code.isalnum(): raise ValueError(code)
+            shutil.copy2(GAME/'view/cards'/(code+'.png'),cards/(code+'.png'))
     for key in ['main.gd','main.gd.uid','main.tscn','project.godot','export_presets.cfg']:
         if (GAME/key).is_file(): shutil.copy2(GAME/key,project/key)
     if demo_name:
@@ -121,6 +129,7 @@ def main():
     ap.add_argument('--templates')
     ap.add_argument('--profile',help='Override for QA or an isolated Demo. Final builds use the active profile.')
     ap.add_argument('--demo',action='store_true',help='Separate the playtest from the main campaign save.')
+    ap.add_argument('--card-ids',nargs='+',help='Include only these completed card faces and the shared back.')
     ap.add_argument('--publish',action='store_true',help='Write to a new local distribution folder. No upload.')
     ap.add_argument('--name',help='Local folder name, optionally including a version.')
     opts=ap.parse_args()
@@ -141,7 +150,7 @@ def main():
     print('Staging',workspace,profile,flush=True)
     demo_name=folder.replace('_',' ') if opts.demo else None
     if folder=='军团征战_Demo01' and opts.demo: demo_name='军团征战 Demo'
-    stage(project,profile,demo_name)
+    stage(project,profile,demo_name,opts.card_ids)
     out=workspace/RELEASE
     out.mkdir()
     exe=out/(RELEASE+'.exe')
@@ -151,11 +160,12 @@ def main():
     if not exe.is_file() or not pck.is_file() or pck.stat().st_size<1_000_000: raise RuntimeError('Export incomplete')
     call(editor,['--path',GAME,'--quit-after','5','--script','res://tests/distribution_notice.gd','--',out/'Godot-LICENSE.txt'],
          GAME,'license',workspace,'Engine licence notice written')
-    call(exe,['--quit-after','90','--','--verify-package'],out,'release',workspace,f'PACKAGE_OK profile={profile} units=108')
+    # The executable's --verify-package mode simulates battles and AI turns.
+    # It is a separate, explicitly authorized test, never a packaging step.
     if (ROOT/'试玩说明.txt').is_file(): shutil.copy2(ROOT/'试玩说明.txt',out/'试玩说明.txt')
     if opts.demo:
         (out/'Demo版本.txt').write_text(
-            '军团征战  ·  试玩版\n当前数值方案 '+profile+'，战役和平衡仍在测试。\n'
+            demo_name+'  ·  试玩版\n当前数值方案 '+profile+'。\n'
             '自动存档与正式版分开。目录为 %APPDATA%\\Godot\\app_userdata\\'+demo_name+'\\\n'
             '试玩进度不承诺跨版本兼容。请保留此目录下的 exe 和 pck 文件。\n', encoding='utf-8-sig')
     checks=out/'SHA256.txt'
@@ -174,7 +184,7 @@ def main():
         with zipfile.ZipFile(archive) as z:
             if z.testzip() is not None: raise IOError('Archive verification failed')
         print('Local release',dest,'archive',archive,archive.stat().st_size)
-    else: print('Verified test build',out)
+    else: print('Local build',out)
 
 
 if __name__=='__main__': main()

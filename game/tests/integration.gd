@@ -8,8 +8,10 @@ func check():
 	game.set_process(false)
 	assert(game.mode=="menu")
 	game.exercise(false)
-	assert(game.b.counts==[50,50] and game.portraits.cache.size()>=7)
-	var first=game.portraits.cache.H11
+	assert(game.b.counts==[50,50] and game.battle_hand.nodes.size()==7)
+	var first=game.battle_hand.nodes.H11.face
+	assert(first and not game.battle_hand.nodes.H11.fallback)
+	assert(game.field.camera.projection==Camera3D.PROJECTION_PERSPECTIVE)
 	game.observe(19)
 	assert(game.field.highlight==game.b.owner(19) and game.hint.text.contains("D3"))
 	var group=game.b.slots[19]
@@ -31,7 +33,7 @@ func check():
 	escape.keycode=KEY_ESCAPE
 	game._input(escape)
 	assert(game.b.hand.H11==3 and game.b.rate()==2 and not game.b.dragging)
-	assert(game.portraits.cache.H11==first)
+	assert(game.battle_hand.nodes.H11.face==first)
 	game.toggle_model()
 	assert(not game.field.detailed and game.field.models.used.is_empty())
 	game.toggle_model()
@@ -48,12 +50,12 @@ func check():
 	game.point(11)
 	var e=InputEventMouseButton.new()
 	e.button_index=MOUSE_BUTTON_LEFT
-	e.position=game.ui.cell_center(11)
+	e.position=game.ui.cell_center(11)+game.ui.panel.position
 	game._input(e)
 	assert(b.hand.H11==2 and b.paused and b.counts[0]==64)
 	game.start_drag("H11")
 	game.point(12)
-	e.position=game.ui.cell_center(12)
+	e.position=game.ui.cell_center(12)+game.ui.panel.position
 	game._input(e)
 	assert(b.hand.H11==2 and b.paused and not b.dragging)
 	for s in b.alive:
@@ -89,7 +91,7 @@ func check():
 	var newcomer=b.owner(19)
 	assert(newcomer!=-1 and newcomer!=target and game.expected==target)
 	assert(game.hint.text.contains("目标已变化") and not game.marker.visible)
-	e.position=game.ui.cell_center(19)
+	e.position=game.ui.cell_center(19)+game.ui.panel.position
 	game._input(e)
 	assert(b.hand.H11==3 and b.owner(19)==newcomer and not b.dragging)
 	game.menu()
@@ -144,5 +146,5 @@ func check():
 	game.map_ui()
 	game.w.autosave=false
 	game.w.save_name=save
-	print("headless UI, GLB cards, tracking, drag cancellation, report, ledger, save and full round OK")
+	print("headless UI, illustrated cards, tracking, drag cancellation, report, ledger, save and full round OK")
 	quit()

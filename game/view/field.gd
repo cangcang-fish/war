@@ -22,34 +22,132 @@ var cube = BoxMesh.new()
 var mat = StandardMaterial3D.new()
 var camera = Camera3D.new()
 var road = Node3D.new()
+const HUD_SIZE = Vector2(1440,900)
+const CROP = Vector2(0,-90)
+const FLOOR = Plane(Vector3.UP,0)
+var stage: SubViewport
+var image: TextureRect
+var overlay
+var preview
+var gallery = false
 
 func _ready():
-	add_child(models)
-	add_child(ox_wave)
+	stage = SubViewport.new()
+	stage.world_3d = World3D.new()
+	stage.msaa_3d = Viewport.MSAA_4X
+	stage.gui_disable_input = true
+	add_child(stage)
+	stage.add_child(models)
+	stage.add_child(ox_wave)
+	preview = preload("deploy_preview.gd").new()
+	stage.add_child(preview)
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.92
 	cube.material = mat
-	add_child(camera)
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 7.5
-	camera.rotation_degrees.x = -65
-	camera.position = Vector3(3.5,0,3.45)+camera.basis.z*14
+	stage.add_child(camera)
+	camera.keep_aspect = Camera3D.KEEP_HEIGHT
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.fov = 34
+	camera.rotation_degrees = Vector3(-40,0,0)
+	camera.position = Vector3(3.5,0,3)+camera.basis.z*11.85
 	var sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48,-121,0)
-	sun.light_energy = 1.28
+	sun.rotation_degrees = Vector3(-39,-53,0)
+	sun.light_energy = 1.54
 	sun.light_color = Color("ffe1bd")
 	sun.shadow_enabled = true
-	add_child(sun)
+	stage.add_child(sun)
 	var env = Environment.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("b5c5ed")
-	env.ambient_light_energy = 0.54
+	env.ambient_light_energy = 0.76
 	camera.environment = env
 	build("ground",12000)
 	build("units",2048)
-	add_child(road)
+	stage.add_child(road)
 	terrain()
+	ramparts()
 	batches.ground.set_meta("used",batches.ground.visible_instance_count)
+	image = TextureRect.new()
+	image.texture = stage.get_texture()
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(image)
+	overlay = preload("deploy_grid.gd").new()
+	overlay.field = self
+	add_child(overlay)
+	get_viewport().size_changed.connect(_layout)
+	visibility_changed.connect(_sync_visibility)
+	_layout()
+	_sync_visibility()
+
+func _sync_visibility():
+	image.visible = is_visible_in_tree()
+	overlay.visible = image.visible and not gallery
+	if not overlay.visible:
+		preview.hide()
+		overlay.stop()
+
+func set_gallery(active: bool):
+	gallery = active
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if active else Camera3D.PROJECTION_PERSPECTIVE
+	_layout()
+	_sync_visibility()
+
+func _layout():
+	# The art crops a full 1600x1000 render by 100 px. Apply the crop ONCE
+	# to its rectangle. Both picking and labels use this same rectangle.
+	var canvas = get_viewport().get_visible_rect().size
+	if canvas.x <= 0 or canvas.y <= 0: return
+	var rect_size = Vector2(canvas.x,HUD_SIZE.y)
+	var density = get_window().size.y / canvas.y
+	stage.size = Vector2i(maxi(2,roundi(rect_size.x*density)),maxi(2,roundi(rect_size.y*density)))
+	image.size = rect_size
+	image.position = (canvas-rect_size)*.5 + (Vector2.ZERO if gallery else CROP)
+	overlay.position = (canvas-HUD_SIZE)*.5
+	overlay.size = HUD_SIZE
+	overlay.queue_redraw()
+
+func project_ground(point: Vector2) -> Vector2:
+	var pixel = camera.unproject_position(world(point,0))
+	return image.position-overlay.position + pixel * image.size / Vector2(stage.size)
+
+func _origin(slot: int) -> Vector2:
+	return Vector2(-1,slot-48) if slot>=48 else Vector2(slot%8,slot>>3)
+
+func cell_center(slot: int) -> Vector2:
+	return project_ground(_origin(slot)+Vector2(.5,.5))
+
+func cell_corners(slot: int) -> PackedVector2Array:
+	var p = _origin(slot)
+	return PackedVector2Array([project_ground(p),project_ground(p+Vector2.RIGHT),
+		project_ground(p+Vector2.ONE),project_ground(p+Vector2.DOWN)])
+
+func slot_at(point: Vector2) -> int:
+	if gallery or point.y < 72 or point.y >= 678: return -1
+	var local = point+overlay.position-image.position
+	if not Rect2(Vector2.ZERO,image.size).has_point(local): return -1
+	var pixel = local * Vector2(stage.size) / image.size
+	var hit = FLOOR.intersects_ray(camera.project_ray_origin(pixel),camera.project_ray_normal(pixel))
+	if hit == null: return -1
+	# An exactly projected grid line may return a few float ULPs to its
+	# left. Snap only that numerical noise before applying half-open bounds.
+	var x = _cell_index(hit.x)
+	var z = _cell_index(hit.z)
+	if x < -1 or x >= 8 or z < 0 or z >= 6: return -1
+	return 48+z if x < 0 else z*8+x
+
+func _cell_index(value: float) -> int:
+	var edge = roundi(value)
+	return edge if absf(value-edge)<.000004 else floori(value)
+
+func set_preview(board,code: String,slot: int):
+	if code == "" or not board.legal(slot) or board.owner(slot)>=0:
+		preview.hide()
+		return
+	preview.place(code,int(board.db.units[code].count),_origin(slot),detailed)
+
+func summon(slot: int):
+	if show_effects: overlay.flash(_origin(slot)+Vector2(.5,.5))
 
 func build(key,amount):
 	var batch = MultiMeshInstance3D.new()
@@ -60,7 +158,7 @@ func build(key,amount):
 	mm.instance_count = amount
 	mm.visible_instance_count = 0
 	batch.multimesh = mm
-	add_child(batch)
+	stage.add_child(batch)
 	batches[key] = mm
 
 func box(key,pos,size,color,yaw=0.0):
@@ -166,6 +264,33 @@ func terrain():
 	for x in [-1,0,4,5,8]:
 		box("ground",Vector3(x,0.004,3),Vector3(0.025,0.009,6),BLUE if x<5 else RED)
 
+# Geometry and light placement from the art team's perspective scene.
+func ramparts():
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 709
+	for j in 39:
+		var x = (j-19)*.32+3.5
+		box("ground",Vector3(x,.125,-.85),Vector3(.31,.25,.25),Color("756c6f"))
+		box("ground",Vector3(x,.27,-.85),Vector3(.32,.05,.29),Color("9c9592"))
+		if j%2==0:
+			box("ground",Vector3(x,.38,-.85),Vector3(.17,.18,.25),Color("877e79"))
+		if j%4==0:
+			box("ground",Vector3(x,.38,-.82),Vector3(.34,.76,.31),Color("625965"))
+			box("ground",Vector3(x,.72,-.82),Vector3(.39,.10,.35),Color("9f9184"))
+			box("ground",Vector3(x,.50,-.65),Vector3(.23,.49,.02),Color("146fa4" if x<4.5 else "b53c23"))
+			box("ground",Vector3(x,.51,-.63),Vector3(.08,.08,.02),Color("ffcf65"))
+		for branch in 2:
+			var mid = Vector3(x,rng.randf_range(.59,1.19),rng.randf_range(-2.05,-1.32))
+			for leaf in 16:
+				var spot = mid+Vector3(rng.randf_range(-.45,.45),rng.randf_range(-.26,.38),rng.randf_range(-.27,.27))
+				var col = ["99532a","c68225","d59722","d8a831","ffa635"][rng.randi_range(0,4)]
+				box("ground",spot,Vector3(.29,.18,.32),Color(col),rng.randf_range(-.4,.4))
+	for i in 600:
+		var x = rng.randf_range(-2.5,9.5)
+		var z = rng.randf_range(-.65,6)
+		if x>-1.1 and x<8.1 and z>.06 and i%9!=0: continue
+		box("ground",Vector3(x,.012,z),Vector3(.052,.009,.026),Color("dd8b2a" if i%2 else "e4b24b"),rng.randf_range(-1.5,1.5))
+
 func world(p,h):
 	return Vector3(p.x,h,p.y)
 
@@ -220,39 +345,23 @@ func ox_strike(s,sim,after):
 
 func sync(sim,after=0.0):
 	ox_wave.begin_frame()
+	overlay.track(sim,show_effects)
 	batches.units.visible_instance_count = 0
 	if not sim.running:
 		ox_contacts.clear()
 		var preview_id=-1
 		for k in sim.slots:
 			var group = sim.slots[k]
-			var center = Vector2(-0.5,k-48+0.5) if k>=48 else Vector2(k%8+0.5,(k>>3)+0.5)
 			var n = group.hp.size()
-			var width = ceili(sqrt(n))
 			for i in n:
-				var row=int(i/width)
-				var cols=mini(width,n-row*width)
-				var point = center+Vector2(i%width-(cols-1)*0.5,row-(ceili(float(n)/width)-1)*0.5)*0.19
-				if group.code.begins_with("O8") and detailed:
-					# The larger horn span needs room in the static deployment preview.
-					point=center+(point-center)*(0.302/0.19)
+				var point = _origin(k)+preview.offset_for(group.code,i,n)
 				preview_id-=1
-				if detailed and models.preview(preview_id,group.code,point,group.team):
+				if detailed and preview.pose_at(models,preview_id,group.code,point,group.team,i):
 					insignia(point,group.team)
 					continue
 				var h = 0.24 if group.kind=="king" else 0.13
 				box("units",world(point,h/2),Vector3.ONE*h,GOLD if group.kind=="king" else (BLUE if group.team==0 else RED))
 		return
-	for flash in sim.flashes:
-		if not show_effects: break
-		var age = (sim.tick-flash[1])*sim.dt
-		if age>0.18: continue
-		for j in 16:
-			var offset = sin(j*2.7+sim.tick)*0.05
-			box("units",world(flash[0]+Vector2(offset,0),0.065*j),Vector3(0.067,0.086,0.034),GOLD if j%3 else Color.WHITE)
-		for side in [-1,1]:
-			box("units",world(flash[0]+Vector2(0.46*side,0),0.015),Vector3(0.026,0.02,0.91),GOLD)
-			box("units",world(flash[0]+Vector2(0,0.46*side),0.015),Vector3(0.91,0.02,0.026),GOLD)
 	var banners={}
 	for s in sim.soldiers:
 		var c = BLUE if s.team==0 else RED

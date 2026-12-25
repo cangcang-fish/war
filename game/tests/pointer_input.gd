@@ -3,8 +3,8 @@ extends SceneTree
 # Exercise Viewport mouse capture, not direct callbacks. The original Button
 # must receive its release even when a cancelled deployment keeps the UI alive.
 const Main = preload("../main.gd")
-const CARD = Vector2(216,808)
-const PAUSE = Vector2(793,36)
+const CARD = Vector2(432,808)
+const PAUSE = Vector2(892,36)
 const END_TURN = Vector2(1280,38)
 const CLOSE = Vector2(1200,120)
 var game
@@ -121,9 +121,17 @@ func battle():
 	key(KEY_ESCAPE)
 	check(game.mode=="battle" and game.b.paused,"paused return")
 	await delayed_frame()
-	click(Vector2(1179,37)) # Formation
+	click(Vector2(1250,37)) # Formation
 	await process_frame
 	if not check(not game.b.running and game.b.hand.get("H11")==3,"training formation"): return
+	for slot in 54:
+		var center=game.field.cell_center(slot)
+		check(game.ui.slot_at(center)==slot,"projected center %d"%slot)
+		for corner in game.field.cell_corners(slot):
+			check(game.ui.slot_at(corner.lerp(center,.06))==slot,"corner inside %d"%slot)
+			check(game.ui.slot_at(corner.lerp(center,-.06))!=slot,"corner outside %d"%slot)
+	check(game.ui.slot_at(Vector2(720,680))==-1,"hand blocks picks")
+	check(game.ui.slot_at(Vector2(720,42))==-1,"header blocks picks")
 	check(game.accumulator==0.,"a new battle does not inherit the previous clock")
 	mouse(CARD,true)
 	key(KEY_ESCAPE)
@@ -153,7 +161,7 @@ func campaign():
 	game.proceed()
 	await process_frame
 	var before = JSON.stringify([w.turn,w.cycle,w.parties,w.cities,w.sites])
-	click(Vector2(90,36))
+	click(Vector2(1120,822))
 	check(game.mode=="guide","map guide button")
 	click(CLOSE)
 	check(game.mode=="map" and game.guide==null,"return to map")

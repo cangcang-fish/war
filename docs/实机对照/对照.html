@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>军团征战 · 美术对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px clamp(16px,4vw,76px);background:#0a1324;color:#fff4d8;font:16px/1.6 "Microsoft YaHei",sans-serif}main{max-width:1600px;margin:auto}header,nav,.line,.meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.line,.meta{justify-content:space-between}h1{font:700 30px KaiTi,serif;color:#ffe8ae;margin:0 0 8px}button,a{color:#9fe4ff;text-decoration:none}button{border:1px solid #47607a;padding:7px 15px;background:#15273b;cursor:pointer;font:inherit}button[aria-pressed=true],button:hover{color:#ffe8ae;border-color:#edc680;background:#20526a}section{position:relative;width:100%;aspect-ratio:8/5;overflow:hidden;cursor:ew-resize;touch-action:pan-y;user-select:none;outline:1px solid #ac854d;--split:50%}img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#art{clip-path:inset(0 calc(100% - var(--split)) 0 0)}#bar{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:#ffe9af;box-shadow:0 0 0 1px #1017287a}#bar:before{content:"◂  ▸";background:#0a1324;border:1px solid #edc680;position:absolute;top:50%;transform:translate(-50%,-50%);padding:5px 9px;white-space:pre;border-radius:12px;color:#edc680}.meta,p{color:#bbcbd7;font-size:14px}.meta{margin:10px 0}.line{margin:14px 0 0}.line input{flex:1;accent-color:#edc680}p{margin:8px 0 16px}strong{color:#edc680}footer{border-top:1px solid #34485e;display:flex;flex-wrap:wrap;gap:20px;padding-top:10px;font-size:14px}
+</style>
+<main>
+<header><h1>军团征战 · 美术对照</h1><nav id="nav"></nav></header>
+<div class="meta"><a id="ref" target="_blank">左侧 · 美术原稿 ↗</a><span>1600 × 1000　拖动分界线查看差异</span><a id="game" target="_blank">右侧 · Godot 静态实机 ↗</a></div>
+<section id="stage"><img id="shot" alt="Godot 静态实机"><img id="art" alt="美术原稿"><div id="bar"></div></section>
+<div class="line"><button data-x="0">只看实机</button><input id="range" type="range" aria-label="原稿覆盖比例" min="0" max="100" value="50"><button data-x="50">对半</button><button data-x="100">只看原稿</button></div>
+<p id="note"></p>
+<footer><strong>更多窗口</strong><a href="960-all.png">960 × 600 · 四方全图</a><a href="1152-shop.png">1152 × 720 · 招募</a><a href="1440-fallback.png">1440 × 900 · 缺图牌背</a><a href="1920-battle.png">1920 × 1080 · 演武布阵</a><a href="待补卡面.md">待补卡面</a></footer>
+<p>截图取自隔离的演示阵容。金额、牌数、回合与拖牌状态仅用于构图对照。未执行交易、战斗推演和数值测试。</p>
+</main>
+<script>
+const frames=[
+ ["13","沙盘攻城","沙盘攻城","城位、兵源和桥梁随战役地图变化。对照城堡、金冠、目标圈和就近操作框。"],
+ ["14","己城招募","己城招募与手牌","同一镜头下的己城清单与购后反馈示意。实际商店按配置分页，首屏显示三种。"],
+ ["11","拖牌布阵","透视战斗-拖牌布阵","双刃斥候指向 C3。人数与国王生命读取当前配置，地名取自演示地图。"],
+ ["12","备战补位","透视战斗-备战补位","林地弓手指向备 3。提示中的 C3 是预计补入位置，预览不占格。"],
+ ["10","军团牌","军团卡牌设计","使用游戏卡牌控件排成的展示页。截图时有五套专属美术，工作区已补齐 119 套，新增部分待实机验收。"]
+];
+const get=id=>document.getElementById(id),stage=get('stage'),range=get('range');
+function split(x){range.value=Math.min(100,Math.max(0,x));stage.style.setProperty('--split',range.value+'%');get('bar').hidden=+range.value===0||+range.value===100}
+function choose(f){
+ get('shot').src=get('game').href=f[0]+'.png';
+ get('art').src=get('ref').href='../../Demo04_UI原型/'+f[0]+'-'+f[2]+'.png';
+ get('note').textContent=f[3];
+ for(const b of get('nav').children)b.setAttribute('aria-pressed',b.dataset.id===f[0]);
+}
+for(const f of frames){
+ const b=document.createElement('button');b.textContent=f[0]+'  '+f[1];b.dataset.id=f[0];b.onclick=()=>choose(f);get('nav').appendChild(b);
+}
+function move(e){const r=stage.getBoundingClientRect();split(100*(e.clientX-r.left)/r.width)}
+stage.onpointerdown=e=>{stage.setPointerCapture(e.pointerId);move(e)};
+stage.onpointermove=e=>{if(stage.hasPointerCapture(e.pointerId))move(e)};
+range.oninput=()=>split(range.value);
+for(const b of document.querySelectorAll('[data-x]'))b.onclick=()=>split(b.dataset.x);
+choose(frames[0]);
+</script></html>

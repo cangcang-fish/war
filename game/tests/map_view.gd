@@ -19,7 +19,7 @@ func tap(at:Vector2,pressed:bool):
 func test():
 	var view=View.new()
 	root.add_child(view)
-	view.size=Vector2(952,619)
+	view.size=Vector2(1440,606)
 	view.city_pressed.connect(clicked)
 	var w=Campaign.new()
 	var checks=0
@@ -29,14 +29,17 @@ func test():
 		var before=JSON.stringify([w.map_snapshot,w.parties,w.cities,w.campaign_seed])
 		var cam={}
 		view.bind_world(w,0,cam)
+		view.overview()
 		await process_frame
 		assert(view.links==w.neighbors(0))
-		assert(view.terrain.edges==w.map_snapshot.edges and view.points.size()==w.cities.size())
+		assert(view.snapshot.edges==w.map_snapshot.edges and view.points.size()==w.cities.size())
+		assert(view.terrain is Node3D and view.lens.projection==Camera3D.PROJECTION_ORTHOGONAL)
 		var places=[]
 		for c in w.cities:
 			var pos=view.to_screen(view.points[c.id])
 			assert(view.city_at(pos)==c.id and view._get_tooltip(pos).contains(c.name))
-			var hit=Rect2(pos-Vector2(51,41)*view.scale_factor(),Vector2(102,81)*view.scale_factor())
+			var radius=view.city_radius(c.id)
+			var hit=Rect2(pos-Vector2(radius,0),Vector2(radius*2,radius*View.SLOPE)).expand(view.spires[c.id])
 			assert(Rect2(Vector2.ZERO,view.size).encloses(hit))
 			for other in places: assert(not hit.intersects(other))
 			places.append(hit)

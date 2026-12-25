@@ -7,7 +7,7 @@ const Generator = preload("../core/map/generator.gd")
 const Campaign = preload("../core/campaign.gd")
 const View = preload("../view/continent.gd")
 const HUD = preload("../view/hud.gd")
-const PANEL = Vector2(952,619)
+const PANEL = Vector2(1440,606)
 const WINDOW = Rect2(Vector2.ZERO,PANEL)
 const STARTUP_SCALE = 1152.0/1440.0 # 1152 x 720 window, 1440 x 900 canvas
 const CITY_HALF = Vector2(51,41) # Crown top, site crest, action badge and name plate
@@ -162,8 +162,9 @@ func city(id:int):
 	var visual = Rect2(view.to_screen(p-CITY_HALF),2*CITY_HALF*view.scale_factor())
 	check(WINDOW.encloses(visual),"clipped projected city %d" % id)
 	check(view.to_map(at).distance_to(p)<.001 and view.city_at(at)==id,"projection %d" % id)
-	var island = view.terrain.landforms[id/12]
-	check(island[0]==id/12 and Geometry2D.is_point_in_polygon(p,island[2]),"city %d outside its island" % id)
+	var ground=view.terrain.point(id)
+	var xz=Vector2(ground.x,ground.z)
+	check(view.terrain._region(xz)==id/12 and view.terrain._shore(xz)>0,"city %d outside its island" % id)
 	island_checks+=1
 	motion(at)
 	check(view.hot==id and view.mouse_default_cursor_shape==Control.CURSOR_POINTING_HAND,"hover %d" % id)
@@ -173,25 +174,28 @@ func city(id:int):
 		check(tip.contains(world.cities[neighbor].name),"missing road in tooltip")
 	text_fits(c.name,16,67)
 	tap(at,"city",id)
-	tap(view.to_screen(p+Vector2(-16,27)),"city",id)
-	tap(view.to_screen(p+Vector2(34,27)),"city",id)
+	var r=view.city_radius(id)
+	tap(at+Vector2(-.45,.16)*r,"city",id)
+	tap(at+Vector2(.45,.16)*r,"city",id)
 	if view.orders[id].legal:
 		text_fits(str(view.orders[id].cost),15,18)
-		tap(view.to_screen(p+Vector2(31,-14)),"city",id)
-	var site = world.site_at(id)
+		tap(at.lerp(view.spires[id],.58),"city",id)
+	var site=world.site_at(id)
 	if not site.is_empty():
 		text_fits(site.name.left(1),13,20)
-		check(tip.contains(site.name) and tip.contains(world.db.units[site.units[0]].name),"site tooltip %d" % id)
-		tap(view.to_screen(p+View.SITE_MARK),"site",id)
-		tap(view.to_screen(p+View.SITE_MARK+Vector2(-13,0)),"site",id)
+		var site_tip=view._get_tooltip(view.sites[id])
+		check(site_tip.contains(site.name) and site_tip.contains(world.db.units[site.units[0]].name),"site tooltip %d"%id)
+		tap(view.sites[id],"site",id)
+		tap(view.sites[id]+Vector2(-view._site_size()*.7,0),"site",id)
 	else:
-		tap(view.to_screen(p+View.SITE_MARK),"city",id)
+		check(not view.sites.has(id),"unexpected crest %d"%id)
 	view.center_on(id)
-	check(view.zoom>=1.65 and view.city_at(view.to_screen(p))==id,"center %d" % id)
-	view.change_zoom(3.,view.to_screen(p))
-	check(view.zoom==2.5 and view.city_at(view.to_screen(p))==id,"max zoom %d" % id)
+	check(view.zoom>1.0 and view.city_at(view.to_screen(p))==id,"center %d" % id)
+	if view.tags.has(id): tap(view.tags[id].get_center(),"city",id)
+	view.change_zoom(10.,view.to_screen(p))
+	check(is_equal_approx(view.scale_factor(),5.) and view.city_at(view.to_screen(p))==id,"max zoom %d"%id)
 	tap(view.to_screen(p),"city",id)
-	if not site.is_empty(): tap(view.to_screen(p+View.SITE_MARK),"site",id)
+	if not site.is_empty() and WINDOW.has_point(view.sites[id]): tap(view.sites[id],"site",id)
 
 func camera_inputs(cam):
 	view.overview()
@@ -212,13 +216,14 @@ func camera_inputs(cam):
 		var before = view.pan
 		drag(mid,Vector2(12,-9),index)
 		check(view.pan.is_equal_approx(before+Vector2(12,-9)),"pan delta")
-	drag(mid,Vector2(3000,3000),MOUSE_BUTTON_LEFT)
-	check(view.pan.is_zero_approx(),"top-left clamp")
-	drag(mid,Vector2(-3000,-3000),MOUSE_BUTTON_LEFT)
-	check(view.pan.is_equal_approx(PANEL-View.EXTENT*view.scale_factor()),"bottom-right clamp")
+	var limit = PANEL*Vector2(.34,.4)
+	drag(mid,Vector2(9000,9000),MOUSE_BUTTON_LEFT)
+	check(view.pan.is_equal_approx(limit),"top-left clamp")
+	drag(mid,Vector2(-9000,-9000),MOUSE_BUTTON_LEFT)
+	check(view.pan.is_equal_approx(PANEL-limit-Vector2(1000,1000*View.SLOPE)*view.scale_factor()),"bottom-right clamp")
 	var old_pan = view.pan
 	view.bind_world(world,world.cities.size()-1,cam)
-	check(view.pan==old_pan and view.zoom==2.5,"camera reset during rebind")
+	check(view.pan.is_equal_approx(old_pan) and is_equal_approx(view.scale_factor(),5.),"camera reset during rebind")
 	view.overview()
 	check(view.zoom==1. and view.city_at(Vector2(-1,0))==-1,"overview or clipping")
 
@@ -254,25 +259,30 @@ func inspect(m):
 	# Flush the canvas on the four variants and sample map only. All input and
 	# geometry probes are synchronous, even with --all and --quit-after 120.
 	if m.map_seed in SEEDS: await process_frame
-	check(view.points.size()==players*12 and view.terrain.edges==m.edges,"bound map")
+	check(view.points.size()==players*12 and view.snapshot.edges==m.edges,"bound map")
 	check(view.links==world.neighbors(home) and view.orders.size()==players*12,"order state")
 	check(world.has_lair()==(players>=3) and world.sites.size()==players*4,"site count")
-	check(view.terrain.landforms.size()==players,"island count")
-	check(view.terrain.show_compass==(players==2),"compass and lair share center")
+	check(view.terrain._sectors==players,"island count")
+	check(view.dragon.has_area()==(players>=3),"lair footprint")
 	var crossings = 0
 	for edge in m.edges:
 		var a = edge[0]
 		var b = edge[1]
-		var center = view.bridge_center(a,b)
+		var span=view.terrain.bridges.get(Vector2i(mini(a,b),maxi(a,b)),PackedVector2Array())
 		if a/12==b/12:
-			check(center==Vector2.INF,"bridge inside region %s" % [edge])
+			check(span.is_empty(),"bridge inside region %s"%[edge])
 			continue
-		check(center.is_equal_approx(view.points[a].lerp(view.points[b],.5)),"bridge outside road %s" % [edge])
-		check(center.is_equal_approx(view.bridge_center(b,a)),"reversed bridge %s" % [edge])
+		check(span.size()>1,"missing bridge %s"%[edge])
+		var p=Vector2(m.nodes[a].x,m.nodes[a].y)
+		var q=Vector2(m.nodes[b].x,m.nodes[b].y)
+		for plank in span:
+			check(plank.distance_to(Geometry2D.get_closest_point_to_segment(plank,p,q))<=29,"bridge outside road %s"%[edge])
 		crossings+=1
 	check(crossings==[0,0,3,6,8][players],"cross-region road count")
 	bridges+=crossings
-	check(is_equal_approx(view.scale_factor(),.952),"overview scale")
+	view.overview()
+	check(WINDOW.encloses(view.crown_rect()) and view.crown_rect().has_area(),"whole crown in overview")
+	check(is_equal_approx(view.scale_factor(),PANEL.y/(1000*View.SLOPE+128)),"overview scale")
 	for i in range(1,6): text_fits(View.TIERS[i],15,24)
 	for node in m.nodes:
 		check(view.points[node.id].is_equal_approx(Vector2(node.x,node.y*.65)),"point %d" % node.id)
@@ -302,7 +312,7 @@ func run():
 		if arg=="--all": all_maps=true
 	var hud = HUD.new()
 	root.add_child(hud)
-	hud.place(view,19,140,952,619)
+	hud.place(view,0,72,PANEL.x,PANEL.y)
 	view.city_pressed.connect(func(id): received.append(["city",id]))
 	view.site_pressed.connect(func(id): received.append(["site",id]))
 	view.lair_pressed.connect(func(): received.append(["lair",-1]))
@@ -323,7 +333,7 @@ func run():
 				await inspect(m)
 				views+=1
 		print("regions ",players," maps=",seeds.size()," views=",views," panel=",PANEL,
-			" min_margin=%.2f min_gap=%.2f" % [min_margin*.952,min_gap*.952])
+			" min_margin=%.2f min_gap=%.2f" % [min_margin*view._base_scale(),min_gap*view._base_scale()])
 	print("region input city=",selections," site=",habitats," lair=",lairs," bridges=",bridges,
 		" city_island=",island_checks," font=",view.font.get_font_name()," labels=",checked_text.size(),
 		" name_width=",max_name_width," ink_height=",max_name_height," errors=",errors)
