@@ -16,6 +16,8 @@ from run_balance import ROOT, GAME, load
 VERSION='4.4.1.stable'
 RELEASE='军团征战'
 BUILD=ROOT/'.work/windows'
+DIST=ROOT/'发行'
+KEEP_RELEASES=3
 FLAGS=(subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if sys.platform=='win32' else 0
 
 
@@ -123,6 +125,65 @@ def stage(project,profile,demo_name=None,card_ids=None):
         if settings.exists(): shutil.copy2(settings,models/settings.name)
 
 
+def release_files(folder,archive):
+    """Recognize only flat, complete exports made by this builder."""
+    if not folder.is_dir() or not archive.is_file(): return []
+    if folder.resolve()!=folder or archive.resolve()!=archive: return []
+    files=sorted(folder.iterdir())
+    names={f.name for f in files}
+    required={RELEASE+'.exe',RELEASE+'.pck','SHA256.txt','Godot-LICENSE.txt'}
+    if not required<=names or names-required-{'Demo版本.txt','试玩说明.txt'}: return []
+    if any(not f.is_file() or f.resolve()!=f for f in files): return []
+    with zipfile.ZipFile(archive) as z:
+        if sorted(z.namelist())!=[RELEASE+'/'+f.name for f in files]: return []
+        manifest=''
+        for f in files:
+            value=digest(f)
+            with z.open(RELEASE+'/'+f.name) as stream:
+                if hashlib.file_digest(stream,'sha256').hexdigest()!=value: return []
+            if f.name!='SHA256.txt': manifest+=value+'  '+f.name+'\n'
+    return files if (folder/'SHA256.txt').read_text(encoding='utf-8-sig')==manifest else []
+
+
+def prune_releases(latest):
+    # A matching directory and ZIP are one version. Leave modified exports,
+    # unrelated files, junctions and unfinished builds alone.
+    older=[p for p in DIST.glob('*.zip') if p!=latest and (DIST/p.stem).is_dir()]
+    keep=KEEP_RELEASES-1
+    for archive in sorted(older,key=lambda f:f.stat().st_mtime_ns,reverse=True):
+        folder=DIST/archive.stem
+        try:
+            files=release_files(folder,archive)
+            if not files:
+                print('Preserved unrecognized or edited release',folder)
+                continue
+            if keep:
+                keep-=1
+                continue
+            for f in files: f.unlink()
+            folder.rmdir()
+            archive.unlink()
+            print('Removed earlier release',folder.name)
+        except (OSError,ValueError,zipfile.BadZipFile) as exc:
+            print('Could not clean release',folder,exc)
+
+
+def publish(out,folder):
+    dest=DIST/folder
+    archive=DIST/(folder+'.zip')
+    DIST.mkdir(exist_ok=True)
+    if DIST.resolve()!=DIST or dest.parent!=DIST or dest.resolve()!=dest:
+        raise ValueError('Invalid release path')
+    if dest.exists() or archive.exists(): raise FileExistsError(dest)
+    shutil.copytree(out,dest)
+    with zipfile.ZipFile(archive,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+        for f in sorted(dest.iterdir()): z.write(f,RELEASE+'/'+f.name)
+    if not release_files(dest,archive) or digest(dest/'SHA256.txt')!=digest(out/'SHA256.txt'):
+        raise IOError('Release verification failed')
+    print('Local release',dest,'archive',archive,archive.stat().st_size,flush=True)
+    prune_releases(archive)
+
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--godot')
@@ -130,7 +191,7 @@ def main():
     ap.add_argument('--profile',help='Override for QA or an isolated Demo. Final builds use the active profile.')
     ap.add_argument('--demo',action='store_true',help='Separate the playtest from the main campaign save.')
     ap.add_argument('--card-ids',nargs='+',help='Include only these completed card faces and the shared back.')
-    ap.add_argument('--publish',action='store_true',help='Write to a new local distribution folder. No upload.')
+    ap.add_argument('--publish',action='store_true',help='Publish locally and keep the three newest verified releases. No upload.')
     ap.add_argument('--name',help='Local folder name, optionally including a version.')
     opts=ap.parse_args()
     active=load(GAME/'data/active.json')['profile']
@@ -150,6 +211,7 @@ def main():
     print('Staging',workspace,profile,flush=True)
     demo_name=folder.replace('_',' ') if opts.demo else None
     if folder=='军团征战_Demo01' and opts.demo: demo_name='军团征战 Demo'
+    if folder=='军团征战_Demo05_动向版' and opts.demo: demo_name='军团征战 Demo05'
     stage(project,profile,demo_name,opts.card_ids)
     out=workspace/RELEASE
     out.mkdir()
@@ -171,19 +233,7 @@ def main():
     checks=out/'SHA256.txt'
     contents=[p for p in sorted(out.iterdir()) if p.is_file()]
     checks.write_text(''.join(digest(path)+'  '+path.name+'\n' for path in contents),encoding='utf-8')
-    if opts.publish:
-        dest=ROOT/'发行'/folder
-        archive=dest.with_suffix('.zip') if '.' not in folder else dest.with_name(folder+'.zip')
-        if dest.exists() or archive.exists(): raise FileExistsError(dest)
-        dest.parent.mkdir(exist_ok=True)
-        shutil.copytree(out,dest)
-        for path in contents:
-            if digest(dest/path.name)!=digest(path): raise IOError('Release copy differs')
-        with zipfile.ZipFile(archive,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
-            for f in sorted(dest.iterdir()): z.write(f,RELEASE+'/'+f.name)
-        with zipfile.ZipFile(archive) as z:
-            if z.testzip() is not None: raise IOError('Archive verification failed')
-        print('Local release',dest,'archive',archive,archive.stat().st_size)
+    if opts.publish: publish(out,folder)
     else: print('Local build',out)
 
 

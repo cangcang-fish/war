@@ -103,6 +103,9 @@ func delayed_frame():
 	game._process(.25)
 	await process_frame
 
+func check_grid(visible_now,reason):
+	check(game.grid_labels.visible==visible_now and game.field.grid_lines.visible==visible_now and game.field.overlay.show_grid==visible_now,reason)
+
 func battle():
 	click(Vector2(384,694)) # Exercise
 	await process_frame
@@ -120,10 +123,25 @@ func battle():
 	check(game.mode=="guide" and game.b.paused and game.b.tick==tick,"pause through guide")
 	key(KEY_ESCAPE)
 	check(game.mode=="battle" and game.b.paused,"paused return")
+	check_grid(false,"paused combat has no deployment marks")
+	motion(CARD)
+	game._process(0.0)
+	check_grid(true,"card hover shows the grid without advancing the clock")
+	motion(Vector2(511,808))
+	game._process(0.0)
+	check_grid(false,"the gap between cards is not a card")
+	mouse(CARD,true)
+	motion(game.ui.cell_center(12))
+	game._process(0.0)
+	check_grid(true,"drag keeps all deployment layers visible")
+	mouse(game.ui.cell_center(12),false)
+	game._process(0.0)
+	check_grid(false,"invalid release hides all deployment layers")
 	await delayed_frame()
 	click(Vector2(1250,37)) # Formation
 	await process_frame
 	if not check(not game.b.running and game.b.hand.get("H11")==3,"training formation"): return
+	check_grid(true,"formation keeps its grid")
 	for slot in 54:
 		var center=game.field.cell_center(slot)
 		check(game.ui.slot_at(center)==slot,"projected center %d"%slot)

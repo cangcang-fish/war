@@ -3,6 +3,7 @@ extends Control
 # The floor markings follow the camera, but stay readable at the far edge.
 # Labels and drag feedback are on the higher HUD canvas.
 var field
+var show_grid = true
 var seen = []
 var arcs = []
 const DURATION = .18
@@ -46,6 +47,10 @@ func _shade(top: float,bottom: float,first: Color,last: Color):
 func _draw():
 	_shade(72,193,Color("090f2170"),Color("09182200"))
 	_shade(556,678,Color("0b142100"),Color("07132938"))
+	if show_grid: _draw_grid()
+	for arc in arcs: _lightning(arc.point,arc.age/DURATION)
+
+func _draw_grid():
 	for slot in 54:
 		var points = field.cell_corners(slot)
 		var x = slot%8 if slot < 48 else -1
@@ -60,7 +65,6 @@ func _draw():
 		draw_colored_polygon(points,wash)
 		points.append(points[0])
 		draw_polyline(points,line,1.08 if x<0 else .88,false)
-	for arc in arcs: _lightning(arc.point,arc.age/DURATION)
 
 func _lightning(point: Vector2,t: float):
 	var center = field.project_ground(point)

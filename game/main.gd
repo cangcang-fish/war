@@ -6,6 +6,7 @@ const Legion=preload("core/legion.gd")
 const HUD=preload("view/hud.gd")
 const Guide=preload("view/field_guide.gd")
 const Continent=preload("view/continent.gd")
+const TurnWatch=preload("view/turn_watch.gd")
 const Deploy=preload("view/deploy.gd")
 const HandStrip=preload("view/hand_strip.gd")
 const Terrain=preload("view/terrain.gd")
@@ -25,6 +26,7 @@ var return_mode=""
 var default_preset=preload("core/catalog.gd").new().profile
 var new_preset=default_preset
 var map_view
+var turn_watch
 var map_camera={}
 var map_status
 var menu_message
@@ -52,6 +54,7 @@ var hover=-1
 var expected=-1
 var marker
 var battle_hand
+var grid_labels: Control
 var hand_index=0
 var raised
 var king_group
@@ -184,10 +187,12 @@ func show_guide():
 	guide.closed.connect(close_guide,CONNECT_ONE_SHOT)
 	guide.open(ui,mode)
 	mode="guide"
+	if guide.previous=="battle": sync_battle_grid()
 
 func close_guide():
 	if mode!="guide": return
 	mode=guide.previous
+	if mode=="battle": sync_battle_grid()
 	if mode=="map":
 		map_view.mouse_filter=Control.MOUSE_FILTER_STOP
 		position_popup()
@@ -285,19 +290,29 @@ func battle_header():
 	else:
 		ui.action("快速结算",1285,16,136,40,fast_forward)
 
+func sync_battle_grid():
+	# Use the actual card hit, excluding gaps, paging controls and other panels.
+	var hovered=get_viewport().gui_get_hovered_control()
+	var on_card=hovered is HUD.CardFace and hovered.get_parent()==battle_hand and hovered.is_visible_in_tree()
+	var show_grid=mode=="battle" and b.winner<0 and (not b.running or b.dragging or on_card)
+	grid_labels.visible=show_grid
+	field.set_grid_visible(show_grid)
+
 func battle_slots():
+	grid_labels=ui.place(Control.new(),0,0,1440,900)
+	grid_labels.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	for col in 8:
 		var p=field.project_ground(Vector2(col+.5,0))
 		var color=ICE if col<4 else (MUTED if col==4 else PINK)
-		var tag=ui.art("tag",p.x-25,p.y-33,50,21,INK)
+		var tag=ui.art("tag",p.x-25,p.y-33,50,21,INK,grid_labels)
 		ui.text("过渡" if col==4 else char(65+col),0,0,50,21,13,color,1,tag)
 	for row in 6:
 		var p=field.project_ground(Vector2(0,row+.5))
-		ui.icon("diamond",p.x,p.y,.95,Color("71b0cc"))
-		ui.text(str(row+1),p.x-10,p.y-10,20,20,12,HUD.PALE,1,null,"number")
+		ui.icon("diamond",p.x,p.y,.95,Color("71b0cc"),grid_labels)
+		ui.text(str(row+1),p.x-10,p.y-10,20,20,12,HUD.PALE,1,grid_labels,"number")
 	for k in 54:
 		var col=ICE if k>=48 or k%8<4 else PINK
-		var tag=ui.art("tag",0,0,94,20,Color("326981") if col==ICE else Color("924b41"))
+		var tag=ui.art("tag",0,0,94,20,Color("326981") if col==ICE else Color("924b41"),grid_labels)
 		var label=ui.text("",0,0,94,20,13,col,1,tag)
 		labels[k]=label
 
@@ -428,7 +443,7 @@ func update_observation():
 	else:
 		hint.add_theme_font_size_override("font_size",16)
 		hint.size.y=91
-		hint.text="拖动军团换位\n拖牌到己方空格或备战位" if not b.running else "拖牌增援或替换普通团\n旧团继续作战，战后离队"
+		hint.text="拖动军团换位\n拖牌到己方空格或备战位" if not b.running else "悬停手牌查看格位\n拖牌增援或替换普通团\n旧团继续作战，战后离队"
 
 func observe(k):
 	if k==observed: return
@@ -469,6 +484,7 @@ func update_tag(k,g,plan):
 	label.size=tag.size
 
 func refresh_battle():
+	sync_battle_grid()
 	update_observation()
 	field.sync(b)
 	update_info()
@@ -490,6 +506,7 @@ func start_drag(code):
 	if b.winner>=0 or b.dragging: return
 	b.dragging=true
 	card=code
+	sync_battle_grid()
 	observed=-1
 	field.highlight=-1
 	hover=-1
@@ -572,6 +589,7 @@ func update_drag_hint():
 
 func cancel_drag():
 	b.dragging=false
+	sync_battle_grid()
 	if is_instance_valid(raised):
 		raised.hide()
 		raised.queue_free()
@@ -599,6 +617,10 @@ func release_pointer():
 func _input(event):
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 		left_held=event.pressed
+	if is_instance_valid(turn_watch) and event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_SPACE:
+		turn_watch.skip()
+		get_viewport().set_input_as_handled()
+		return
 	if mode=="guide":
 		if event is InputEventKey:
 			get_viewport().set_input_as_handled()
@@ -659,6 +681,9 @@ func window_changed():
 	if is_instance_valid(map_view) and map_view.get_parent()==ui.panel:
 		map_view.position.x=-ui.panel.position.x
 		map_view.size.x=1440+2*ui.panel.position.x
+		if is_instance_valid(turn_watch):
+			map_view.frame_route(turn_watch.route)
+			turn_watch.project_route()
 		var shade=ui.panel.get_node_or_null("Vignette")
 		if shade:
 			shade.position=map_view.position
@@ -673,15 +698,27 @@ func _process(delta):
 		atlas.advance(delta)
 		return
 	if mode=="ai":
-		run_ai()
+		if not turn_watch: run_ai()
+		elif turn_watch.advance(delta):
+			turn_watch=null
+			if not w.attack.is_empty(): launch_defense()
+			else: next_faction()
 		return
 	if mode=="resolving":
 		var start=Time.get_ticks_msec()
 		while b.winner<0 and Time.get_ticks_msec()-start<15: b.step()
-		info.text="正在模拟战斗   %.1f 秒"%(b.tick*b.dt)
-		if b.winner>=0: finish()
+		if turn_watch:
+			# Both the march and the siege must finish before changing flags.
+			if turn_watch.advance(delta) and b.winner>=0:
+				var city=w.attack.city
+				if w.finish():
+					turn_watch.outcome(w.cities[city].owner==w.turn)
+					mode="ai"
+		elif b.winner>=0: finish()
 		return
 	if mode!="battle": return
+	# Hover remains interactive while the battle clock is paused.
+	sync_battle_grid()
 	if b.winner>=0 and processed==b.tick:
 		if after<1.5:
 			after+=delta
@@ -714,9 +751,11 @@ func fast_forward():
 
 func resolving():
 	mode="resolving"
+	if turn_watch: return
+	if field.overlay: field.set_grid_visible(false)
 	ui.clean()
-	ui.rect(469,370,502,140,INK,GOLD)
-	info=ui.label("战斗结算中",470,385,500,110,24,GOLD)
+	ui.art("tag",581,24,278,53,GOLD)
+	ui.text("快速结算",581,24,278,53,23,HUD.SUN,1,null,"title")
 
 func cancel_orders():
 	if w.retreat_from_formation(): proceed()
@@ -732,6 +771,7 @@ func finish():
 	proceed()
 
 func menu():
+	turn_watch=null
 	field.models.clear()
 	field.hide()
 	mode="menu"
@@ -835,6 +875,7 @@ func new_game(side):
 	proceed()
 
 func resume():
+	turn_watch=null
 	if not w.restore():
 		menu_error(w.last_save_error)
 		return
@@ -852,12 +893,13 @@ func resume():
 	else: proceed()
 
 func proceed():
+	turn_watch=null
 	field.models.clear()
 	b=w.b
 	training=false
 	field.hide()
-	ui.clean()
 	if w.ended>=0:
+		ui.clean()
 		mode="end"
 		ui.rect(0,0,1440,900,INK)
 		ui.label("统一 %d 城"%w.cities.size() if w.ended==w.player else "王国覆灭",0,225,1440,100,48,GOLD)
@@ -872,7 +914,24 @@ func proceed():
 		map_ui()
 	else:
 		mode="ai"
-		info=ui.label(w.cfg.races[w.turn]+" 正在行动",0,380,1440,100,30,GOLD)
+		if is_inside_tree(): mount_map(true)
+
+func next_faction():
+	w.next()
+	proceed()
+
+func watch_order(route:Array,action:String,details:String):
+	# Campaign controllers without a scene have no presentation clock.
+	if not is_inside_tree(): return false
+	field.hide()
+	if not is_instance_valid(map_view) or map_view.get_parent()!=ui.panel or map_view.w!=w or not map_view.observing:
+		mount_map(true)
+	else:
+		map_view.terrain.sync_cities(w)
+	turn_watch=ui.place(TurnWatch.new(),0,0,1440,900)
+	turn_watch.present(ui,map_view,route,action,details)
+	mode="ai"
+	return true
 
 func run_ai():
 	# A post-battle checkpoint can still point to the finished AI turn.
@@ -884,28 +943,56 @@ func run_ai():
 	var invite=w.invitation()
 	if invite==w.player:
 		mode="invite"
-		info.text=w.cfg.races[w.turn]+" 邀请你结盟"
-		ui.button("同意",487,510,210,60,answer.bind(true),ACTIVE,GOLD)
-		ui.button("拒绝",743,510,210,60,answer.bind(false))
+		ui.rect(416,319,608,213,INK,GOLD)
+		ui.label(w.cfg.races[w.turn]+" 邀请你结盟",420,345,600,76,26,GOLD)
+		ui.button("同意",487,440,210,60,answer.bind(true),ACTIVE,GOLD)
+		ui.button("拒绝",743,440,210,60,answer.bind(false))
 		return
 	if invite>=0: w.pact(invite)
-	if w.ai_action():
-		launch_order()
+	var party=w.parties[w.turn]
+	var origin=party.king
+	var paths=w.routes()
+	var before=party.ledger.duplicate()
+	var guards=w.cities[origin].extra.size()
+	var lair=w.lair_gate
+	var attacks=w.ai_action()
+	var details=TurnWatch.preparations(before,party,lair<0 and w.lair_gate>=0)
+	if w.cities[origin].extra.size()>guards and party.ledger.stationed==before.stationed:
+		details+=("、" if details!="" else "")+"分兵驻防"
+	if attacks:
+		launch_order(details)
 	elif w.blocked_order>=0:
 		pause_order()
 	else:
-		w.next()
-		proceed()
+		var route=[origin]+paths.get(party.king,[])
+		var action="行军" if route.size()>1 else ("原地整备" if details!="" else "原地驻守")
+		if party.counter>=0: action="放弃反攻"
+		if not watch_order(route,action,details): next_faction()
 
-func launch_order():
-	if w.undefended():
-		concede()
-	elif w.turn==w.player or w.attack.reverse:
+func launch_order(details=""):
+	if w.turn==w.player:
 		field.detailed=true
 		enter_battle()
+		return
+	var origin=w.parties[w.turn].king
+	var city=w.attack.city
+	var route=[origin] if city==origin else [origin,city]
+	var action="反攻" if city==origin else ("进攻我城" if w.attack.reverse else "攻城")
+	var watching=watch_order(route,action,details)
+	if w.undefended():
+		if not watching: concede()
+		else:
+			b.winner=1
+			resolving()
+	elif w.attack.reverse:
+		if not watching: launch_defense()
 	else:
 		if not b.begin(): b.winner=1
 		resolving()
+
+func launch_defense():
+	field.detailed=true
+	enter_battle()
 
 func pause_order():
 	mode="save_order"
@@ -941,8 +1028,7 @@ func save_reply():
 		return
 	proceed()
 
-func map_ui():
-	mode="map"
+func mount_map(watching:bool):
 	var reuse=is_instance_valid(map_view) and map_view.get_parent()==ui.panel and map_view.w==w
 	if is_instance_valid(map_hand): map_offset=map_hand.offset
 	if not reuse:
@@ -956,6 +1042,16 @@ func map_ui():
 		map_view.camera_changed.connect(position_popup)
 		ui.place(map_view,-ui.panel.position.x,72,1440+2*ui.panel.position.x,606)
 	else: ui.clean(map_view)
+	# Spectating must never replace the player's pan or zoom, even on resize.
+	if watching: map_view.camera=map_view.camera.duplicate()
+	map_view.position.y=0 if watching else 72
+	map_view.size.y=900 if watching else 606
+	if watching:
+		map_view.bind_world(w,-1,map_view.camera,true)
+
+func map_ui():
+	mode="map"
+	mount_map(false)
 	map_panel=null
 	siege=false
 	var p=w.parties[w.player]

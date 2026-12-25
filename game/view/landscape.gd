@@ -32,6 +32,7 @@ var _sea=StandardMaterial3D.new()
 var _sectors=1
 var _points=PackedVector2Array()
 var bridges={}
+var road_lines={}
 var _forts:Array[MeshInstance3D]=[]
 var _models={}
 var _decoration:MeshInstance3D
@@ -59,6 +60,7 @@ func build(w,detail:bool=true):
 		child.queue_free()
 	_points.clear()
 	bridges.clear()
+	road_lines.clear()
 	_forts.clear()
 	_models.clear()
 	var snapshot=w.map_snapshot
@@ -222,6 +224,7 @@ func _roads(snapshot,land):
 			if across and _shore(v)<9:
 				start=mini(start,i-2)
 				end=maxi(end,i+2)
+		road_lines[Vector2i(a,b)]=path
 		if across:
 			start=clampi(start,3,steps-3)
 			end=clampi(end,3,steps-3)

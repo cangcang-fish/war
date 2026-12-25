@@ -28,6 +28,7 @@ const FLOOR = Plane(Vector3.UP,0)
 var stage: SubViewport
 var image: TextureRect
 var overlay
+var grid_lines: MultiMeshInstance3D
 var preview
 var gallery = false
 
@@ -62,6 +63,7 @@ func _ready():
 	env.ambient_light_energy = 0.76
 	camera.environment = env
 	build("ground",12000)
+	grid_lines = build("grid",32)
 	build("units",2048)
 	stage.add_child(road)
 	terrain()
@@ -83,9 +85,16 @@ func _ready():
 func _sync_visibility():
 	image.visible = is_visible_in_tree()
 	overlay.visible = image.visible and not gallery
+	grid_lines.visible = overlay.visible and overlay.show_grid
 	if not overlay.visible:
 		preview.hide()
 		overlay.stop()
+
+func set_grid_visible(enabled: bool):
+	if overlay.show_grid == enabled: return
+	overlay.show_grid = enabled
+	grid_lines.visible = overlay.visible and enabled
+	overlay.queue_redraw()
 
 func set_gallery(active: bool):
 	gallery = active
@@ -160,6 +169,7 @@ func build(key,amount):
 	batch.multimesh = mm
 	stage.add_child(batch)
 	batches[key] = mm
+	return batch
 
 func box(key,pos,size,color,yaw=0.0):
 	var mm = batches[key]
@@ -229,24 +239,18 @@ func terrain():
 			var ink=Color("423f3d")
 			if x in [-1,0,4]: ink=Color("316579")
 			if x in [5,8]: ink=Color("8f4e3f")
-			box("ground",Vector3(x,-.003,3),Vector3(.018 if x in [-1,0,4,5,8] else .009,.004,6),ink)
+			box("grid",Vector3(x,-.003,3),Vector3(.018 if x in [-1,0,4,5,8] else .009,.004,6),ink)
 		for y in 7:
-			box("ground",Vector3(3.5,-.003,y),Vector3(9,.004,.009),Color("494847"))
+			box("grid",Vector3(3.5,-.003,y),Vector3(9,.004,.009),Color("494847"))
 		return
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 117
 	box("ground",Vector3(3.5,-0.16,3),Vector3(18,0.26,12),Color("4d673e"))
-	for x in range(-1,8):
-		for y in 6:
-			var c = Color("8a886e") if x>=0 else Color("526f73")
-			if x==4: c=Color("a09169")
-			box("ground",Vector3(x+0.5,-0.06,y+0.5),Vector3(0.986,0.12,0.986),c.darkened(0.04*((x+y+2)%2)))
-			# Low-contrast paving keeps the deployment grid visible under soldiers.
-			for j in 3:
-				box("ground",Vector3(x+(j+1)*.25,.0008,y+.5),Vector3(.006,.002,.96),c.darkened(.09))
-				box("ground",Vector3(x+.5,.0008,y+(j+1)*.25),Vector3(.96,.002,.006),c.darkened(.09))
-			for j in 22:
-				box("ground",Vector3(x+rng.randf_range(0.05,0.95),0.001,y+rng.randf_range(0.05,0.95)),Vector3(rng.randf_range(0.025,0.09),0.003,0.027),c.darkened(rng.randf_range(-0.07,0.11)))
+	# Keep the fallback floor continuous when deployment markings are off.
+	var stone = Color("8a886e")
+	box("ground",Vector3(3.5,-.06,3),Vector3(9,.12,6),stone)
+	for j in 1188:
+		box("ground",Vector3(rng.randf_range(-1,8),.001,rng.randf_range(0,6)),Vector3(rng.randf_range(.025,.09),.003,.027),stone.darkened(rng.randf_range(-.07,.11)))
 	for j in 170:
 		var x = rng.randf_range(-3,10)
 		var z = rng.randf_range(-1.7,8)
@@ -262,7 +266,7 @@ func terrain():
 				var at=Vector3(x+rng.randf_range(-.68,.68),.007,z+rng.randf_range(-.7,.7))
 				box("ground",at,Vector3(.065,.015,.04),Color("ddaf49"),rng.randf_range(-PI,PI))
 	for x in [-1,0,4,5,8]:
-		box("ground",Vector3(x,0.004,3),Vector3(0.025,0.009,6),BLUE if x<5 else RED)
+		box("grid",Vector3(x,0.004,3),Vector3(0.025,0.009,6),BLUE if x<5 else RED)
 
 # Geometry and light placement from the art team's perspective scene.
 func ramparts():

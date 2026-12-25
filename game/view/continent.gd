@@ -34,6 +34,7 @@ var links=[]
 var orders=[]
 var font:Font
 var camera={}
+var observing=false
 var zoom=1.0
 var pan=Vector2.ZERO
 var moving=false
@@ -81,8 +82,10 @@ func _ready():
 static func faction_color(code:String)->Color:
 	return FLAGS["HOUE".find(code)] if code in ["H","O","U","E"] else Color("c0beaa")
 
-func bind_world(world,selected:int,state:Dictionary):
+func bind_world(world,selected:int,state:Dictionary,watch=false):
 	font=get_theme_default_font()
+	observing=watch
+	mouse_filter=Control.MOUSE_FILTER_IGNORE if watch else Control.MOUSE_FILTER_STOP
 	camera=state
 	hot=-1
 	moving=false
@@ -113,6 +116,24 @@ func bind_world(world,selected:int,state:Dictionary):
 				_frame_home(home)
 	camera.king=home
 	update_camera(false)
+
+func frame_route(route:Array):
+	var bounds=Rect2(_ground(route[0]),Vector2.ZERO)
+	for id in route: bounds=bounds.expand(_ground(id))
+	var density=minf(3.25,minf((size.x-390)/maxf(1,bounds.size.x),(size.y-445)/maxf(1,bounds.size.y)))
+	zoom=maxf(1.0,density/_base_scale())
+	pan=size*.5-bounds.get_center()*scale_factor()
+	update_camera(false)
+
+func road_line(a:int,b:int)->PackedVector2Array:
+	# Reuse the centreline of the rendered road, including curved bridges.
+	var lines=terrain.road_lines
+	var reverse=not lines.has(Vector2i(a,b))
+	var path=lines.get(Vector2i(b,a) if reverse else Vector2i(a,b),[])
+	var result=PackedVector2Array()
+	for p in path: result.append(_project(Vector3(p.x,.35,p.y)))
+	if reverse: result.reverse()
+	return result
 
 func _resize():
 	if w==null or not camera.has("center") or size.x<2 or size.y<2: return
@@ -409,6 +430,9 @@ func _territory(owner:int)->Color:
 
 func _draw():
 	if bases.is_empty(): return
+	if observing:
+		if royal.has_area(): Marks.crown(self,royal)
+		return
 	var home=w.parties[w.player].king
 	var view=Rect2(Vector2.ZERO,size)
 	for id in bases.size():
