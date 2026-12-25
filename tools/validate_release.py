@@ -42,7 +42,7 @@ def paired(prefix,mode,profile,require_same_core=True):
             if inputs[1]['hashes'].get(path)!=h: raise ValueError('Code changed across arms '+path)
     data=[cases(n) for n in names]
     for a,b in zip(*data,strict=True):
-        for key in ['key','rep','armies','kings','formation','seats','limit','seed','tier','budget','first','map_seed','map_id','attempt','variant','n','rules_id']:
+        for key in ['key','rep','armies','kings','formation','seats','limit','seed','tier','budget','first','map_seed','map_id','site_id','attempt','variant','n','rules_id']:
             if a.get(key)!=b.get(key): raise ValueError('Unpaired '+str((mode,a['key'],key)))
     return data
 

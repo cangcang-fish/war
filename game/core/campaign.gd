@@ -28,7 +28,7 @@ func power(army):
 func routes():
 	return roads.owned_paths(parties[turn].king,turn,cities)
 
-func target(betray=false):
+func expedition_power():
 	var p=parties[turn]
 	var strength=power(p.army)
 	var remaining=mini(maxi(0,23-p.army.size()),maxi(int(p.army.is_empty()),int(cards(p)-reserve_count(turn))))
@@ -36,6 +36,11 @@ func target(betray=false):
 		var used=mini(remaining,int(p.hand[code]))
 		strength+=used*db.units[code].price
 		remaining-=used
+	return strength
+
+func target(betray=false):
+	var p=parties[turn]
+	var strength=expedition_power()
 	var strongest=0
 	for i in 4:
 		if i!=turn and (betray or i!=p.ally or map_snapshot.map_version==0):
@@ -55,6 +60,10 @@ func target(betray=false):
 			if c.owner>=0 or map_snapshot.map_version==0: threat+=enemy
 			if enemy>strength or strength<=0: continue
 			var score=cfg.ai.get("level_weight",2)*c.level+int((strength-enemy)/cfg.ai.get("power_divisor",100))-path.size()*cfg.ai.get("march_cost",3)
+			# Optional research setting. The v0.2 four-term score is the default.
+			if cfg.ai.get("lair_priority",0)>0:
+				if n==lair_gate: score+=5
+				elif lair_gate<0 and has_lair() and n in Sites.CORES: score+=2
 			if c.owner>=0 and lands(c.owner).size()==strongest: score+=cfg.ai.get("leader_bonus",6)
 			var window=cfg.ai.get("retake_window",0) if map_snapshot.map_version==0 else 0
 			if window>0:
@@ -111,7 +120,34 @@ func find_recruit(owned,ranged,budget,rng):
 				best=score
 				at=k
 				code=u.id
+	# Compare only affordable offers, including the one-off occupation fee.
+	# Prefer the limited card on an exact role match, never a lower tier.
+	for k in owned:
+		var offer=site_at(k)
+		if offer.is_empty() or offer.sold: continue
+		var fee=0 if offer.claimed else site_cost
+		for id in offer.units:
+			var unit=db.units[id]
+			if unit.price+fee>budget: continue
+			var matched=(unit.range>=2)==ranged
+			var score=unit.tier*10+int(matched)
+			var cheaper=code==id and offer.claimed and not site_at(at).claimed
+			if score>best or (score==best and (cheaper or (matched and not code.begins_with("N")))):
+				best=score
+				at=k
+				code=id
 	return [at,code]
+
+func purchase_selection(selection):
+	var k=selection[0]
+	var code=selection[1]
+	if k<0: return false
+	if code.begins_with("N"):
+		var offer=site_at(k)
+		if offer.is_empty() or offer.sold or code not in offer.units: return false
+		if not offer.claimed:
+			if parties[turn].gold<db.units[code].price+site_cost or not claim_site(k): return false
+	return buy(k,code)
 
 # Spend only remaining gold. A stationed army is bought from an owned shop at
 # normal price, is permanently committed, and cannot also be used for offense.
@@ -141,16 +177,53 @@ func fortify(owned,departing=false):
 		var city=cities[item[1]]
 		while item[0]>0 and budget>=100 and city.extra.size()<cap:
 			var selection=find_recruit(owned,city.extra.size()%2==0,budget,rng)
-			if selection[0]<0 or not buy(selection[0],selection[1]): return
+			var before=p.gold
+			if not purchase_selection(selection): return
 			if not station(city.id,selection[1]): return
 			var cost=db.units[selection[1]].price
-			budget-=cost
+			budget-=before-p.gold
 			item[0]-=cost
+
+# A departing king may leave real accompanying troops behind using exactly the
+# same transfer command as the player. Do not count the same group both ways.
+# This changes the troops available to fight, never the target's four weights.
+func leave_guard(choice):
+	var limit=int(cfg.ai.get("detach_limit",0))
+	if limit<=0 or choice.id<0 or not choice.path.is_empty(): return 0
+	var p=parties[turn]
+	var home=cities[p.king]
+	var risk=0.0
+	for n in neighbors(p.king):
+		var foe=cities[n].owner
+		if foe<0 or foe==turn or foe==p.ally or parties[foe].king!=n or n==choice.id: continue
+		risk+=power(parties[foe].army)
+	if risk<=0: return 0
+	var gap=risk*cfg.ai.get("fortify_ratio",.8)-power(home.fixed)-power(home.extra)
+	var spare=expedition_power()-power(defense(cities[choice.id]))
+	var left=0
+	while gap>0 and spare>0 and p.army.size()>1 and left<limit:
+		var unit=null
+		var strength=0.0
+		for g in p.army:
+			var value=Legion.strength(g,db)
+			if value<=spare and value>strength:
+				strength=value
+				unit=g
+		if unit==null or not transfer(home.id,unit): break
+		left+=1
+		spare-=strength
+		gap-=strength
+	return left
 
 func prepare():
 	var p=parties[turn]
 	for g in p.army: Legion.supply([g],p,db)
 	var owned=lands(turn)
+	if has_lair() and not dragon_owned(turn) and p.gold>=db.units[DRAGON].price:
+		if lair_gate<0 and p.king in Sites.CORES and cycle>=dragon_ready and claim_lair():
+			buy(lair_gate,DRAGON)
+			return false
+		if lair_owner()==turn and cycle>=dragon_ready: buy(lair_gate,DRAGON)
 	var rng=decision_rng(10)
 	var minimum=int(cfg.ai.attack_groups)+reserve_count(turn)+int(cfg.ai.get("siege_retries",2))*int(p.get("losses",0))
 	minimum+=int(cfg.ai.get("escalation",0))*int(p.get("repeat_count",0))
@@ -159,13 +232,14 @@ func prepare():
 	if cfg.ai.get("retake_window",0)>0: goal=mini(23+reserve_count(turn),goal)
 	while p.army.size()+cards(p)<goal:
 		var selection=find_recruit(owned,(p.army.size()+cards(p))%2==1,p.gold,rng)
-		if selection[0]<0 or not buy(selection[0],selection[1]): break
+		if not purchase_selection(selection): break
 	if p.ally>=0 and owned.size()*2>=cities.size():
 		var trial=target(true)
 		if trial.id>=0 and cities[trial.id].owner==p.ally: pact(p.ally)
 	if (living()==2 or cfg.ai.get("prepare_siege",0)>0) and p.get("losses",0)>0 and p.army.size()+cards(p)<minimum:
 		return false
 	var choice=target()
+	if leave_guard(choice)>0: choice=target()
 	if choice.id>=0:
 		if cfg.ai.get("defense_first",0): fortify(owned,true)
 		upgrade(choice.guard)

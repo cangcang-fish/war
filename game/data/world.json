@@ -1,5 +1,5 @@
 {
-  "ai": {"attack_groups": 6, "reserve_after": 8, "reserve_cap": 6, "invite_ties": 0, "target_ties": 0, "retake_window": 0, "retake_cost": 0, "intercept": 0, "escalation": 0, "leader_bonus": 6, "march_cost": 3, "level_weight": 2, "power_divisor": 100, "front_garrison": 0, "cover_exit": 0, "defense_first": 0, "defense_floor": 120, "fortify_ratio": 0.7, "front_reserve": 1, "front_response": 0, "prepare_siege": 0, "reserve_threshold": 8, "siege_retries": 2},
+  "ai": {"attack_groups": 6, "reserve_after": 8, "reserve_cap": 6, "invite_ties": 0, "target_ties": 0, "retake_window": 0, "retake_cost": 0, "intercept": 0, "escalation": 0, "leader_bonus": 6, "march_cost": 3, "level_weight": 2, "power_divisor": 100, "front_garrison": 0, "detach_limit": 0, "lair_priority": 0, "cover_exit": 0, "defense_first": 0, "defense_floor": 120, "fortify_ratio": 0.7, "front_reserve": 1, "front_response": 0, "prepare_siege": 0, "reserve_threshold": 8, "siege_retries": 2},
   "races": [
     "人类",
     "兽人",

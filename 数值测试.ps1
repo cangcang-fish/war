@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('check','load','monte_carlo','mirror','experiment','war','play','assets','maps','all')]
+    [ValidateSet('check','load','crowd','monte_carlo','mirror','experiment','war','play','assets','maps','all')]
     [string]$Mode='check',
     [int]$Seed=20261225,
     [int]$Samples=100,
@@ -36,12 +36,20 @@ try {
     if ($Mode -in 'check','maps','all') {
         $mapCount=if ($Mode -eq 'check') { 128 } else { [Math]::Max($Samples,1000) }
         Invoke-LegionCheck 'map_generation' @("--maps=$mapCount")
-        if ($Profile) { Invoke-LegionCheck 'continent' @($Profile) } else { Invoke-LegionCheck 'continent' }
+        foreach ($name in 'continent','continental_ai','save_integrity') {
+            if ($Profile) { Invoke-LegionCheck $name @($Profile) } else { Invoke-LegionCheck $name }
+        }
+        Invoke-LegionCheck 'neutral_sites'
+    }
+    if ($Mode -in 'crowd','all') {
+        if ($Profile) { Invoke-LegionCheck 'crowd' @($Profile) } else { Invoke-LegionCheck 'crowd' }
     }
     if ($Mode -in 'assets','all') {
-        foreach ($name in 'model','materials','atlas','integration') { Invoke-LegionCheck $name }
+        foreach ($name in 'model','materials','atlas','map_view','map_flow','integration','neutral_atlas','ox_wave','ox_impact') { Invoke-LegionCheck $name }
     }
-    if ($Mode -in 'load','all') { Invoke-LegionCheck 'load' }
+    if ($Mode -in 'load','all') {
+        if ($Profile) { Invoke-LegionCheck 'load' @($Profile) } else { Invoke-LegionCheck 'load' }
+    }
     if ($Mode -in 'monte_carlo','all') { Invoke-LegionCheck 'monte_carlo' @($Samples,$Seed) }
     if ($Mode -in 'mirror','all') { Invoke-LegionCheck 'mirror' @($Rounds,$Seed) }
     if ($Mode -in 'experiment','all') { Invoke-LegionCheck 'mirror' @($Rounds,$Seed,'experiment') }

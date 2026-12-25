@@ -158,7 +158,9 @@ def case_list(mode,seed,rounds,cap):
         # four cyclic relabelings and all four opening seats. Four consecutive
         # boards cover every road option exactly once. Preserve the same AI
         # seeds across the income and fixed/variable topology control arms.
-        boards=r.sample(range(2**28),rounds)
+        # Reserve the full 12-board draw even for short control arms so the
+        # first three 16-game blocks match the 192-game continental arm.
+        boards=r.sample(range(2**28),max(12,rounds))[:rounds]
         for i,base in enumerate(boards):
             map_seed=base*4+i%4
             ai_seed=r.randrange(1,2**30)
@@ -182,6 +184,7 @@ def snapshot(work,preset):
     project=work/'sim'
     files=[*sorted((GAME/'core').rglob('*.gd')),*sorted((GAME/'data/baseline').glob('*.json')),
            *sorted((GAME/'data/maps').glob('*.json')),
+           *sorted((GAME/'data').glob('neutrals.json')),
            *(GAME/'data'/name for name in ['units.json','battle.json','world.json','kings.json']),
            GAME/'data/profiles'/f'{preset}.json',GAME/'data/profiles/original.json',
            GAME/'tests/balance/runner.gd']
@@ -240,13 +243,15 @@ def tasks_partition(tasks,jobs,mode):
     return [tasks[j::jobs] for j in range(jobs)]
 
 
-def run(args):
+def run(args,case_override=None):
     if not args.name.replace('-','').replace('_','').isalnum(): raise ValueError('Use a simple run name')
     if not args.profile.isidentifier(): raise ValueError(args.profile)
     work=RUNS/args.name
     work.mkdir(exist_ok=True,parents=True)
     project,hashes=snapshot(work,args.profile)
-    cases=case_list(args.mode,args.seed,args.rounds,args.cap)
+    cases=case_list(args.mode,args.seed,args.rounds,args.cap) if case_override is None else case_override
+    if not cases or len(set(c['key'] for c in cases))!=len(cases):
+        raise ValueError('The case list must be non-empty with unique keys')
     inputs=''.join(encode(c)+'\n' for c in cases)
     meta={'mode':args.mode,'seed':args.seed,'rounds':args.rounds,'profile':args.profile,'cap':args.cap,
           'cases':len(cases),'hashes':hashes,'inputs_sha256':digest(inputs.encode())}

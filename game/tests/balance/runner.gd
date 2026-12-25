@@ -92,6 +92,7 @@ func campaign(q):
 	var city_count=w.cities.size()
 	assert(city_count==(24 if topology in ["example24","continent"] else 20))
 	var board_id=map_identity(w.map_snapshot)
+	var site_id=JSON.stringify(w.sites).sha256_text().left(16) if not w.sites.is_empty() else ""
 	var supply_prior=[0,0,0,0]
 	var supply_now=[]
 	var fights=0
@@ -155,7 +156,7 @@ func campaign(q):
 				roundi(power[0]),roundi(power[1]),forces[0],forces[1],int(defender_king),spent_cards,
 				p.ledger.supply-supply_prior[side],p.gold,w.parties[enemy].gold if enemy>=0 else 0])
 		turns+=1
-		w.next()
+		w.next(int(q.limit))
 		for i in 4:
 			if w.parties[i].out and not eliminated[i]:
 				deaths.append([before,i])
@@ -182,7 +183,7 @@ func campaign(q):
 	for p in w.parties:
 		check_ids(p.army,check)
 		var budget=p.ledger
-		assert(p.gold==w.cfg.gold+budget.income-budget.supply-budget.recruit-budget.upgrade)
+		assert(p.gold==w.cfg.gold+budget.income-budget.supply-budget.recruit-budget.upgrade-budget.get("site",0))
 		assert(p.gold>=0)
 		income.append(budget.income)
 		repair.append(budget.supply)
@@ -192,12 +193,13 @@ func campaign(q):
 	ticks.sort()
 	var m=w.map_snapshot
 	var history=w.round_history
-	return {"n":city_count,"map_id":board_id,"map_version":m.map_version,"variant":m.variant,"attempt":m.attempt,
+	return {"n":city_count,"map_id":board_id,"site_id":site_id,"map_version":m.map_version,"variant":m.variant,"attempt":m.attempt,
 		"rules_id":m.rules_id,"first_v":w.first_tier_v,"history":history,"supply_history":supply_now,
 		"first_five_rounds":history.slice(0,5).map(func(row): return row.lands),
 		"result":reason,"round":last_turn,"winner":w.ended,"turns":turns,"fights":fights,"map":final,
 		"five":first_five,"ally":alliances,"betray":brawls,"stale":longest,"draws":ties,"dead":deaths,
 		"battle_ticks":duration,"median_ticks":ticks[int(ticks.size()/2)] if ticks.size() else 0,
+		"site_fees":w.parties.map(func(party): return party.ledger.get("site",0)),
 		"economy":economy,"income":income,"supply":repair,"purchases":purchases,"used":used,"trace":trace}
 
 func map_identity(snapshot):
