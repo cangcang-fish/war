@@ -31,6 +31,12 @@ var overlay
 var grid_lines: MultiMeshInstance3D
 var preview
 var gallery = false
+var front = false
+var watch_mode = 1
+var director = preload("front_camera.gd").new()
+var scenery = preload("front_scenery.gd").new()
+var front_fx = preload("front_effects.gd").new()
+var grading = ShaderMaterial.new()
 
 func _ready():
 	stage = SubViewport.new()
@@ -68,9 +74,35 @@ func _ready():
 	stage.add_child(road)
 	terrain()
 	ramparts()
+	stage.add_child(scenery)
+	scenery.setup(self)
+	stage.add_child(front_fx)
+	director.manifest = models.manifest
 	batches.ground.set_meta("used",batches.ground.visible_instance_count)
 	image = TextureRect.new()
 	image.texture = stage.get_texture()
+	# Sample the live viewport, leaving the separate HUD sharp at every scale.
+	grading.shader=Shader.new()
+	grading.shader.code="""shader_type canvas_item;
+		render_mode unshaded;
+		void fragment(){
+			vec2 uv=UV;
+			float far_row=1.0-smoothstep(.085,.45,uv.y);
+			vec2 texel=TEXTURE_PIXEL_SIZE*1.45*far_row;
+			vec3 c=texture(TEXTURE,uv).rgb;
+			if(far_row>.01){
+				vec3 blur=texture(TEXTURE,uv+texel).rgb + texture(TEXTURE,uv-texel).rgb
+					+texture(TEXTURE,uv+vec2(texel.x,-texel.y)).rgb
+					+texture(TEXTURE,uv+vec2(-texel.x,texel.y)).rgb;
+				c=mix(c,blur*.25,far_row*.72);
+			}
+			float edge=smoothstep(.26,.56,abs(uv.x-.5));
+			float foot=smoothstep(.71,1.,uv.y);
+			vec3 haze=mix(vec3(.018,.05,.11),vec3(.105,.16,.22),smoothstep(.03,.25,uv.y));
+			c=mix(c,haze,far_row*.89);
+			c=mix(c,vec3(.008,.028,.065),min(.94,edge*.37+foot*.78));
+			COLOR=vec4(c,1.);
+		}"""
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(image)
@@ -85,15 +117,38 @@ func _ready():
 func _sync_visibility():
 	image.visible = is_visible_in_tree()
 	overlay.visible = image.visible and not gallery
-	grid_lines.visible = overlay.visible and overlay.show_grid
+	scenery.visible = overlay.visible
+	front_fx.visible = overlay.visible
+	grid_lines.visible = overlay.visible and overlay.show_grid and not front
 	if not overlay.visible:
+		front_fx.clear()
+		if not gallery: director.reset()
 		preview.hide()
 		overlay.stop()
+
+func set_view(sim,watch:bool,choice:int):
+	front=watch
+	grid_lines.visible=overlay.visible and overlay.show_grid and not front
+	watch_mode=choice
+	camera.projection=Camera3D.PROJECTION_PERSPECTIVE
+	camera.fov=34
+	if front and watch_mode!=0:
+		director.update(camera,sim,watch_mode,0.)
+	else:
+		camera.rotation_degrees=Vector3(-40,0,0)
+		camera.position=Vector3(3.5 if not front else 4.,0,3)+camera.basis.z*(11.85 if not front else 10.85)
+		front_fx.clear()
+	_layout()
+
+func follow(sim,delta):
+	if not front or gallery or watch_mode==0 or sim.paused or sim.winner>=0: return
+	director.update(camera,sim,watch_mode,delta)
+	if overlay.show_grid or not overlay.arcs.is_empty(): overlay.queue_redraw()
 
 func set_grid_visible(enabled: bool):
 	if overlay.show_grid == enabled: return
 	overlay.show_grid = enabled
-	grid_lines.visible = overlay.visible and enabled
+	grid_lines.visible = overlay.visible and enabled and not front
 	overlay.queue_redraw()
 
 func set_gallery(active: bool):
@@ -111,7 +166,8 @@ func _layout():
 	var density = get_window().size.y / canvas.y
 	stage.size = Vector2i(maxi(2,roundi(rect_size.x*density)),maxi(2,roundi(rect_size.y*density)))
 	image.size = rect_size
-	image.position = (canvas-rect_size)*.5 + (Vector2.ZERO if gallery else CROP)
+	image.material = grading if front and watch_mode!=0 and not gallery else null
+	image.position = (canvas-rect_size)*.5 + (Vector2.ZERO if gallery or front else CROP)
 	overlay.position = (canvas-HUD_SIZE)*.5
 	overlay.size = HUD_SIZE
 	overlay.queue_redraw()
@@ -132,7 +188,7 @@ func cell_corners(slot: int) -> PackedVector2Array:
 		project_ground(p+Vector2.ONE),project_ground(p+Vector2.DOWN)])
 
 func slot_at(point: Vector2) -> int:
-	if gallery or point.y < 72 or point.y >= 678: return -1
+	if gallery or point.y < 72 or point.y >= (785 if front else 678): return -1
 	var local = point+overlay.position-image.position
 	if not Rect2(Vector2.ZERO,image.size).has_point(local): return -1
 	var pixel = local * Vector2(stage.size) / image.size
@@ -274,26 +330,56 @@ func ramparts():
 	rng.seed = 709
 	for j in 39:
 		var x = (j-19)*.32+3.5
-		box("ground",Vector3(x,.125,-.85),Vector3(.31,.25,.25),Color("756c6f"))
-		box("ground",Vector3(x,.27,-.85),Vector3(.32,.05,.29),Color("9c9592"))
+		box("ground",Vector3(x,.125,-.85),Vector3(.32,.26,.25),Color("34313b"))
+		for course in 3:
+			var stone=Color(["57515b","544d54","625958","514b52"][(j+3*course)%4])
+			box("ground",Vector3(x+.155*(course%2),.043+.083*course,-.715),Vector3(.309,.077,.057),stone)
+		box("ground",Vector3(x,.27,-.85),Vector3(.319,.05,.35),Color("827770"))
 		if j%2==0:
-			box("ground",Vector3(x,.38,-.85),Vector3(.17,.18,.25),Color("877e79"))
+			box("ground",Vector3(x,.38,-.85),Vector3(.17,.18,.25),Color("625b5a"))
+			box("ground",Vector3(x,.48,-.85),Vector3(.19,.04,.28),Color("88786b"))
 		if j%4==0:
-			box("ground",Vector3(x,.38,-.82),Vector3(.34,.76,.31),Color("625965"))
-			box("ground",Vector3(x,.72,-.82),Vector3(.39,.10,.35),Color("9f9184"))
+			box("ground",Vector3(x,.38,-.82),Vector3(.34,.76,.31),Color("423c48"))
+			for h in [0.065,.17,.70]:
+				box("ground",Vector3(x,h,-.82),Vector3(.395,.064,.38),Color("766862"))
+			for side in [-1,1]:
+				box("ground",Vector3(x+side*.145,.30,-.661),Vector3(.046,.56,.061),Color("776759"))
+			for roof in 5:
+				var span=.54-roof*.095
+				box("ground",Vector3(x,.774+roof*.064,-.82),Vector3(span,.076,span),Color("354054").lightened(.025*roof))
+			box("ground",Vector3(x,1.105,-.82),Vector3(.051,.095,.051),Color("daa150"))
 			box("ground",Vector3(x,.50,-.65),Vector3(.23,.49,.02),Color("146fa4" if x<4.5 else "b53c23"))
-			box("ground",Vector3(x,.51,-.63),Vector3(.08,.08,.02),Color("ffcf65"))
+			for k in 5:
+				box("ground",Vector3(x,.51+(k-2)*.028,-.63),Vector3(.024+.043*(2-abs(k-2)),.029,.015),Color("ffcf65"))
+		elif j%4==2:
+			box("ground",Vector3(x,.16,-.674),Vector3(.042,.117,.032),Color("181524"))
+			box("ground",Vector3(x,.168,-.654),Vector3(.017,.079,.006),Color("ffa348"))
 		for branch in 2:
 			var mid = Vector3(x,rng.randf_range(.59,1.19),rng.randf_range(-2.05,-1.32))
 			for leaf in 16:
 				var spot = mid+Vector3(rng.randf_range(-.45,.45),rng.randf_range(-.26,.38),rng.randf_range(-.27,.27))
-				var col = ["99532a","c68225","d59722","d8a831","ffa635"][rng.randi_range(0,4)]
+				var col = ["64321d","8a471f","a3541b","85501a","ad6f21"][rng.randi_range(0,4)]
 				box("ground",spot,Vector3(.29,.18,.32),Color(col),rng.randf_range(-.4,.4))
 	for i in 600:
 		var x = rng.randf_range(-2.5,9.5)
 		var z = rng.randf_range(-.65,6)
 		if x>-1.1 and x<8.1 and z>.06 and i%9!=0: continue
 		box("ground",Vector3(x,.012,z),Vector3(.052,.009,.026),Color("dd8b2a" if i%2 else "e4b24b"),rng.randf_range(-1.5,1.5))
+	# Keep all raised silhouettes outside the playable rectangle. Gravel,
+	# grass and flattened copper leaves break up the verge near the camera.
+	for i in 175:
+		var x=rng.randf_range(-1.8,9.2)
+		var z=rng.randf_range(-.5,.01) if i%2 else rng.randf_range(6.16,6.85)
+		var r=rng.randf_range(.018,.061)
+		box("ground",Vector3(x,.01,z),Vector3(r*1.45,r,r),Color("454137").lightened(r),x)
+		for k in 4:
+			var leaf=Vector3(x+rng.randf_range(-.08,.08),.024,z+rng.randf_range(-.06,.06))
+			box("ground",leaf,Vector3(.012,rng.randf_range(.03,.105),.036),Color("727232" if k%2 else "48572a"),z+k)
+	for i in 230:
+		var p=Vector3(rng.randf_range(-1,8),.005,rng.randf_range(.08,6.05))
+		if absf(p.z-3)<1.35 and i%4!=0: continue
+		var s=rng.randf_range(.009,.028)
+		box("ground",p,Vector3(s,.002,s*.53),Color(["ad702c","d99d3e","793c1c","915725"][i%4]),rng.randf_range(-PI,PI))
 
 func world(p,h):
 	return Vector3(p.x,h,p.y)
@@ -350,6 +436,8 @@ func ox_strike(s,sim,after):
 func sync(sim,after=0.0):
 	ox_wave.begin_frame()
 	overlay.track(sim,show_effects)
+	var close_fx = front and watch_mode!=0 and sim.running and show_effects
+	if not close_fx: front_fx.clear()
 	batches.units.visible_instance_count = 0
 	if not sim.running:
 		ox_contacts.clear()
@@ -365,13 +453,14 @@ func sync(sim,after=0.0):
 					continue
 				var h = 0.24 if group.kind=="king" else 0.13
 				box("units",world(point,h/2),Vector3.ONE*h,GOLD if group.kind=="king" else (BLUE if group.team==0 else RED))
+		scenery.sync(self,sim,after)
 		return
 	var banners={}
 	for s in sim.soldiers:
 		var c = BLUE if s.team==0 else RED
 		var tracked=highlight>=0 and s.group.get("id")==highlight
 		if s.hp>0 and (health_bars or tracked): show_vitals(s,tracked)
-		if s.hp>0 and s.group.has("id") and not banners.has(s.group.id):
+		if not front and s.hp>0 and s.group.has("id") and not banners.has(s.group.id):
 			banners[s.group.id]=true
 			var anchor=world(s.pos,.215)
 			var mark=GOLD if s.group.kind=="king" else c
@@ -381,16 +470,16 @@ func sync(sim,after=0.0):
 			box("units",anchor+Vector3(sign_x*.088,.09,0),Vector3(.015,.062,.037),GOLD if s.team==0 else Color("742d2a"))
 			if s.team==1:
 				box("units",anchor+Vector3(.11,.09,0),Vector3(.044,.025,.025),mark)
-		if s.hp>0 and tracked:
+		if not front and s.hp>0 and tracked:
 			box("units",world(s.pos,0.012),Vector3(0.184,0.01,0.184),GOLD)
 		var age = (sim.tick-s.last_hit)*sim.dt+after
-		if show_effects and age<0.2:
+		if show_effects and not close_fx and age<0.2:
 			for i in 3:
 				var pt = s.pos+Vector2.RIGHT.rotated(i*TAU/3+s.id)*age*0.6
 				box("units",world(pt,0.12+age*0.62),Vector3.ONE*0.028,Color("fff299"))
-		if s.attack>=0 and OX_EDGE.has(s.u.id): ox_strike(s,sim,after)
+		if not close_fx and s.attack>=0 and OX_EDGE.has(s.u.id): ox_strike(s,sim,after)
 		if detailed and models.pose(s,sim,after):
-			if s.hp>0: insignia(s.pos,s.team)
+			if s.hp>0 and not front: insignia(s.pos,s.team)
 			continue
 		if s.hp<=0:
 			var k = 1-((sim.tick-s.death)*sim.dt+after)*2.5
@@ -401,8 +490,11 @@ func sync(sim,after=0.0):
 		var h = 0.14+0.025*maxf(0,1-(sim.tick-s.attack)*0.35)
 		box("units",world(s.pos,h/2),Vector3.ONE*h,Color.WHITE if sim.tick-s.last_hit<2 else c,atan2(s.facing.x,s.facing.y))
 		box("units",world(s.pos+s.facing*0.077,0.09),Vector3(0.06,0.065,0.04),Color("ffdf8b"),atan2(s.facing.x,s.facing.y))
+	scenery.sync(self,sim,after)
+	if close_fx: front_fx.sync(self,sim,after)
 	if after>0.0: return
 	for p in sim.shots:
+		if close_fx and sim.soldiers[p.a].u.route not in ["H8","O1","U2","U8","UK","EK","E6"]: continue
 		if show_effects: flight(p,sim)
 		else:
 			var f=float(sim.tick-p.fired)/(p.due-p.fired)

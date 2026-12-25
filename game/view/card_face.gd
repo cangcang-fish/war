@@ -13,6 +13,7 @@ var face
 var fallback=false
 var raised=false
 var glowing=false
+var folded=false
 
 static func artwork(code):
 	if not textures.has(code):
@@ -68,6 +69,10 @@ func _draw():
 		draw_line(Vector2(32,407)*s,Vector2(328,407)*s,Deco.GOLD,1)
 	lettering(["","I","II","III","IV","V"][int(unit.tier)],48,53,40,56,PAPER,numbers)
 	lettering("×"+str(int(stock)),309,53,36,65,PAPER,bold)
+	if folded:
+		Deco.plate(self,Rect2(-1,80,size.x+2,33),Color("122137f7"),Deco.INK,Deco.GOLD,4,1)
+		lettering(unit.name,180,321,51,345,PAPER,bold)
+		return
 	lettering(unit.name,180,375,43,260,PAPER,bold)
 	lettering("%d 人"%unit.count,180,443,41,230,SUN,bold)
 	if raised or glowing or (is_hovered() and mouse_filter!=MOUSE_FILTER_IGNORE):

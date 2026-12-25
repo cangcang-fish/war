@@ -9,6 +9,7 @@ const Continent=preload("view/continent.gd")
 const TurnWatch=preload("view/turn_watch.gd")
 const Deploy=preload("view/deploy.gd")
 const HandStrip=preload("view/hand_strip.gd")
+const FrontHUD=preload("view/front_hud.gd")
 const Terrain=preload("view/terrain.gd")
 const INK=HUD.INK
 const GOLD=HUD.GOLD
@@ -55,6 +56,9 @@ var expected=-1
 var marker
 var battle_hand
 var grid_labels: Control
+var view_mode=1
+var front_hud
+var deploy_controls=[]
 var hand_index=0
 var raised
 var king_group
@@ -217,6 +221,8 @@ func exercise(large,formation=false):
 	enter_battle()
 
 func enter_battle():
+	view_mode=1
+	field.director.reset()
 	hand_index=0
 	accumulator=0.0
 	battle_ui()
@@ -232,6 +238,7 @@ func battle_ui():
 	processed=-1
 	after=0.0
 	field.show()
+	field.set_view(b,false,view_mode)
 	field.models.clear()
 	field.set_preview(b,"",-1)
 	field.highlight=-1
@@ -241,6 +248,15 @@ func battle_ui():
 	battle_header()
 	battle_slots()
 	battle_footer()
+	deploy_controls.clear()
+	front_hud=null
+	if b.running:
+		for node in ui.panel.get_children():
+			if node!=battle_hand and node!=grid_labels: deploy_controls.append(node)
+		front_hud=ui.place(FrontHUD.new(),0,0,1440,900)
+		front_hud.build(self)
+		ui.panel.move_child(battle_hand,-1)
+		switch_presentation(true)
 	marker=Deploy.new()
 	ui.place(marker,0,0,1440,900)
 	marker.hide()
@@ -248,6 +264,24 @@ func battle_ui():
 	result.add_theme_stylebox_override("normal",ui.frame(Color("0c1927ee"),GOLD))
 	result.hide()
 	refresh_battle()
+
+func choose_camera(index):
+	if mode!="battle" or b.dragging or b.winner>=0 or view_mode==index: return
+	view_mode=index
+	if index==0: field.director.reset()
+	field.set_view(b,true,view_mode)
+	field.sync(b)
+	front_hud.refresh()
+
+func switch_presentation(watching):
+	if not b.running: return
+	for control in deploy_controls: control.visible=not watching
+	front_hud.visible=watching
+	if front_hud.actions.visible: front_hud._menu()
+	battle_hand.set_compact(watching)
+	field.set_view(b,watching,view_mode)
+	if not watching:
+		for k in labels: update_tag(k,b.slots.get(k),{})
 
 func bars():
 	for pos in [0,678]:
@@ -293,9 +327,12 @@ func battle_header():
 func sync_battle_grid():
 	# Use the actual card hit, excluding gaps, paging controls and other panels.
 	var hovered=get_viewport().gui_get_hovered_control()
-	var on_card=hovered is HUD.CardFace and hovered.get_parent()==battle_hand and hovered.is_visible_in_tree()
+	var on_card=mode=="battle" and b.winner<0 and hovered is HUD.CardFace and hovered.get_parent()==battle_hand and hovered.is_visible_in_tree()
 	var show_grid=mode=="battle" and b.winner<0 and (not b.running or b.dragging or on_card)
-	grid_labels.visible=show_grid
+	if field.front:
+		battle_hand.expand_card(hovered if on_card else null)
+		front_hud.tracked.visible=on_card
+	grid_labels.visible=show_grid and not field.front
 	field.set_grid_visible(show_grid)
 
 func battle_slots():
@@ -375,6 +412,12 @@ func toggle_vitals():
 	hp_btn.set_meta("skin","on" if field.health_bars else "plain")
 	hp_btn.queue_redraw()
 	field.sync(b,after)
+	if field.front: front_hud.refresh()
+
+func toggle_effects():
+	field.show_effects=not field.show_effects
+	field.sync(b,after)
+	if field.front: front_hud.refresh()
 
 func set_speed(value):
 	b.speed=value
@@ -405,6 +448,7 @@ func update_info():
 		var full=b.db.units[king_group.code].hp
 		king_hp.text="生命  %d / %d"%[hp,full]
 		king_meter.size.x=128.*clampf(hp/full,0,1)
+	if field.front: front_hud.refresh()
 
 func remaining_hp(group):
 	# Once deployed, persistent HP is still the pre-battle record. Only the
@@ -489,13 +533,14 @@ func refresh_battle():
 	field.sync(b)
 	update_info()
 	var plan={} if b.running else b.reserve_plan()
-	for k in labels: update_tag(k,b.slots.get(k),plan)
+	if not field.front:
+		for k in labels: update_tag(k,b.slots.get(k),plan)
 	if b.winner>=0 and not result.visible:
 		result.text=["我方胜利","敌军胜利","双方同灭"][b.winner]+"     %.1f 秒"%(b.tick*b.dt)
 		result.show()
 		field.highlight=-1
 		if b.dragging: cancel_drag()
-		if not training: ui.action("战后结算",1189,706,224,83,finish,"gold","flag",21)
+		if not training and not field.front: ui.action("战后结算",1189,706,224,83,finish,"gold","flag",21)
 
 func begin():
 	hand_index=battle_hand.offset
@@ -506,6 +551,9 @@ func start_drag(code):
 	if b.winner>=0 or b.dragging: return
 	b.dragging=true
 	card=code
+	if b.running:
+		switch_presentation(false)
+		field.sync(b)
 	sync_battle_grid()
 	observed=-1
 	field.highlight=-1
@@ -589,7 +637,6 @@ func update_drag_hint():
 
 func cancel_drag():
 	b.dragging=false
-	sync_battle_grid()
 	if is_instance_valid(raised):
 		raised.hide()
 		raised.queue_free()
@@ -601,6 +648,8 @@ func cancel_drag():
 	card=""
 	hover=-1
 	expected=-1
+	if b.running: switch_presentation(true)
+	sync_battle_grid()
 	update_observation()
 	update_info()
 	field.sync(b)
@@ -645,13 +694,12 @@ func _input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode==KEY_SPACE: toggle_pause()
 		if event.keycode==KEY_H: toggle_vitals()
-		if event.keycode==KEY_F:
-			field.show_effects=not field.show_effects
-			field.sync(b,after)
+		if event.keycode==KEY_F: toggle_effects()
+		if event.keycode==KEY_ESCAPE and field.front and front_hud.actions.visible: front_hud._menu()
 		if event.keycode==KEY_ESCAPE and b.dragging: release_pointer()
 	if event is InputEventMouseMotion:
 		if b.dragging: point(ui.slot_at(event.position-ui.panel.position))
-		elif b.winner<0: observe(ui.slot_at(event.position-ui.panel.position))
+		elif b.winner<0 and not field.front: observe(ui.slot_at(event.position-ui.panel.position))
 	if not event is InputEventMouseButton or event.button_index!=MOUSE_BUTTON_LEFT: return
 	var k=ui.slot_at(event.position-ui.panel.position)
 	if event.pressed:
@@ -739,6 +787,9 @@ func _process(delta):
 			if b.winner>=0: break
 			accumulator=maxf(0.0,accumulator-b.dt)
 			b.step()
+	if field.front:
+		field.follow(b,delta)
+		if processed==b.tick and not b.paused: front_hud.radar.sync(field,b)
 	if processed!=b.tick:
 		refresh_battle()
 		processed=b.tick
@@ -753,6 +804,9 @@ func resolving():
 	mode="resolving"
 	if turn_watch: return
 	if field.overlay: field.set_grid_visible(false)
+	if field.front:
+		field.front_fx.clear()
+		field.director.reset()
 	ui.clean()
 	ui.art("tag",581,24,278,53,GOLD)
 	ui.text("快速结算",581,24,278,53,23,HUD.SUN,1,null,"title")

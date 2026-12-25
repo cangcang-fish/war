@@ -45,14 +45,34 @@ func _shade(top: float,bottom: float,first: Color,last: Color):
 		PackedColorArray([first,first,last,last]))
 
 func _draw():
-	_shade(72,193,Color("090f2170"),Color("09182200"))
-	_shade(556,678,Color("0b142100"),Color("07132938"))
+	if not field.front:
+		_shade(72,193,Color("090f2170"),Color("09182200"))
+		_shade(556,678,Color("0b142100"),Color("07132938"))
+	elif field.watch_mode==0:
+		_shade(0,153,Color("071329bb"),Color("09182200"))
+		_shade(727,900,Color("0b142100"),Color("071329d4"))
 	if show_grid: _draw_grid()
 	for arc in arcs: _lightning(arc.point,arc.age/DURATION)
 
 func _draw_grid():
+	# Clip against the footprint on the floor before projecting. The nearest
+	# rows can be behind the tracking camera, where their projection flips.
+	var low=0.
+	var high=6.
+	if field.front:
+		var cam=field.camera
+		var extent=Vector2(field.stage.size)
+		var far_pt=Vector2(extent.x*.5,0)
+		var near_pt=Vector2(extent.x*.5,extent.y)
+		low=field.FLOOR.intersects_ray(cam.project_ray_origin(far_pt),cam.project_ray_normal(far_pt)).z
+		high=field.FLOOR.intersects_ray(cam.project_ray_origin(near_pt),cam.project_ray_normal(near_pt)).z
 	for slot in 54:
-		var points = field.cell_corners(slot)
+		var pos=field._origin(slot)
+		if pos.y>=high or pos.y+1<=low: continue
+		var a=Vector2(pos.x,maxf(pos.y,low))
+		var b=Vector2(pos.x,minf(pos.y+1,high))
+		var points=PackedVector2Array([field.project_ground(a),field.project_ground(a+Vector2.RIGHT),
+			field.project_ground(b+Vector2.RIGHT),field.project_ground(b)])
 		var x = slot%8 if slot < 48 else -1
 		var wash = Color("00599e10")
 		var line = Color("bfeaff62")
@@ -65,15 +85,23 @@ func _draw_grid():
 		draw_colored_polygon(points,wash)
 		points.append(points[0])
 		draw_polyline(points,line,1.08 if x<0 else .88,false)
+		if field.front:
+			var at=points[0].lerp(points[2],.12)
+			var title="备 %d"%(slot-47) if x<0 else char(65+x)+str(1+(slot>>3))
+			if at.y<74 or at.y>770: continue
+			draw_string_outline(get_theme_default_font(),at,title,0,-1,16,4,Color("061329"))
+			draw_string(get_theme_default_font(),at,title,0,-1,16,Color("e5f4ff"))
 
 func _lightning(point: Vector2,t: float):
+	if field.front and not field.camera.is_position_in_frustum(field.world(point,.04)): return
 	var center = field.project_ground(point)
 	var fade = 1.0-t*t
 	var radius = .4+.07*t
 	var border = PackedVector2Array()
-	for corner in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1),Vector2(-1,-1)]:
-		border.append(field.project_ground(point+corner*radius))
-	draw_polyline(border,Color(Color("ffdd79"),fade),2.7,true)
+	if not field.front:
+		for corner in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1),Vector2(-1,-1)]:
+			border.append(field.project_ground(point+corner*radius))
+		draw_polyline(border,Color(Color("ffdd79"),fade),2.7,true)
 	var bolt = PackedVector2Array([center])
 	var height = minf(132,center.y-74)
 	for i in range(1,12):

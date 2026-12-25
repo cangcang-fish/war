@@ -4,7 +4,8 @@ extends SceneTree
 # must receive its release even when a cancelled deployment keeps the UI alive.
 const Main = preload("../main.gd")
 const CARD = Vector2(432,808)
-const PAUSE = Vector2(892,36)
+const FRONT_CARD = Vector2(609,843)
+const PAUSE = Vector2(1068,30)
 const END_TURN = Vector2(1280,38)
 const CLOSE = Vector2(1200,120)
 var game
@@ -85,7 +86,7 @@ func delayed_frame():
 	key(KEY_SPACE)
 	game._process(.45)
 	check(game.b.paused and game.b.tick==initial+6,"pause with pending simulation time")
-	mouse(CARD,true)
+	mouse(FRONT_CARD,true)
 	game._process(.3)
 	check(game.b.dragging and game.b.tick==initial+6,"paused drag with pending time")
 	key(KEY_SPACE)
@@ -93,7 +94,7 @@ func delayed_frame():
 	check(game.b.tick==initial+6,"no previous 2x steps during drag")
 	game._process(.06)
 	check(game.b.tick==initial+7 and game.b.rate()==.5,"drag clock runs at 0.5x")
-	mouse(CARD,false)
+	mouse(FRONT_CARD,false)
 	game._process(.025)
 	check(game.b.tick==initial+12 and game.b.rate()==2.,"resume all outstanding time")
 	game._process(.015)
@@ -104,7 +105,8 @@ func delayed_frame():
 	await process_frame
 
 func check_grid(visible_now,reason):
-	check(game.grid_labels.visible==visible_now and game.field.grid_lines.visible==visible_now and game.field.overlay.show_grid==visible_now,reason)
+	var full=visible_now and not game.field.front
+	check(game.grid_labels.visible==full and game.field.grid_lines.visible==full and game.field.overlay.show_grid==visible_now,reason)
 
 func battle():
 	click(Vector2(384,694)) # Exercise
@@ -124,21 +126,26 @@ func battle():
 	key(KEY_ESCAPE)
 	check(game.mode=="battle" and game.b.paused,"paused return")
 	check_grid(false,"paused combat has no deployment marks")
-	motion(CARD)
+	var lens=game.field.camera.transform
+	motion(FRONT_CARD)
 	game._process(0.0)
 	check_grid(true,"card hover shows the grid without advancing the clock")
-	motion(Vector2(511,808))
+	check(game.field.front and game.field.camera.transform==lens and not game.battle_hand.nodes.H11.folded,"hover preserves the lens")
+	motion(Vector2(664,844))
 	game._process(0.0)
 	check_grid(false,"the gap between cards is not a card")
-	mouse(CARD,true)
+	mouse(FRONT_CARD,true)
+	check(not game.field.front and not game.front_hud.visible,"cards switch to full deployment")
 	motion(game.ui.cell_center(12))
 	game._process(0.0)
 	check_grid(true,"drag keeps all deployment layers visible")
 	mouse(game.ui.cell_center(12),false)
 	game._process(0.0)
 	check_grid(false,"invalid release hides all deployment layers")
+	check(game.field.front and game.field.camera.transform==lens and game.front_hud.visible,"cancel restores the paused front")
 	await delayed_frame()
-	click(Vector2(1250,37)) # Formation
+	click(Vector2(343,28)) # Battle options
+	click(Vector2(74,366)) # Formation
 	await process_frame
 	if not check(not game.b.running and game.b.hand.get("H11")==3,"training formation"): return
 	check_grid(true,"formation keeps its grid")

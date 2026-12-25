@@ -13,6 +13,40 @@ var units
 var stock
 var full_capacity=0
 var center_x=0.
+var compact=false
+var open_card
+
+# Keep the pressed button alive throughout the transition into deployment.
+func set_compact(value:bool):
+	if compact==value: return
+	compact=value
+	open_card=null
+	step=112 if compact else 157
+	full_capacity=3 if compact else 2
+	center_x=720. if compact else 511.
+	position.y=788 if compact else 692
+	size.y=112 if compact else 196
+	for node in nodes.values():
+		node.size=Vector2(108,151.2) if compact else Vector2(141,197.4)
+		node.folded=compact
+		node.queue_redraw()
+	if previous:
+		previous.position.y=29 if compact else 77
+		next.position.y=previous.position.y
+	visible=not compact or not nodes.is_empty()
+	resize_strip()
+
+func expand_card(node):
+	if not compact or open_card==node: return
+	if is_instance_valid(open_card):
+		open_card.position.y=0
+		open_card.folded=true
+		open_card.queue_redraw()
+	open_card=node
+	if node:
+		node.position.y=-39
+		node.folded=false
+		node.queue_redraw()
 
 func build(hud,db,hand,count,spacing,start,drag=Callable()):
 	ui=hud
@@ -43,14 +77,15 @@ func build(hud,db,hand,count,spacing,start,drag=Callable()):
 
 func resize_strip():
 	capacity=full_capacity-1 if get_window().size.x<1050 else full_capacity
-	size.x=step*capacity-16
+	if compact: capacity=mini(capacity,maxi(nodes.size(),1))
+	size.x=step*capacity-(4 if compact else 16)
 	position.x=center_x-size.x*.5
 	if previous:
 		next.position.x=size.x+1
 		page.size.x=size.x
 		previous.visible=nodes.size()>capacity
 		next.visible=previous.visible
-		page.visible=previous.visible and not locked
+		page.visible=previous.visible and not locked and not compact
 	scroll_to(offset)
 	if locked:
 		for id in nodes:
@@ -65,6 +100,7 @@ func shift(by):
 	if not locked: scroll_to(offset+by)
 
 func scroll_to(index):
+	if compact: expand_card(null)
 	offset=clampi(index,0,maxi(0,nodes.size()-capacity))
 	if previous:
 		previous.disabled=offset==0
@@ -95,7 +131,7 @@ func lift(id):
 
 func restore(id):
 	locked=false
-	if page: page.visible=nodes.size()>capacity
+	if page: page.visible=nodes.size()>capacity and not compact
 	if not nodes.has(id): return
 	var node=nodes[id]
 	node.self_modulate.a=1
