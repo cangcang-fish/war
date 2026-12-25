@@ -43,6 +43,23 @@ def slot(rng,band=0):
     return 8*rng.randrange(6)+rng.randint(1,3)
 
 
+def balanced_draw(rng,remaining,deck,count):
+    """Finish each random permutation before reusing any card.
+
+    At a permutation boundary, move repeats from the current draw behind
+    eligible cards. Every prefix has per-card exposure counts within one.
+    """
+    if not 0<count<=len(deck): raise ValueError('invalid draw size')
+    hand=[]
+    while len(hand)<count:
+        if not remaining:
+            remaining.extend(deck)
+            rng.shuffle(remaining)
+            remaining.sort(key=lambda c:c not in hand)
+        hand.append(remaining.pop())
+    return hand
+
+
 def case_list(mode,seed,rounds,cap,source=None):
     r=random.Random(seed)
     units=load((source or GAME)/'data/baseline/units.json')
@@ -93,6 +110,7 @@ def case_list(mode,seed,rounds,cap,source=None):
     elif mode=='budget':
         # The least common multiple gives the smallest exactly equal-cost forces.
         import math
+        pools={}
         for i in range(rounds):
             for t in range(1,5):
                 price=[defs[tiers[t+j][0]]['price'] for j in range(2)]
@@ -100,14 +118,13 @@ def case_list(mode,seed,rounds,cap,source=None):
                 formations=[]
                 pool=places[:]
                 r.shuffle(pool)
-                if i%2: pool.sort(key=lambda p:-p%8)
+                if i%2: pool.sort(key=lambda p:-(p%8))
                 for j in range(2):
-                    deck=tiers[t+j][:]
-                    r.shuffle(deck)
                     count=coins//price[j]
-                    assert count<=len(deck) and count<=len(pool)
-                    formations.append(list(zip(deck[:count],pool[:count])))
-                add(i,formations,tier=t,budget=coins)
+                    assert count<=len(pool)
+                    deck=balanced_draw(r,pools.setdefault((t,i%2,j),[]),tiers[t+j],count)
+                    formations.append(list(zip(deck,pool[:count])))
+                add(i,formations,tier=t,budget=coins,formation=i%2)
     elif mode=='kings':
         # Hold the army, current HP, costs, slots and reserves constant.
         # One complete block compares every pair of kings on that same board.
@@ -115,10 +132,13 @@ def case_list(mode,seed,rounds,cap,source=None):
             count=r.randint(4,7)
             levels=r.choices([1,2,3,4,5],weights=[16,32,32,20,8],k=count)
             line=[r.choice(tiers[t]) for t in levels]
-            pos=r.sample(places,count+1)
             if i%2:
-                # A front-line royal slot, identical for both sides.
-                pos.sort(key=lambda p: int(p%8==3))
+                # Lock the king's front slot even if a random sample would
+                # otherwise miss the front column entirely.
+                royal=r.choice([p for p in places if p%8==3])
+                pos=r.sample([p for p in places if p!=royal],count)+[royal]
+            else:
+                pos=r.sample(places,count+1)
             shared=list(zip(line,pos[:-1]))
             for left,right in itertools.combinations(SIDES,2):
                 add(i,[shared+[(left+'K',pos[-1])],shared+[(right+'K',pos[-1])]],

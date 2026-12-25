@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('duel','swap','mixed','kings','promotion','budget','fixed','rotate','legacy20','formula20','example24','continent')]
+    [ValidateSet('duel','swap','mixed','kings','promotion','budget','fixed','rotate','legacy20','formula20','example24','continent','regional2','regional3','regional4')]
     [string]$Mode='mixed',
     [string]$Profile='',
     [ValidateRange(1,100000)]
@@ -30,7 +30,7 @@ if (-not $Run) { $Run="local_$(Get-Date -Format 'yyyyMMdd_HHmmss')_$Mode" }
 if ($Run -notmatch '^[\p{L}\d_-]+$' -or $Profile -notmatch '^[A-Za-z][A-Za-z0-9_]*$') {
     throw 'Use letters, digits or underscores for the experiment and profile.'
 }
-if ($Mode -in 'legacy20','formula20','example24','continent') {
+if ($Mode -in 'legacy20','formula20','example24','continent','regional2','regional3','regional4') {
     if (-not $PSBoundParameters.ContainsKey('Cap')) { $Cap=100 }
     if (-not $PSBoundParameters.ContainsKey('Rounds')) { $Rounds=12 }
 }
@@ -45,7 +45,16 @@ foreach ($s in $profiles) {
 }
 & $Python -X utf8 (Join-Path $PSScriptRoot 'tools/balance_stats.py') @runs
 if ($LASTEXITCODE -ne 0) {throw 'Statistical summary failed.'}
-if ($Mode -in 'fixed','rotate','legacy20','formula20','example24','continent') {
+if ($Mode -in 'fixed','rotate','legacy20','formula20','example24','continent','regional2','regional3','regional4') {
     & $Python -X utf8 (Join-Path $PSScriptRoot 'tools/war_audit.py') @runs
     if ($LASTEXITCODE -ne 0) {throw 'Campaign audit failed.'}
+}
+if ($Mode -in 'legacy20','formula20','example24','continent','regional2','regional3','regional4') {
+    $audit=if ($Mode.StartsWith('regional')) { 'tools/regional_audit.py' } else { 'tools/continent_audit.py' }
+    $json=& $Python -X utf8 (Join-Path $PSScriptRoot $audit) @runs
+    if ($LASTEXITCODE -ne 0) {throw 'Map or campaign pair verification failed.'}
+    $file=if ($runs.Count -eq 2) { 'paired_map_audit.json' } else { 'map_audit.json' }
+    $report=Join-Path $PSScriptRoot "bench/$($runs[-1])/$file"
+    Set-Content -LiteralPath $report -Value $json -Encoding utf8
+    Write-Host "Map-level statistics $report"
 }

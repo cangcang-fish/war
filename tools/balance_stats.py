@@ -131,7 +131,13 @@ def percentile(items,p):
 
 def war(rows):
     n=len(rows)
+    # Repeated seats and openings on one board are dependent. The regional
+    # and continental audits estimate uncertainty at the whole-board level.
+    clustered=any('topology' in q for q in rows)
     won=Counter()
+    players=rows[0].get('players',4) if rows else 4
+    appearances=Counter()
+    decided=Counter()
     pos=Counter()
     deaths=Counter()
     table=defaultdict(Counter)
@@ -143,7 +149,10 @@ def war(rows):
             won[q['seats'][q['winner']]]+=1
             pos[q['winner']]+=1
         if q['dead']: deaths[q['seats'][q['dead'][0][1]]]+=1
-        for seat,race in enumerate(q['seats']):
+        assert q.get('players',4)==players
+        for seat,race in enumerate(q['seats'][:players]):
+            appearances[race]+=1
+            decided[race]+=int(q['winner']>=0)
             table[race,seat]['n']+=1
             table[race,seat]['win']+=int(q['winner']==seat)
         counter.update(q['purchases'])
@@ -156,9 +165,11 @@ def war(rows):
         first_elimination=dict(deaths),mean_allies=mean(q['ally'] for q in rows),mean_betrayals=mean(q['betray'] for q in rows),
         supply_ratio=sum(sum(q['supply']) for q in rows)/max(1,sum(sum(q['income']) for q in rows)),
         purchased_forms=len(counter),most_purchased=counter.most_common(8),
-        factions={r:dict(wins=won[r],rate=won[r]/max(1,n),closed_rate=won[r]/max(1,done),ci=wilson(won[r],n),
-                            seats=[[table[r,i]['win'],table[r,i]['n']] for i in range(4)]) for r in SIDES},
-        corner_wins=[pos[i] for i in range(4)])
+        factions={r:dict(wins=won[r],n=appearances[r],rate=won[r]/appearances[r] if appearances[r] else None,
+                            closed_rate=won[r]/decided[r] if decided[r] else None,
+                            ci=None if clustered or not appearances[r] else wilson(won[r],appearances[r]),
+                            seats=[[table[r,i]['win'],table[r,i]['n']] for i in range(players)]) for r in SIDES},
+        corner_wins=[pos[i] for i in range(players)])
 
 
 def higher_tier(rows):

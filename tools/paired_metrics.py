@@ -7,7 +7,7 @@ import statistics as st
 
 from balance_stats import (ROSTER, RACES, SIDES, mean, median, mixed, get_unit, quality, scored,
                            load, war, summary, percentile, higher_tier, wilson)
-from run_balance import RUNS
+from run_balance import WAR_MODES
 from war_audit import audit
 
 
@@ -26,7 +26,9 @@ def attributes(profile,folder):
 def check_pairs(first,second):
     if len(first)!=len(second): raise ValueError('different sample sizes')
     for x,y in zip(first,second):
-        for key in ('mode','key','seed','seats','tier','armies','rep','kings','formation','limit'):
+        for key in ('mode','key','seed','seats','tier','armies','rep','kings','formation','limit',
+                    'budget','players','topology','map_version','map_seed','map_id','site_id','first','attempt',
+                    'variant','n','rules_id'):
             if x.get(key)!=y.get(key): raise ValueError(f'{x["key"]} differs at {key}')
 
 
@@ -39,6 +41,7 @@ def paired_interval(items):
     groups=defaultdict(list)
     for key,a,b in items: groups[key].append(b-a)
     n=len(items)
+    if not n: return dict(n=0,delta=None,interval=None)
     dif=mean(b-a for key,a,b in items)
     variance=0.
     for vector in groups.values():
@@ -72,19 +75,21 @@ def matched_team_blocks(control,trial):
 
 def campaign_detail(rows):
     stats=war(rows)
+    clustered=any('topology' in q for q in rows)
     extra=audit(rows)
     n=len(rows)
     stats['audit']=extra
     stats['median_rounds_capped']=median(q['round'] for q in rows)
     stats['completion_share']=stats['finished']/max(1,n)
-    stats['completion_ci']=wilson(stats['finished'],n)
+    stats['completion_ci']=None if clustered else wilson(stats['finished'],n)
     stats['no_tier_v']=sum(q['five']<0 for q in rows)
     stats['last_turns']=percentile([q['round'] for q in rows if q['result']=='unified'],.9)
-    stats['corners']=[dict(wins=w,rate=w/max(1,n),ci=wilson(w,n)) for w in stats['corner_wins']]
+    stats['corners']=[dict(wins=w,rate=w/max(1,n),ci=None if clustered else wilson(w,n)) for w in stats['corner_wins']]
     stats['total_income']=sum(sum(q['income']) for q in rows)
     stats['total_supply']=sum(sum(q['supply']) for q in rows)
     stats['total_recruit']=sum(sum(z[1] for z in q['economy']) for q in rows if 'economy' in q)
     stats['total_upgrade']=sum(sum(z[2] for z in q['economy']) for q in rows if 'economy' in q)
+    stats['total_site']=sum(sum(q.get('site_fees',[])) for q in rows)
     stats['stationed']=sum(sum(z[3] for z in q['economy']) for q in rows if 'economy' in q)
     stats['total_played']=sum(q['battle_ticks'] for q in rows)/20
     totals=Counter()
@@ -97,8 +102,11 @@ def campaign_detail(rows):
     stats['attack_matrix']=[[sum(1 for q in rows for t in q['trace']
                                      if t[2]>=0 and q['seats'][t[1]]==a and q['seats'][t[2]]==b)
                               for b in SIDES] for a in SIDES]
-    stats['deployed_tiers']=[sum(v for k,v in uses.items() if k.endswith(str(t))) for t in range(1,6)]
-    stats['purchased_tiers']=[sum(v for k,v in totals.items() if k.endswith(str(t))) for t in range(1,6)]
+    # N01 to N11 are a separate roster. The last digit does not encode rank.
+    for label,table in [('deployed',uses),('purchased',totals)]:
+        stats[label+'_tiers']=[sum(v for k,v in table.items() if k in ROSTER and ROSTER[k]['tier']==t)
+                                for t in range(1,6)]
+        stats[label+'_neutrals']=sum(v for k,v in table.items() if k.startswith('N'))
     stats['no_neutral_median']=median(t[5]/20 for q in rows for t in q['trace'] if t[2]>=0)
     stats['neutral_median']=median(t[5]/20 for q in rows for t in q['trace'] if t[2]<0)
     stats['ties']=sum(q['draws'] for q in rows)
@@ -106,13 +114,29 @@ def campaign_detail(rows):
 
 
 def match_campaigns(a,b):
+    check_pairs(a,b)
     def wins(q,r):
         if r=='done': return int(q['winner']!=-1)
         return int(q['winner']==q['seats'].index(r))
     result={}
     for race in list(SIDES)+['done']:
-        result[race]=paired_interval([(x['seats'],wins(x,race),wins(y,race)) for x,y in zip(a,b)])
-    result['flipped']=sum(q['winner']!=r['winner'] for q,r in zip(a,b))
+        blocks=defaultdict(list)
+        for x,y in zip(a,b):
+            if race!='done' and race not in x['seats'][:x.get('players',4)]: continue
+            if 'topology' in x:
+                key=(x.get('variant',''),x['rep'],x['seed'],x['map_seed'])
+            else:
+                key=(x['seats'],x['key'])
+            blocks[key].append((wins(x,race),wins(y,race)))
+        if len({len(v) for v in blocks.values()})>1:
+            raise ValueError('Incomplete campaign blocks. Use --partial in the map audit.')
+        result[race]=paired_interval([(key[0],mean(i for i,_ in pairs),mean(j for _,j in pairs))
+                                      for key,pairs in blocks.items()])
+        result[race]['games']=sum(map(len,blocks.values()))
+    result['flipped']=sum(min(q['winner'],r['winner'])>=0 and q['winner']!=r['winner'] for q,r in zip(a,b))
+    result['control_only']=sum(q['winner']>=0 and r['winner']<0 for q,r in zip(a,b))
+    result['trial_only']=sum(q['winner']<0 and r['winner']>=0 for q,r in zip(a,b))
+    result['neither']=sum(q['winner']<0 and r['winner']<0 for q,r in zip(a,b))
     result['finished_both']=sum(q['winner']>=0 and r['winner']>=0 for q,r in zip(a,b))
     return result
 
@@ -134,6 +158,8 @@ def battle_detail(rows):
         for q in rows: groups[(int(q['kings']),q['formation'])].append(q)
         stats['segments']={f'{k[0]}-{k[1]}':{race:z['score'] for race,z in mixed(v)['teams'].items()}
                            for k,v in sorted(groups.items())}
+    if rows[0]['mode']=='budget':
+        stats['segments']={f:higher_tier([q for q in rows if q['rep']%2==f])['higher'] for f in (0,1)}
     return stats
 
 
@@ -166,9 +192,9 @@ def analyse(data,profiles):
     results={}
     for mode,(a,b) in data.items():
         check_pairs(a,b)
-        details=campaign_detail if mode in ['fixed','rotate'] else battle_detail
+        details=campaign_detail if mode in WAR_MODES else battle_detail
         result={'old':details(a),'new':details(b)}
-        if mode in ['fixed','rotate']:
+        if mode in WAR_MODES:
             result['paired']=match_campaigns(a,b)
         elif mode in ['mixed','kings']:
             result['paired']=matched_team_blocks(a,b)
