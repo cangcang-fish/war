@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('duel','swap','mixed','kings','promotion','budget','fixed','rotate','legacy20','formula20','example24','continent','regional2','regional3','regional4')]
+    [ValidateSet('duel','swap','mixed','kings','promotion','budget','neutral','fixed','rotate','legacy20','formula20','example24','continent','regional2','regional3','regional4')]
     [string]$Mode='mixed',
     [string]$Profile='',
     [ValidateRange(1,100000)]

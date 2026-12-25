@@ -82,6 +82,26 @@ class SamplingTests(unittest.TestCase):
         self.assertEqual(paired_interval([]),dict(n=0,delta=None,interval=None))
         self.assertEqual(paired_interval([(0,.1,.1)])['interval'],None)
 
+    def test_neutral_peers(self):
+        roster={u['id']:u for u in load(GAME/'data/units.json')}
+        extra=load(GAME/'data/neutrals.json')['units']
+        cases=case_list('neutral',7722021,64,100)
+        self.assertEqual(len(cases),11*64)
+        for u in extra:
+            peers=Counter({k:0 for k,z in roster.items() if z['price']==u['price']
+                          and z['tier']==u['tier'] and (z['range']>=2)==(u['range']>=2)})
+            seen=set()
+            for q in cases:
+                a,b=q['armies']
+                if a[0][0]!=u['id']: continue
+                self.assertEqual(a[0][1],b[0][1])
+                self.assertEqual(a[1:],b[1:])
+                self.assertIn(b[0][0],peers)
+                peers[b[0][0]]+=1
+                seen.add((b[0],*sorted(b[1:])))
+            self.assertEqual(len(seen),64)
+            self.assertLessEqual(max(peers.values())-min(peers.values()),1)
+
 
 if __name__=='__main__':
     unittest.main()

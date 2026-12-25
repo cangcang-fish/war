@@ -9,6 +9,11 @@ from pathlib import Path
 from statistics import mean, median
 import subprocess
 
+if __package__:
+    from .validate_release import binaries, sha
+else:
+    from validate_release import binaries, sha
+
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "game"
 ENGINE = ROOT / ".work/godot441/Godot_v4.4.1-stable_win64_console.exe"
@@ -116,6 +121,8 @@ def main():
     path.mkdir(parents=True)
     print(path, flush=True)
     hashes = snapshot(args.source.resolve(), path / "sim", args.profile)
+    engine_hashes = {f.name: sha(f) for f in binaries(args.godot)}
+    analyzer_hash = sha(Path(__file__))
     flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
     cmd = [args.godot.resolve(), "--headless", "--log-file", path / "godot.log", "--quit-after", "120",
            "--script", "res://tests/reinforcement_policy.gd", "--", args.profile, str(args.samples),
@@ -126,7 +133,12 @@ def main():
     errors = [line for line in log.splitlines() if "ERROR:" in line and "root certificate store" not in line]
     if run.returncode or errors or f"Completed {args.samples * 6} reinforcement policy battles" not in log:
         raise RuntimeError(log + run.stderr)
+    if engine_hashes != {f.name: sha(f) for f in binaries(args.godot)} or analyzer_hash != sha(Path(__file__)):
+        raise ValueError("The engine or analyzer changed during simulation")
+    if any(sha(path / "sim" / name) != expected for name, expected in hashes.items()):
+        raise ValueError("The reinforcement simulation changed during the run")
     report = dict(profile=args.profile, samples=args.samples, seed=args.seed, source=str(args.source.resolve()),
+                  engine_sha256=engine_hashes, games_sha256=sha(path / "games.jsonl"), analyzer_sha256=analyzer_hash,
                   hashes=hashes, **analyze(path, args))
     (path / "summary.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     for row in report["results"]:

@@ -42,6 +42,10 @@ func _initialize():
 	quit()
 
 func pair(q):
+	if q.mode=="neutral" and board.db.site_defs.is_empty():
+		if not board.db.enable_neutrals():
+			assert(false,"Missing neutral expansion")
+			return {}
 	var played=[]
 	for flip in 2:
 		var roster=[[],[]]

@@ -5,6 +5,7 @@
   "kings":     {"seed": 46978361, "rounds": 64},
   "promotion": {"seed": 32051843, "rounds": 6},
   "budget":    {"seed": 96807473, "rounds": 128},
+  "neutral":   {"seed": 51437913, "rounds": 64},
   "legacy20":  {"seed": 68097143, "rounds": 4, "cap": 100},
   "formula20": {"seed": 68097143, "rounds": 4, "cap": 100},
   "example24": {"seed": 68097143, "rounds": 4, "cap": 100},

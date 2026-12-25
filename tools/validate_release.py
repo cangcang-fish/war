@@ -23,7 +23,7 @@ else:
     import run_balance as rb
 
 SPEC = rb.load(rb.ROOT / "tools/validation.json")
-BATTLES = ("duel", "swap", "mixed", "kings", "promotion", "budget")
+BATTLES = ("duel", "swap", "mixed", "kings", "promotion", "budget", "neutral")
 MODES = (*BATTLES, *rb.MAP_MODES, *rb.REGIONAL_MODES)
 GENERATOR = Path(rb.__file__).resolve()
 GENERATOR_SHA = rb.digest(GENERATOR.read_bytes())

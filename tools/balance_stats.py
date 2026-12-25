@@ -188,6 +188,20 @@ def higher_tier(rows):
     return out
 
 
+def neutral(rows):
+    """The neutral army always occupies input index zero, including its mirror."""
+    values=defaultdict(list)
+    for row in rows:
+        score,margin,times=scored(row)
+        if len(times)!=2: continue
+        code=row['armies'][0][0][0]
+        values[code].append((score,margin,mean(times)))
+    return dict(forms=len(values),score=mean(s for v in values.values() for s,m,t in v),
+                ordinary=mean(s for c,v in values.items() if c!='N11' for s,m,t in v),
+                units={c:dict(pairs=len(v),score=mean(s for s,m,t in v),margin=mean(m for s,m,t in v),
+                              seconds=median(t for s,m,t in v)) for c,v in sorted(values.items())})
+
+
 def summary(rows):
     if not rows: return {}
     mode=rows[0]['mode']
@@ -196,6 +210,7 @@ def summary(rows):
                draws=sum(b[0]==2 for q in rows for b in q['b']))
     if mode in ('mixed','kings'): stats.update(mixed(rows))
     elif mode in ('promotion','budget'): stats.update(higher_tier(rows))
+    elif mode=='neutral': stats.update(neutral(rows))
     else: stats.update(quality(get_unit(rows)))
     return stats
 

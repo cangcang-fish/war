@@ -100,6 +100,25 @@ def case_list(mode,seed,rounds,cap,source=None):
                     for k in positions[1:]:
                         support.append((r.choice(tiers[r.randint(max(1,t-1),min(5,t+1))]),k))
                     add(i,[[(a,positions[0])]+support,[(b,positions[0])]+support],tier=t)
+    elif mode=='neutral':
+        # Only replace the first card with a peer of the same tier, price
+        # and range class. Shared support and positions stay identical.
+        wildlife=load((source or GAME)/'data/neutrals.json')['units']
+        decks={}
+        seen=set()
+        for i in range(rounds):
+            for wild in wildlife:
+                code,t=wild['id'],wild['tier']
+                peers=[k for k in tiers[t] if defs[k]['price']==wild['price']
+                       and (wild['range']>=2)==(defs[k]['range']>=2)]
+                peer=balanced_draw(r,decks.setdefault(code,[]),peers,1)[0]
+                while True:
+                    pos=r.sample(places,3)
+                    helpers=[(r.choice(tiers[r.randint(max(1,t-1),min(5,t+1))]),k) for k in pos[1:]]
+                    identity=(code,peer,pos[0],*sorted(helpers))
+                    if identity not in seen: break
+                seen.add(identity)
+                add(i,[[(code,pos[0])]+helpers,[(peer,pos[0])]+helpers],tier=t)
     elif mode=='promotion':
         # Direct upgrade vs predecessor on the same lane. Costs differ by design.
         for i in range(rounds):
@@ -322,7 +341,7 @@ def run(args,case_override=None,source=None):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('name')
-    parser.add_argument('mode',choices=['duel','swap','mixed','kings','promotion','budget',*WAR_MODES])
+    parser.add_argument('mode',choices=['duel','swap','mixed','kings','promotion','budget','neutral',*WAR_MODES])
     parser.add_argument('--seed',type=int,default=20261225)
     parser.add_argument('--profile',default='original')
     parser.add_argument('--rounds',type=int,default=1)

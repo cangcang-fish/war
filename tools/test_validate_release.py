@@ -62,6 +62,7 @@ class ReleaseValidation(unittest.TestCase):
             write(self.source / name, "{}")
         (self.source / "data/baseline").mkdir()
         shutil.copyfile(rb.GAME / "data/baseline/units.json", self.source / "data/baseline/units.json")
+        shutil.copyfile(rb.GAME / "data/neutrals.json", self.source / "data/neutrals.json")
         self.runs = root / "bench"
         self.spec = dict(budget=dict(seed=175, rounds=1), regional3=dict(seed=178, rounds=1, cap=2))
         self.anchor = self.runs / "trial_source"
@@ -88,7 +89,8 @@ class ReleaseValidation(unittest.TestCase):
     def test_plan(self):
         plan = release.SPEC
         self.assertEqual(set(plan), set(release.MODES))
-        self.assertEqual(len(plan), 13)
+        self.assertEqual(len(plan), 14)
+        self.assertEqual(plan["neutral"], dict(seed=51437913, rounds=64))
         for players in (2, 3, 4):
             self.assertEqual(plan[f"regional{players}"], dict(seed=68097143, rounds=12, cap=100))
         self.assertEqual(rb.load(rb.ROOT / "tools/validation_repeat.json"),
@@ -134,6 +136,7 @@ class ReleaseValidation(unittest.TestCase):
         self.assertEqual(set(counts), set(spec))
         self.assertEqual([counts[k] for k in ("regional2", "regional3", "regional4")], [24, 12, 16])
         self.assertEqual([counts[k] for k in rb.MAP_MODES], [16]*4)
+        self.assertEqual(counts["neutral"], 11)
         self.assertFalse(any(self.runs.glob("*/results.jsonl")))
 
     def test_immutable_release(self):
