@@ -296,15 +296,16 @@ func ai_action():
 		return invade(p.counter)
 	return prepare()
 
-func resolve_ai():
+func resolve_ai(step_limit=12000):
 	if attack.is_empty(): return false
 	if b.winner<0 and not b.running and not b.begin():
 		if not undefended(): return false
 		b.winner=1
-	for i in 12000:
-		if b.winner>=0: return finish()
+	for i in step_limit:
+		if b.winner>=0: break
 		b.step()
-	return false
+	# A lethal hit on the last permitted tick is a completed siege.
+	return b.winner>=0 and finish()
 
 
 

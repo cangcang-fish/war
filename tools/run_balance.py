@@ -60,6 +60,19 @@ def balanced_draw(rng,remaining,deck,count):
     return hand
 
 
+def regional_layouts(players,rep):
+    """Balance neighbours as well as positions over twelve independent boards."""
+    if players==2:
+        return [a+b+''.join(c for c in SIDES if c not in (a,b))
+                for a,b in itertools.permutations(SIDES,2)]
+    if players not in (3,4): raise ValueError('Expected two to four players')
+    # Three ways to partition the four corners into opposite pairs. Cross
+    # all three with each road variant, then alternate clockwise orientation.
+    base=('HOUE','HUOE','HOEU')[(rep//4)%3]
+    if (rep%4+rep//4)%2: base=base[:1]+base[:0:-1]
+    return [base[j:]+base[:j] for j in range(4)]
+
+
 def case_list(mode,seed,rounds,cap,source=None):
     r=random.Random(seed)
     units=load((source or GAME)/'data/baseline/units.json')
@@ -206,12 +219,7 @@ def case_list(mode,seed,rounds,cap,source=None):
             ai_seed=r.randrange(1,2**30)
             if mode in REGIONAL_MODES:
                 players=int(mode[-1])
-                layouts=[SIDES[j:]+SIDES[:j] for j in range(4)]
-                if players==2:
-                    # Cover all six distinct rival pairs in both seat orders.
-                    layouts=[a+b+''.join(c for c in SIDES if c not in (a,b))
-                             for a,b in itertools.permutations(SIDES,2)]
-                for seats in layouts:
+                for seats in regional_layouts(players,i):
                     for first in range(players):
                         cases.append(dict(key=f"{mode}-{len(cases):06d}",mode='war',rep=i,topology=mode,
                                           players=players,map_seed=map_seed,seats=seats,first=first,

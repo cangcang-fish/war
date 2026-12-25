@@ -10,11 +10,13 @@ from unittest.mock import patch
 
 if __package__:
     from . import regional_audit as ra
+    from .run_balance import regional_layouts
 else:
     import regional_audit as ra
+    from run_balance import regional_layouts
 
 
-def design(p=2, blocks=1, cap=100):
+def design(p=2, blocks=1, cap=100, varied=False):
     races = "HOUE"
     if p == 2:
         seats = [a + b + "".join(x for x in races if x not in (a, b)) for a, b in itertools.permutations(races, 2)]
@@ -22,9 +24,11 @@ def design(p=2, blocks=1, cap=100):
         seats = ["HOUE", "OUEH", "UEHO", "EHOU"]
     mode = f"regional{p}"
     cases = []
-    for i, layout, first in itertools.product(range(blocks), seats, range(p)):
-        cases.append(dict(key=f"{mode}-{len(cases):06d}", mode="war", rep=i, topology=mode, players=p,
-                          map_seed=400 + i, first=first, seed=2700 + i, seats=layout, limit=cap))
+    for i in range(blocks):
+        block = regional_layouts(p, i) if varied else seats
+        for layout, first in itertools.product(block, range(p)):
+            cases.append(dict(key=f"{mode}-{len(cases):06d}", mode="war", rep=i, topology=mode, players=p,
+                              map_seed=400 + i, first=first, seed=2700 + i, seats=layout, limit=cap))
     meta = dict(mode=mode, cap=cap, profile="test", seed=1200, rounds=blocks, cases=len(cases))
     return meta, cases
 
@@ -175,6 +179,32 @@ class RegionalAudit(unittest.TestCase):
         meta, cases = design(3)
         with self.assertRaises(ValueError):
             ra.plan(meta, [dict(cases[0], seats="HUOE"), *cases[1:]])
+
+    def test_rotation_plan_compatibility(self):
+        self.assertEqual(design(2, 12), design(2, 12, varied=True))
+        for p in (3, 4):
+            with self.subTest(players=p):
+                meta, fixed = design(p, 12, cap=1)
+                _, varied = design(p, 12, cap=1, varied=True)
+                for cases, expected in ((fixed, 4), (varied, 24)):
+                    tasks = ra.plan(meta, cases[::-1])
+                    b = ra.assemble("mock", meta, tasks, map(outcome, cases), True)
+                    stats = ra.report(b, draws=0)
+                    self.assertEqual(stats["planned_active_layouts"], expected)
+                    self.assertEqual(stats["complete_blocks"], 12)
+                    self.assertEqual(stats["race"]["H"]["n"], 12 * p * p)
+                # A whole block can have the right seats and opening counts
+                # in isolation, yet belong to a different sampling plan.
+                for a, b in ((fixed, varied), (varied, fixed)):
+                    mixed = [x if x["rep"] == 1 else y for x, y in zip(a, b)]
+                    with self.assertRaisesRegex(ValueError, "rotation plan"):
+                        ra.plan(meta, mixed)
+                # Swapping blocks preserves all 24 global seat frequencies.
+                size = 4 * p
+                reordered = varied[size:2*size] + varied[:size] + varied[2*size:]
+                swapped = [dict(x, seats=y["seats"]) for x, y in zip(varied, reordered)]
+                with self.assertRaisesRegex(ValueError, "rotation plan"):
+                    ra.plan(meta, swapped)
 
     def test_pairing_and_stratified_intervals(self):
         full, half = batch(3, 8), batch(3, 8, lambda i: i < 4)

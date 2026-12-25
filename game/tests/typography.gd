@@ -58,6 +58,15 @@ func run():
 		scan()
 		game.begin()
 		scan()
+		assert(game.b.db.enable_neutrals())
+		for code in game.b.db.units:
+			var u=game.b.db.units[code]
+			var g=game.b.make_group(code,"king" if u.tier==0 else "army")
+			game.b.setup([g],[],{})
+			game.observed=g.slot
+			game.update_observation()
+			assert(game.hint.text.contains("生命 ") and game.hint.text.contains(u.name))
+			scan()
 		game.w.autosave=false
 		for count in [2,3,4]:
 			assert(game.w.start_regions("H",count,20261225,114))
@@ -69,6 +78,16 @@ func run():
 				if i in [3,4,8,11]:
 					game.select(i,3)
 					scan()
+			var site=game.w.sites["3"]
+			var original=game.w.cities[3].owner
+			site.sold=true
+			game.w.cities[3].owner=game.w.player
+			game.select(3,3)
+			var labels=game.ui.panel.find_children("*","Button",true,false)
+			assert(labels.any(func(item): return item.text.contains("下轮起招募") and not item.disabled))
+			scan()
+			site.sold=false
+			game.w.cities[3].owner=original
 			for tab in [1,2]:
 				game.select(0,tab)
 				scan()

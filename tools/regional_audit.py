@@ -49,13 +49,26 @@ MILESTONES = ("contact", "first_core", "first_v", "first_elimination", "duel",
               "half_map", "all_claimed", "unified")
 
 
-def layouts(p):
+def layouts(p, rep=0):
     if p == 2:
         # Preserve both orderings of every pairing. Only the two unused
         # recruitment labels are canonicalized.
         return [a + b + "".join(c for c in RACES if c not in (a, b))
                 for a, b in itertools.permutations(RACES, 2)]
-    return [RACES[i:] + RACES[:i] for i in range(4)]
+    # Audit independently of the generator. Each row fixes the opposite
+    # pairings, each column the direction in which the races surround H.
+    group, road = divmod(rep, 4)
+    rings = (("HOUE", "HEUO"), ("HUOE", "HEOU"), ("HOEU", "HUEO"))
+    base = rings[group % 3][(group + road) % 2]
+    return [base[i:] + base[:i] for i in range(4)]
+
+
+def rotation_plans(p, rounds, tasks):
+    """Match complete plans. A one-map smoke test fits either historical or new sampling."""
+    return {name for name in ("fixed", "varied")
+            if tasks.keys() == {(i, s, first) for i in range(rounds)
+                                for s in layouts(p, i if name == "varied" else 0)
+                                for first in range(p)}}
 
 
 def plan(meta, cases):
@@ -64,10 +77,9 @@ def plan(meta, cases):
     mode = meta.get("mode")
     require(mode in MODES, "expected regional2, regional3 or regional4")
     p = MODES[mode]
-    cells = set(itertools.product(layouts(p), range(p)))
     require(all(type(meta.get(k)) is int for k in ("seed", "rounds", "cap", "cases"))
             and 1 <= meta["cap"] <= 1000 and meta["rounds"] > 0
-            and meta["cases"] == len(cases) == meta["rounds"] * len(cells), "incomplete design")
+            and meta["cases"] == len(cases) == meta["rounds"] * p * len(layouts(p)), "incomplete design")
     require(isinstance(meta.get("profile"), str) and meta["profile"], "missing profile")
     tasks, seeds, keys = {}, {}, set()
     for c in cases:
@@ -82,10 +94,11 @@ def plan(meta, cases):
         seats, first = c.get("seats"), c["first"]
         require(0 <= i < meta["rounds"] and 0 <= m < 2**31 and m % 4 == i % 4 and 0 < ai < 2**30,
                 f"{key}: invalid seed or road stratum")
-        require(isinstance(seats, str) and (seats, first) in cells, f"{key}: invalid rotation or first seat")
+        require(isinstance(seats, str) and 0 <= first < p, f"{key}: invalid rotation or first seat")
         require(seeds.setdefault(i, (m, ai)) == (m, ai), f"{key}: seeds changed within block")
         tasks[i, seats, first] = c
     require(len(tasks) == len(cases), "duplicate or missing rotation / opening")
+    require(rotation_plans(p, meta["rounds"], tasks), "invalid or mixed rotation plan")
     require(keys == {f"{mode}-{i:06d}" for i in range(len(tasks))}, "unexpected case numbering")
     require(all(len(set(v)) == len(seeds) for v in zip(*seeds.values())), "reused map or AI seed")
     return tasks
@@ -613,6 +626,7 @@ def coverage(b):
                 seed=b.meta["seed"], cap=b.meta["cap"], map_version=2, expected=len(b.tasks), n=len(b.games),
                 complete=b.complete, merged=b.merged, snapshot_verified=b.snapshot_verified,
                 blocks=b.meta["rounds"], block_size=b.block_size,
+                planned_active_layouts=len({s[:p] for _, s, _ in b.tasks}),
                 complete_blocks=sum(n == b.block_size for n in by_block.values()),
                 observed_boards=dict(Counter(x.variant for x in b.boards.values())),
                 site_ids=len(b.boards), fallbacks=sum(x.attempt == 0 for x in b.boards.values()))

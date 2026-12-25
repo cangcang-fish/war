@@ -12,6 +12,14 @@ func check():
 	var first=game.portraits.cache.H11
 	game.observe(19)
 	assert(game.field.highlight==game.b.owner(19) and game.hint.text.contains("D3"))
+	var group=game.b.slots[19]
+	var hp=game.remaining_hp(group)
+	assert(hp==group.live*game.b.db.units[group.code].hp and game.hint.text.contains("生命 %d/"%hp))
+	var soldier=game.b.alive.filter(func(s): return is_same(s.group,group))[0]
+	soldier.hp-=13
+	game.refresh_battle()
+	assert(game.hint.text.contains("生命 %d/"%(hp-13)) and game.remaining_hp(group)==hp-13)
+	soldier.hp+=13
 	game.observe(-1)
 	assert(game.field.highlight==-1)
 	game.set_speed(2)
@@ -52,6 +60,38 @@ func check():
 		if s.id<100: continue
 		for t in b.alive:
 			if t!=s: assert(s.pos.distance_to(t.pos)>=0.15599)
+	# Stay on one slot while the original troop loses a soldier and is
+	# automatically replaced. The first observed ID must stay locked.
+	var front=[]
+	for i in 24:
+		var g=b.make_group("H11")
+		if i>0: g.hp.resize(1)
+		front.append(g)
+	b.setup(front,[b.make_group("O11")],{"H11":3,"H22":1})
+	game.begin()
+	group=b.slots[19]
+	var live=group.live
+	game.start_drag("H11")
+	game.point(19)
+	var target=game.expected
+	for s in b.alive:
+		if is_same(s.group,group):
+			s.pending=s.hp
+			break
+	b.step()
+	game.refresh_battle()
+	assert(game.expected==target and game.hint.text.contains("剩余 %d 人"%(live-1)))
+	assert(b.drop("H22",48,-1))
+	for s in b.alive:
+		if is_same(s.group,group): s.pending=s.hp
+	b.step()
+	game.refresh_battle()
+	var newcomer=b.owner(19)
+	assert(newcomer!=-1 and newcomer!=target and game.expected==target)
+	assert(game.hint.text.contains("目标已变化") and not game.marker.visible)
+	e.position=game.ui.cell_center(19)
+	game._input(e)
+	assert(b.hand.H11==3 and b.owner(19)==newcomer and not b.dragging)
 	game.menu()
 	game.open_atlas()
 	assert(game.atlas.db.profile==game.default_preset)

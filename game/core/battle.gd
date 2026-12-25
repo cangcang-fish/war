@@ -31,6 +31,8 @@ class Soldier:
 	var hits = 0
 	var streak = 0
 	var previous = -1
+	var aim:int=0
+	var last_hit_aim:int=-1
 	var group:Dictionary
 	var anchor:Vector2 = Vector2.ZERO
 	var bypass:int = 0
@@ -55,6 +57,8 @@ class Soldier:
 		hits = 0
 		streak = 0
 		previous = -1
+		aim = 0
+		last_hit_aim = -1
 		bypass = 0
 		lane = 0
 		nearby = 0
@@ -114,6 +118,7 @@ class CrowdGrid:
 class Shot:
 	var a:int
 	var b:int
+	var aim:int=0
 	var start:Vector2
 	var dist:float
 	var fired:int
@@ -121,6 +126,7 @@ class Shot:
 	func clear():
 		a = -1
 		b = -1
+		aim = 0
 
 const CELL = 0.32
 const STRIDE = 32
@@ -434,7 +440,10 @@ func choose(s:Soldier):
 				if score<best:
 					best=score
 					choice=t.id
-	if choice!=s.target and route==Route.U3: s.previous=-1
+	# Count target changes even if the intervening shot never lands.
+	# A projectile already in flight retains its original sequence.
+	if choice!=s.target and (s.route==Route.U3 or s.route==Route.N02 or s.route==Route.N10):
+		s.aim+=1
 	if s.bitten>=0 and choice!=s.bitten: release_bite(s)
 	s.target=choice
 
@@ -559,10 +568,12 @@ func hit(a,b,dist,mult):
 	if not a.group.is_empty(): a.group.fought=true
 	if not b.group.is_empty(): b.group.fought=true
 
-func impact(a,b,dist):
+func impact(a,b,dist,aim:int=-1):
 	if b.hp<=0: return
 	a.hits+=1
-	a.streak = a.streak+1 if a.previous==b.id else 1
+	if aim<0: aim=a.aim
+	a.streak = a.streak+1 if a.previous==b.id and a.last_hit_aim==aim else 1
+	a.last_hit_aim=aim
 	a.previous = b.id
 	hit(a,b,dist,1)
 	if a.rage>0:
@@ -579,7 +590,7 @@ func impact(a,b,dist):
 		for t:Soldier in teams[b.team]:
 			if t==b: continue
 			var delta:Vector2=t.pos-a.pos
-			if delta.length_squared()<=5.76 and a.facing.dot(delta.normalized())>=0.819152:
+			if delta.length_squared()<=2.400001*2.400001 and a.facing.dot(delta.normalized())>=cos(deg_to_rad(35.0))-0.000001:
 				victims.append(t)
 		victims.sort_custom(func(x,y): return a.pos.distance_squared_to(x.pos)<a.pos.distance_squared_to(y.pos))
 		for i in mini(5,victims.size()):
@@ -623,6 +634,7 @@ func act(s:Soldier):
 			var p = missiles.acquire()
 			p.a = s.id
 			p.b = b.id
+			p.aim = s.aim
 			p.start = s.pos
 			p.fired = tick
 			p.dist = dist
@@ -638,7 +650,7 @@ func step():
 	for i in range(shots.size()-1,-1,-1):
 		var p = shots[i]
 		if p.due<=tick:
-			impact(soldiers[p.a],soldiers[p.b],p.dist)
+			impact(soldiers[p.a],soldiers[p.b],p.dist,p.aim)
 			shots.remove_at(i)
 			missiles.release(p)
 	rebuild()

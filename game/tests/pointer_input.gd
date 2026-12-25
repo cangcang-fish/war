@@ -76,6 +76,33 @@ func retry(cancel_at,slot,reason):
 	await process_frame
 	check(not b.dragging and b.hand.H11==count-1 and b.slots.get(slot,{}).get("code")=="H11",reason+" retry")
 
+func delayed_frame():
+	var initial=game.b.tick
+	game.set_speed(2.)
+	key(KEY_SPACE)
+	game._process(.25)
+	check(game.b.tick==initial+6 and is_equal_approx(game.accumulator,.2),"frame step budget")
+	key(KEY_SPACE)
+	game._process(.45)
+	check(game.b.paused and game.b.tick==initial+6,"pause with pending simulation time")
+	mouse(CARD,true)
+	game._process(.3)
+	check(game.b.dragging and game.b.tick==initial+6,"paused drag with pending time")
+	key(KEY_SPACE)
+	game._process(.04)
+	check(game.b.tick==initial+6,"no previous 2x steps during drag")
+	game._process(.06)
+	check(game.b.tick==initial+7 and game.b.rate()==.5,"drag clock runs at 0.5x")
+	mouse(CARD,false)
+	game._process(.025)
+	check(game.b.tick==initial+12 and game.b.rate()==2.,"resume all outstanding time")
+	game._process(.015)
+	game.toggle_model()
+	game._process(.01)
+	check(game.b.tick==initial+13,"view changes retain partial ticks")
+	game._process(.25)
+	await process_frame
+
 func battle():
 	click(Vector2(384,694)) # Exercise
 	await process_frame
@@ -93,9 +120,11 @@ func battle():
 	check(game.mode=="guide" and game.b.paused and game.b.tick==tick,"pause through guide")
 	key(KEY_ESCAPE)
 	check(game.mode=="battle" and game.b.paused,"paused return")
+	await delayed_frame()
 	click(Vector2(1179,37)) # Formation
 	await process_frame
 	if not check(not game.b.running and game.b.hand.get("H11")==3,"training formation"): return
+	check(game.accumulator==0.,"a new battle does not inherit the previous clock")
 	mouse(CARD,true)
 	key(KEY_ESCAPE)
 	mouse(game.ui.cell_center(0),false)

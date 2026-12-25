@@ -179,6 +179,10 @@ func exercise(large,formation=false):
 	b.setup(left,right,{"H11":3,"H22":2,"H42":2,"O22":1,"O11":1,"E11":2,"U51":1})
 	if not formation: b.begin()
 	field.detailed=not large
+	enter_battle()
+
+func enter_battle():
+	accumulator=0.0
 	battle_ui()
 
 func battle_ui():
@@ -188,7 +192,6 @@ func battle_ui():
 	hover=-1
 	observed=-1
 	b.dragging=false
-	accumulator=0
 	processed=-1
 	after=0.0
 	field.show()
@@ -278,8 +281,21 @@ func update_info():
 	pause_btn.text="继续" if b.paused else "暂停"
 	info.text="我方  %d     /     敌军  %d       %02d:%02d    %s"%[b.counts[0],b.counts[1],int(b.tick*b.dt/60),int(b.tick*b.dt)%60,("布阵" if not b.running else ("暂停" if b.paused else str(b.rate())+"×"))]
 
+func remaining_hp(group):
+	# Once deployed, persistent HP is still the pre-battle record. Only the
+	# solver's surviving soldiers know the current value until settlement.
+	var total=0
+	if group.entered:
+		for s in b.alive:
+			if is_same(s.group,group): total+=s.hp
+	else:
+		for hp in group.hp: total+=hp
+	return total
+
 func update_observation():
-	if b.dragging: return
+	if b.dragging:
+		update_drag_hint()
+		return
 	var g=b.slots.get(observed)
 	field.highlight=g.id if g else -1
 	if g:
@@ -288,9 +304,10 @@ func update_observation():
 		var advance=""
 		if g.kind=="king": advance="国王锁格"
 		elif g.kind=="fixed": advance="固定守军"
+		elif u.race=="中立": advance="不晋升"
 		elif u.next=="": advance="满阶"
 		else: advance="经验 %d/%d → %s"%[g.xp,u.tier+1,b.db.units[u.next].name]
-		hint.text="%s  ·  %s  %d/%d 人  ·  %s  ·  %s"%[place,u.name,g.live,u.count,advance,u.skill]
+		hint.text="%s  ·  %s  %d/%d 人  ·  生命 %d/%d  ·  %s  ·  %s"%[place,u.name,g.live,u.count,remaining_hp(g),u.hp*u.count,advance,u.skill]
 	else:
 		hint.text=("拖动军团换位，拖牌到空格或备战列" if not b.running else "悬停格位追踪军团  ·  拖牌增援  ·  替换的旧团战后离队  ·  空格暂停")+"    候补  +%d / +%d"%[b.queues[0].size(),b.queues[1].size()]
 
@@ -346,18 +363,28 @@ func point(k):
 		marker.position=ui.cell_center(k)-Vector2(59,53)
 		var warn=expected>=0 and card!=""
 		marker.add_theme_stylebox_override("panel",ui.frame(Color("44ffbc55") if warn else Color("5025ccff"),GOLD if warn else ICE))
-		if card!="":
-			var action="松手投放"
-			if warn:
-				if k>=48: action="备战位已占用"
-				elif b.slots[k].kind=="king": action="国王位置锁定"
-				elif not b.running: action="布阵时请先移开原军团"
-				else: action="替换 %s（剩余 %d 人），旧团战后移除"%[b.db.units[b.slots[k].code].name,b.slots[k].live]
-			elif k>=48:
-				var closest=b.reserve_plan(k).get(k,-1)
-				if closest>=0: action="预计补位到 "+char(65+closest%8)+str((closest>>3)+1)
-			hint.text=b.db.units[card].name+"  ·  "+action
+		update_drag_hint()
 	else: hint.text="此处不可部署"
+
+func update_drag_hint():
+	if card=="" or not b.legal(hover): return
+	# Never accept a new owner without leaving and re-entering this slot.
+	if b.owner(hover)!=expected:
+		field.highlight=-1
+		marker.hide()
+		hint.text="目标已变化  ·  松手取消，移开后可重新选择"
+		return
+	var action="松手投放"
+	if expected>=0:
+		var g=b.slots[hover]
+		if hover>=48: action="备战位已占用"
+		elif g.kind=="king": action="国王位置锁定"
+		elif not b.running: action="布阵时请先移开原军团"
+		else: action="替换 %s（剩余 %d 人，生命 %d），旧团战后移除"%[b.db.units[g.code].name,g.live,remaining_hp(g)]
+	elif hover>=48:
+		var closest=b.reserve_plan(hover).get(hover,-1)
+		if closest>=0: action="预计补位到 "+char(65+closest%8)+str((closest>>3)+1)
+	hint.text=b.db.units[card].name+"  ·  "+action
 
 func release_pointer():
 	# A release outside the window may never reach this viewport.
@@ -442,12 +469,17 @@ func _process(delta):
 			after+=delta
 			field.sync(b,after)
 		return
-	accumulator+=delta*b.rate()
-	var steps=0
-	while accumulator>=b.dt and steps<6 and b.winner<0:
-		accumulator-=b.dt
-		b.step()
-		steps+=1
+	var rate=b.rate()
+	if rate>0.0:
+		# A slow frame can leave complete steps in the accumulator. Pause
+		# freezes them. While dragging only the half-speed clock may advance.
+		var pending=floori(accumulator/b.dt+1e-8) if b.dragging else 0
+		accumulator+=delta*rate
+		var due=floori(accumulator/b.dt+1e-8)-pending
+		for i in mini(6,due):
+			if b.winner>=0: break
+			accumulator=maxf(0.0,accumulator-b.dt)
+			b.step()
 	if processed!=b.tick:
 		refresh_battle()
 		processed=b.tick
@@ -643,7 +675,7 @@ func launch_order():
 		concede()
 	elif w.turn==w.player or w.attack.reverse:
 		field.detailed=true
-		battle_ui()
+		enter_battle()
 	else:
 		if not b.begin(): b.winner=1
 		resolving()
@@ -862,12 +894,15 @@ func city_panel(c,p):
 	content.custom_minimum_size.y=maxi(100,row)
 
 func site_panel(site,own,p):
-	var state="未占领" if not site.claimed else ("本轮已售" if site.sold else "已占领")
+	var state="本轮已售" if site.sold else ("已占领" if site.claimed else "未占领")
 	ui.rect(1003,334,402,103,Color("24394a"),Color("546676"))
 	ui.label(site.name,1019,341,228,41,23,GOLD,0)
 	ui.label(state,1232,345,155,34,17,ICE,2)
 	var text="先攻下这座城，才能占领地块"
-	if own and not site.claimed: text="占领地块  ·  %d 金"%w.site_cost if p.gold>=w.site_cost else "占领需 %d 金  ·  金币不足"%w.site_cost
+	if own and not site.claimed:
+		text="占领地块  ·  %d 金"%w.site_cost
+		if site.sold: text="占领 %d 金  ·  下轮起招募"%w.site_cost
+		if p.gold<w.site_cost: text="占领需 %d 金  ·  金币不足"%w.site_cost
 	if own and site.claimed: text="下轮恢复招募" if site.sold else "本轮可招募 1 团"
 	ui.button(text,1017,386,374,39,claim_land,ACTIVE,GOLD,17).disabled=not own or site.claimed or p.gold<w.site_cost
 	for i in 2:
@@ -965,7 +1000,7 @@ func diplomacy(i):
 func invade():
 	if w.invade(selected):
 		field.detailed=true
-		battle_ui()
+		enter_battle()
 	else: done(false)
 
 func show_ledger():

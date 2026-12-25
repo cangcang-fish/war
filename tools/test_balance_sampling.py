@@ -1,6 +1,7 @@
 """Deterministic case generation, map blocks and mirrored sampling checks."""
 from collections import Counter
 import copy
+import itertools
 import random
 import unittest
 
@@ -54,6 +55,22 @@ class SamplingTests(unittest.TestCase):
                             self.assertEqual(min(6,len(team)),sum(p%8==3 for k,p in team))
                     self.assertLessEqual(max(seen.values())-min(seen.values()),1)
                     self.assertGreater(min(seen.values()),0)
+
+    def test_regional_opponents_and_orientations(self):
+        for n in (2,3,4):
+            rows=case_list('regional'+str(n),5389471,12,100)
+            counts=Counter((q['seats'][:n],q['first']) for q in rows)
+            expected={(''.join(seq),first) for seq in itertools.permutations(SIDES,n) for first in range(n)}
+            self.assertEqual(set(counts),expected)
+            self.assertEqual(set(counts.values()),{12 if n==2 else 2})
+            for variant in range(4):
+                subset=[q['seats'] for q in rows if q['map_seed']%4==variant and q['first']==0]
+                for seat in range(n):
+                    self.assertEqual(len(set(s[seat] for s in subset)),4)
+                if n==4:
+                    for race in SIDES:
+                        opposite=[s[(s.index(race)+2)%4] for s in subset]
+                        self.assertEqual(Counter(opposite),{r:4 for r in SIDES if r!=race})
 
     def test_region_cluster_and_outcomes(self):
         for players,per_map in [(2,24),(3,12),(4,16)]:

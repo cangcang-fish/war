@@ -57,9 +57,17 @@ func pair(q):
 				var k=int(item[1])
 				g.slot=k if team==0 else k+8-2*(k%8)
 				assert(board.legal(g.slot,team))
-				roster[team].append(g)
+				# Analysis stores the king last so it can identify the shared
+				# troops. World.invade deploys it first. Deployment order also
+				# assigns the soldier IDs used for staggered target selection.
+				if g.kind=="king": roster[team].push_front(g)
+				else: roster[team].append(g)
 		board.setup(roster[0],roster[1],{})
 		if not board.begin(): assert(false,"Missing first team")
+		if q.get("kings",false):
+			for team in 2:
+				var first=board.soldiers[0 if team==0 else board.counts[0]+1]
+				assert(first.team==team and first.u.id==board.aura[team])
 		for i in int(MAX_SECONDS*board.db.rules.ticks):
 			board.step()
 			if board.winner>=0: break

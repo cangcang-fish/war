@@ -18,5 +18,11 @@ func _initialize():
 		if s.team==1: s.pending=9999
 	w.b.step()
 	assert(w.finish() and c.extra.size()==1 and w.parties[0].king==0 and w.parties[0].hand.O22==0)
-	print("pact, betrayal, AI conquest, remote defense OK")
+	assert(w.start(0) and w.invade(1))
+	assert(not w.resolve_ai(1) and w.b.winner<0 and not w.attack.is_empty())
+	for s in w.b.alive:
+		if s.team==1: s.pending=s.hp
+	assert(w.resolve_ai(1) and w.cities[1].owner==0 and w.attack.is_empty())
+	assert(not w.resolve_ai(1))
+	print("pact, betrayal, AI conquest, remote defense, final permitted tick OK")
 	quit()

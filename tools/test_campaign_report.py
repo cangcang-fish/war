@@ -16,8 +16,8 @@ else:
 ca, ra = report.ca, report.ra
 
 
-def sample(p=4, blocks=1, repeat=False, won=False, profile="original", cap=2):
-    meta, cases = new.design(p, blocks, cap=cap)
+def sample(p=4, blocks=1, repeat=False, won=False, profile="original", cap=2, varied=False):
+    meta, cases = new.design(p, blocks, cap=cap, varied=varied)
     meta.update(seed=12 if repeat else 11, profile=profile, hashes={"core/world.gd": "same"})
     rows = []
     for c in cases:
@@ -41,7 +41,7 @@ class CampaignReport(unittest.TestCase):
         # Each primary map has trial - control = +1. Each repeat map has -1.
         # A row-level resample would produce falsely narrow intervals, while
         # stratifying by plan as well as road would collapse them to zero.
-        large = {prefix: [sample(4, 12, prefix == "b", won, profile, cap=100)
+        large = {prefix: [sample(4, 12, prefix == "b", won, profile, cap=100, varied=True)
                           for won, profile in ((prefix == "b", "original"), (prefix == "a", "v1"))]
                  for prefix in ("a", "b")}
 
@@ -78,6 +78,7 @@ class CampaignReport(unittest.TestCase):
         for arm in ("original", "candidate"):
             r = d[arm]
             self.assertEqual((r["n"], r["complete_blocks"]), (384, 24))
+            self.assertEqual(r["planned_active_layouts"], 24)
             self.assertEqual(r["seeds"], [11, 12])
             self.assertIsNone(r["seed"])
             self.assertEqual(r["race"]["E"]["wins"], 48)
@@ -91,6 +92,15 @@ class CampaignReport(unittest.TestCase):
         d["candidate"]["race"]["U"]["wins"] += 1
         with self.assertRaisesRegex(ValueError, "combined"):
             report.check_totals(result["regional4"], result["regional4_repeat"], d)
+
+    def test_reject_mixed_rotation_plans(self):
+        fixed, varied = [[sample(blocks=12, repeat=repeat, cap=1, varied=mode)
+                          for repeat in (False, True)] for mode in (False, True)]
+        legacy = report.combine(*fixed)
+        self.assertEqual(ra.report(legacy, draws=0)["planned_active_layouts"], 4)
+        for first, second in ((fixed, varied), (varied, fixed)):
+            with self.assertRaisesRegex(ValueError, "rotation plans"):
+                report.combine(first[0], second[1])
 
     def test_reject_reuse(self):
         a, b = sample(), sample(repeat=True)

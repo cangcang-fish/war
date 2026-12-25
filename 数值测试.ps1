@@ -40,6 +40,8 @@ try {
         foreach ($name in 'catalog','run','board','growth','world','ai','save','rules','skills','targeting','strategy','transactions') { Invoke-LegionCheck $name }
         Invoke-LegionCheck 'acceptance' @($selected)
         Invoke-LegionCheck 'skill_coverage' (@($selected)+@('--strict'))
+        Invoke-LegionCheck 'legion_campaign' @($selected)
+        Invoke-LegionCheck 'neutral_edges' @($selected)
         foreach ($preset in $selected) { Invoke-LegionCheck 'formation_integrity' @($preset) }
     }
     if ($Mode -in 'check','maps','all') {

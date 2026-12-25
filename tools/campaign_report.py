@@ -24,14 +24,15 @@ CASH = 540
 
 def independent(primary, repeat):
     """Only complete, distinct sets of four-player randomized boards can be pooled."""
+    plans = []
     for b in (primary, repeat):
         require(b.complete and b.meta["mode"] == "regional4" and b.tasks.keys() == b.games.keys()
                 and len(b.boards) == b.meta["rounds"]
                 and len(b.tasks) == 16 * len(b.boards), "Incomplete regional4 batch")
         require(set(b.boards) == set(range(len(b.boards))), "Invalid map indices")
-        for rep in b.boards:
-            require(all((rep, s, first) in b.games for s in ra.layouts(4) for first in range(4)),
-                    "Incomplete map block")
+        # Each release begins at rep=0. Check its schedule before offsetting indices.
+        plans.append(ra.rotation_plans(4, len(b.boards), b.tasks))
+    require(plans[0] & plans[1], "Incomplete or mixed regional4 rotation plans")
     for field in ("profile", "cap", "hashes"):
         require(primary.meta.get(field) == repeat.meta.get(field), f"Different regional4 {field}")
     require(primary.meta["seed"] != repeat.meta["seed"], "Reused plan seed")
