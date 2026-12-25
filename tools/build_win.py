@@ -83,6 +83,7 @@ def stage(project,profile):
     data=project/'data'
     (data/'profiles').mkdir(parents=True)
     (data/'baseline').mkdir()
+    shutil.copytree(GAME/'data/maps',data/'maps')
     for name in ('units','kings','battle','world'):
         for folder in ('','baseline'):
             key=Path(folder)/(name+'.json')

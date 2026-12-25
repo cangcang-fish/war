@@ -442,7 +442,7 @@ func resume():
 		return
 	b=w.b
 	training=false
-	if w.pending_city>=0 and w.pending_city<20 and w.invade(w.pending_city):
+	if w.pending_city>=0 and w.pending_city<w.cities.size() and w.invade(w.pending_city):
 		if w.turn==w.player or w.attack.reverse:
 			field.detailed=true
 			battle_ui()
@@ -460,7 +460,7 @@ func proceed():
 	if w.ended>=0:
 		mode="end"
 		ui.rect(0,0,1440,900,INK)
-		ui.label("一统二十城" if w.ended==w.player else "王国覆灭",0,225,1440,100,48,GOLD)
+		ui.label("统一 %d 城"%w.cities.size() if w.ended==w.player else "王国覆灭",0,225,1440,100,48,GOLD)
 		var history=w.parties[w.player].ledger
 		ui.label("第 %d 轮    /    攻下 %d 城次    /    守住 %d 次进攻    /    补给耗费 %d 金"%[w.cycle,history.conquests,history.holds,history.supply],34,350,1372,64,21,HUD.PALE)
 		ui.button("返回选王",590,510,260,60,menu,ACTIVE,GOLD)
@@ -507,7 +507,7 @@ func map_ui():
 	ui.rect(0,0,1440,900,INK)
 	ui.rect(0,0,1440,86,Color("152a3e"))
 	ui.label("军团征战",24,10,170,65,29,GOLD)
-	ui.label("第 %d 轮    ·    %s      城池 %d / 20      金币 %d      行动点 %d / 2"%[w.cycle,w.cfg.races[w.player],w.lands(w.player).size(),p.gold,p.ap],212,12,805,58,21,HUD.PALE,0)
+	ui.label("第 %d 轮    ·    %s      城池 %d / %d      金币 %d      行动点 %d / 2"%[w.cycle,w.cfg.races[w.player],w.lands(w.player).size(),w.cities.size(),p.gold,p.ap],212,12,805,58,21,HUD.PALE,0)
 	ui.button("收支",832,20,107,46,show_ledger)
 	ui.button("图鉴",953,20,115,46,open_atlas)
 	ui.button("选王",1080,20,118,46,menu)
@@ -642,7 +642,7 @@ func show_ledger():
 	ui.button("返回沙盘",1150,64,205,53,map_ui,ACTIVE,GOLD)
 	ui.label("第 %d 轮     ·     %s     ·     本局种子 %d"%[w.cycle,w.db.profile_name,w.campaign_seed],82,132,1186,38,18,MUTED,0)
 	var left=[["期初金币",opening],["累计税收",ledger.income],["购入军团",-ledger.recruit],["城市升级",-ledger.upgrade],["补给军费",-ledger.supply],["现有金币",p.gold]]
-	var right=[["城池",w.lands(w.player).size()],["当前每轮税收",w.lands(w.player).size()*w.cfg.income],["随军 / 驻军","%d / %d"%[p.army.size(),troops]],["未使用手牌",w.cards(p)],["夺城 / 进攻","%d / %d"%[ledger.conquests,ledger.attacks]],["守住 / 防守","%d / %d"%[ledger.holds,ledger.defenses]]]
+	var right=[["城池",w.lands(w.player).size()],["当前每轮税收",w.income(w.player)],["随军 / 驻军","%d / %d"%[p.army.size(),troops]],["未使用手牌",w.cards(p)],["夺城 / 进攻","%d / %d"%[ledger.conquests,ledger.attacks]],["守住 / 防守","%d / %d"%[ledger.holds,ledger.defenses]]]
 	for side in 2:
 		var x=80+side*651
 		var table=left if side==0 else right

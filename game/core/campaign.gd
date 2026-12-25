@@ -26,17 +26,7 @@ func power(army):
 	return n
 
 func routes():
-	var p=parties[turn]
-	var paths={}
-	paths[p.king]=[]
-	var queue=[p.king]
-	while not queue.is_empty():
-		var k=queue.pop_front()
-		for n in neighbors(k):
-			if cities[n].owner==turn and not paths.has(n):
-				paths[n]=paths[k]+[n]
-				queue.append(n)
-	return paths
+	return roads.owned_paths(parties[turn].king,turn,cities)
 
 func target(betray=false):
 	var p=parties[turn]
@@ -90,7 +80,7 @@ func target(betray=false):
 func invitation():
 	if parties[turn].counter>=0 or living()<3 or parties[turn].ally>=0 or parties[turn].invited: return -1
 	var tied=[]
-	var low=21
+	var low=cities.size()+1
 	for i in 4:
 		if i==turn or parties[i].out or parties[i].counter>=0 or parties[i].ally>=0: continue
 		var n=lands(i).size()
@@ -169,7 +159,7 @@ func prepare():
 	while p.army.size()+cards(p)<goal:
 		var selection=find_recruit(owned,(p.army.size()+cards(p))%2==1,p.gold,rng)
 		if selection[0]<0 or not buy(selection[0],selection[1]): break
-	if p.ally>=0 and owned.size()>=10:
+	if p.ally>=0 and owned.size()*2>=cities.size():
 		var trial=target(true)
 		if trial.id>=0 and cities[trial.id].owner==p.ally: pact(p.ally)
 	if (living()==2 or cfg.ai.get("prepare_siege",0)>0) and p.get("losses",0)>0 and p.army.size()+cards(p)<minimum:

@@ -2,6 +2,8 @@ extends RefCounted
 
 const Legion = preload("legion.gd")
 const Board = preload("board.gd")
+const Roads = preload("map/roads.gd")
+const Legacy = preload("map/legacy.gd")
 var save_name = "campaign"
 var b = Board.new()
 var db = b.db
@@ -21,6 +23,11 @@ var last_save_error = ""
 var next_battle_id = 1
 var campaign_seed = 0
 var seats = "HOUE"
+var map_snapshot={}
+var economy={}
+var roads=Roads.new(0,[])
+var first_seat=0
+var last_map_error=""
 
 # Seed per decision, so saving, replaying or changing a previous battle cannot consume
 # another turn's draw. Seat order is fixed NW/NE/SE/SW even in rotation experiments.
@@ -42,7 +49,30 @@ func set_seats(layout):
 		var index=db.world.codes.find(seats[i])
 		for key in ["codes","guards","races"]:
 			cfg[key][i]=db.world[key][index]
-		cfg.local[int(cfg.start[i])]=seats[i]
+
+func install_map(snapshot):
+	map_snapshot=snapshot.duplicate(true)
+	set_seats(map_snapshot.seats)
+	economy=map_snapshot.economy
+	cfg.start=[]
+	for id in map_snapshot.starts: cfg.start.append(int(id))
+	cfg.cities=[]
+	cfg.local=[]
+	for node in map_snapshot.nodes:
+		cfg.cities.append(node.name)
+		cfg.local.append(node.race)
+	cfg.gold=int(economy.gold)
+	cfg.ap=int(economy.ap)
+	cfg.income=int(economy.per_city)
+	cfg.upgrade=economy.upgrade.duplicate()
+	roads=Roads.new(map_snapshot.nodes.size(),map_snapshot.edges)
+
+func income_for(count:int)->int:
+	if count<=0: return 0
+	return int(economy.base)+count*int(economy.per_city)
+
+func income(side:int)->int:
+	return income_for(lands(side).size())
 
 func note(message):
 	logbook.push_front(message)
@@ -51,8 +81,10 @@ func note(message):
 func ledger():
 	return {income=0,recruit=0,upgrade=0,supply=0,stationed=0,attacks=0,conquests=0,defenses=0,holds=0,bought={}}
 
-func start(side,match_seed=0,layout="HOUE"):
-	set_seats(layout)
+func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0):
+	if snapshot==null: snapshot=Legacy.make(db.world,layout)
+	install_map(snapshot)
+	first_seat=opening
 	campaign_seed=match_seed
 	player=side
 	turn=0
@@ -77,11 +109,15 @@ func start(side,match_seed=0,layout="HOUE"):
 				army[j]=army[target]
 				army[target]=temp
 		parties.append({army=army,hand={},gold=cfg.gold,ledger=ledger(),taken={},repeat_count=0,king=int(cfg.start[i]),king_slot=-1,ally=-1,invited=false,ap=0,out=false,counter=-1,losses=0})
-	for i in 20:
-		var owner = cfg.start.find(float(i))
-		cities.append({id=i,owner=owner,local=cfg.codes.find(cfg.local[i]),name=cfg.cities[i],level=2 if owner>=0 else 1,fixed=[],extra=[],sold={},up=-1})
+	for node in map_snapshot.nodes:
+		var i=int(node.id)
+		var owner=cfg.start.find(i)
+		cities.append({id=i,owner=owner,local=cfg.codes.find(node.race),name=node.name,
+			level=int(node.level),fixed=[],extra=[],sold={},up=-1})
+	turn=first_seat
 	refresh()
 	open_turn()
+	return true
 
 func refresh():
 	for c in cities:
@@ -97,22 +133,22 @@ func lands(side):
 	return list
 
 func neighbors(k):
-	var list=[]
-	for d in [-5,-1,1,5]:
-		var n=k+d
-		if n>=0 and n<20 and (abs(d)==5 or int(n/5.0)==int(k/5.0)): list.append(n)
-	return list
+	return roads.neighbors(k)
 
 func open_turn():
 	var p = parties[turn]
 	p.ap=cfg.ap
 	p.invited=false
-	var tax=lands(turn).size()*cfg.income
+	var count=lands(turn).size()
+	var tax=income_for(count)
+	p.tax_base=int(economy.base) if count else 0
+	p.tax_lands=tax-p.tax_base
 	p.gold+=tax
 	p.ledger.income+=tax
 
 func next():
 	if not attack.is_empty() or ended>=0: return
+	parties[turn].ap=0
 	if parties[turn].counter>=0: eliminate(turn)
 	check_end()
 	if ended>=0:
@@ -120,7 +156,7 @@ func next():
 		return
 	for i in 4:
 		turn=(turn+1)%4
-		if turn==0:
+		if turn==first_seat:
 			cycle+=1
 			refresh()
 		if not parties[turn].out:
@@ -344,12 +380,7 @@ func retreat(side,k):
 		if cards(p)>0 or not p.army.is_empty(): p.counter=k
 		else: eliminate(side)
 		return
-	var best=100
-	for n in owned:
-		var dist=absi(n%5-k%5)+absi(int(n/5)-int(k/5))
-		if dist<best:
-			best=dist
-			p.king=n
+	p.king=roads.closest(k,owned)
 
 func eliminate(side):
 	var p=parties[side]
@@ -369,7 +400,7 @@ func check_end():
 		for p in parties: p.ally=-1
 	if player>=0 and parties[player].out: ended=4
 	for i in 4:
-		if lands(i).size()==20 and living()==1: ended=i
+		if lands(i).size()==cities.size() and living()==1 and parties[i].counter<0: ended=i
 
 func save(upcoming=-1):
 	if not autosave or not attack.is_empty(): return
@@ -403,16 +434,16 @@ func valid_inventory(stock,library):
 		if not library.has(code) or library[code].tier==0 or not integer_between(stock[code],0): return false
 	return true
 
-func valid_report(report,library):
+func valid_report(report,library,n):
 	if not report is Dictionary: return false
 	if report.is_empty(): return true
 	if not report.has_all(["id","city","cycle","defense","winner","seconds","losses","groups"]): return false
-	if not integer_between(report.city,0,19) or not integer_between(report.winner,0,2): return false
+	if not integer_between(report.city,0,n-1) or not integer_between(report.winner,0,2): return false
 	if not integer_between(report.cycle,1) or not integer_between(report.id,1) or not report.defense is bool: return false
 	if not (report.seconds is float or report.seconds is int) or report.seconds<0: return false
 	if not report.losses is Array or report.losses.size()!=2 or not report.groups is Array: return false
-	for n in report.losses:
-		if not integer_between(n,0): return false
+	for amount in report.losses:
+		if not integer_between(amount,0): return false
 	for row in report.groups:
 		if not row is Dictionary or not row.has_all(["id","code","start","remaining","kind","replaced","fought","entered"]): return false
 		if not library.has(row.code) or not integer_between(row.id,1): return false
@@ -422,16 +453,18 @@ func valid_report(report,library):
 			if not integer_between(row.count,1,library[row.final].count) or not integer_between(row.new_xp,0) or not integer_between(row.cost,0): return false
 	return true
 
-func validate_state(state,library):
+func validate_state(state,library,snapshot):
+	var n=snapshot.nodes.size()
+	var graph=Roads.new(n,snapshot.edges)
 	if not state is Dictionary or not integer_between(state.get("version"),1,2): return false
 	for key in ["cycle","turn","player","serial","ended","cities","parties","logbook"]:
 		if not state.has(key): return false
 	if not state.cities is Array or not state.parties is Array or not state.logbook is Array: return false
-	if state.cities.size()!=20 or state.parties.size()!=4: return false
+	if state.cities.size()!=n or state.parties.size()!=4: return false
 	if not integer_between(state.turn,0,3) or not integer_between(state.player,0,3): return false
 	if not integer_between(state.ended,-1,4) or not integer_between(state.cycle,1) or not integer_between(state.serial,1): return false
-	if not integer_between(state.get("seed",0),0,1073741823) or not integer_between(state.get("pending",-1),-1,19): return false
-	if not integer_between(state.get("next_battle",1),1) or not valid_report(state.get("report",{}),library): return false
+	if not integer_between(state.get("seed",0),0,1073741823) or not integer_between(state.get("pending",-1),-1,n-1): return false
+	if not integer_between(state.get("next_battle",1),1) or not valid_report(state.get("report",{}),library,n): return false
 	for entry in state.logbook:
 		if not entry is String: return false
 	var order=state.get("seats","HOUE")
@@ -440,7 +473,7 @@ func validate_state(state,library):
 		if not order.contains(race): return false
 	var seen={}
 	var lists=[]
-	for i in 20:
+	for i in n:
 		var c=state.cities[i]
 		if not c is Dictionary or not c.has_all(["id","owner","local","level","name","up","sold","extra","fixed"]): return false
 		if c.id!=i or not integer_between(c.owner,-1,3) or not integer_between(c.level,1,5) or not integer_between(c.local,0,3): return false
@@ -450,14 +483,14 @@ func validate_state(state,library):
 	for i in 4:
 		var p=state.parties[i]
 		if not p is Dictionary or not p.has_all(["king","ally","counter","ap","gold","army","hand","out","invited"]): return false
-		if not integer_between(p.king,0,19) or not integer_between(p.ally,-1,3) or p.ally==i or not integer_between(p.gold,0): return false
-		if not integer_between(p.counter,-1,19) or not integer_between(p.ap,0,2) or not integer_between(p.get("king_slot",-1),-1,47): return false
+		if not integer_between(p.king,0,n-1) or not integer_between(p.ally,-1,3) or p.ally==i or not integer_between(p.gold,0): return false
+		if not integer_between(p.counter,-1,n-1) or not integer_between(p.ap,0,2) or not integer_between(p.get("king_slot",-1),-1,47): return false
 		if not p.out is bool or not p.invited is bool or not valid_inventory(p.hand,library): return false
 		if not integer_between(p.get("losses",0),0,5) or not integer_between(p.get("repeat_count",0),0,4): return false
 		var taken=p.get("taken",{})
 		if not taken is Dictionary: return false
 		for key in taken:
-			if not key.is_valid_int() or not integer_between(key.to_int(),0,19) or not integer_between(taken[key],1,state.cycle): return false
+			if not key.is_valid_int() or not integer_between(key.to_int(),0,n-1) or not integer_between(taken[key],1,state.cycle): return false
 		if p.has("ledger"):
 			if not p.ledger is Dictionary or not valid_inventory(p.ledger.get("bought"),library): return false
 			for item in ledger():
@@ -471,7 +504,7 @@ func validate_state(state,library):
 		var k=int(state.pending)
 		var city=state.cities[k]
 		if city.owner==state.turn or (city.owner>=0 and p.ally==city.owner) or p.ap<2 or p.out or state.ended>=0: return false
-		if (p.counter>=0 and k!=p.counter) or (p.counter<0 and k not in neighbors(int(p.king))): return false
+		if (p.counter>=0 and k!=p.counter) or (p.counter<0 and k not in graph.neighbors(int(p.king))): return false
 	for entry in lists:
 		var army=entry[0]
 		if not army is Array: return false
@@ -496,9 +529,14 @@ func restore():
 		var profile=state.get("profile","original")
 		if not profile is String: continue
 		var candidate=preload("catalog.gd").new("original")
-		if not candidate.select(profile) or not validate_state(state,candidate.units): continue
+		if not candidate.select(profile): continue
+		var layout=state.get("seats","HOUE")
+		if not layout is String or layout.length()!=4: continue
+		var snapshot=Legacy.make(candidate.world,layout)
+		if not validate_state(state,candidate.units,snapshot): continue
 		if not configure(profile): continue
-		set_seats(state.get("seats","HOUE"))
+		install_map(snapshot)
+		first_seat=0
 		campaign_seed=int(state.get("seed",0))
 		pending_city=int(state.get("pending",-1))
 		last_report=state.get("report",{})

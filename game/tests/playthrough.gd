@@ -87,7 +87,7 @@ func play(limit):
 			checks+=1
 		results.turns+=1
 	if w.ended<0: return "round_limit"
-	if w.ended==player and w.lands(player).size()==20: return "unified"
+	if w.ended==player and w.lands(player).size()==w.cities.size(): return "unified"
 	if w.parties[player].out: return "eliminated"
 	return "invalid_outcome"
 

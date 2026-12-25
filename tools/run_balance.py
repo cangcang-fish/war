@@ -164,7 +164,8 @@ def case_list(mode,seed,rounds,cap):
 def snapshot(work,preset):
     # Each experiment copies only its simulator, data and batch entry point. Never load art.
     project=work/'sim'
-    files=[*sorted((GAME/'core').glob('*.gd')),*sorted((GAME/'data/baseline').glob('*.json')),
+    files=[*sorted((GAME/'core').rglob('*.gd')),*sorted((GAME/'data/baseline').glob('*.json')),
+           *sorted((GAME/'data/maps').glob('*.json')),
            *(GAME/'data'/name for name in ['units.json','battle.json','world.json','kings.json']),
            GAME/'data/profiles'/f'{preset}.json',GAME/'data/profiles/original.json',
            GAME/'tests/balance/runner.gd']
