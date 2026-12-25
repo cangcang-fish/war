@@ -108,7 +108,9 @@ func make_routes(code):
 				var btn=ui.button(key,102+(j-1)*53,y+5,47,45,select.bind(key),ACTIVE if key==current else Color("203c52"),GOLD if key==current else PALE,15)
 				btn.tooltip_text=db.units[key].name
 			else: ui.label("·",103+(j-1)*53,y+4,46,44,20,EDGE)
-	ui.label("点编号查看模型与属性",16,838,350,38,16,MUTED)
+	var royal=code+"K"
+	var view_king=ui.button("国王     "+db.units[royal].name,14,825,355,51,select.bind(royal),ACTIVE if current==royal else Color("203c52"),GOLD,18)
+	view_king.name="Monarch"+code
 
 func make_sites():
 	# Reuse the same one-frame model portraits as hand cards and the map shop.
@@ -143,6 +145,7 @@ func make_ui():
 	ui.clean()
 	var u=db.units[current]
 	var code=current[0]
+	var king=u.tier==0
 	var idx=4 if code=="N" else SIDES.find(code)
 	var meta=field.models.manifest.get(current,{})
 	ui.rect(0,0,1440,87,HUD.INK,EDGE,0)
@@ -163,10 +166,14 @@ func make_ui():
 	if idx==4: make_sites()
 	else: make_routes(code)
 	ui.label(u.name if idx==4 else meta.get("name",u.name),396,107,648,64,36,GOLD)
-	var source=u.race+" · "+u.line if idx==4 else u.race
-	var tier="第 %d 阶"%u.tier
-	if idx==4: tier+=" · 不晋升"
-	ui.label("%s    /    %s    /    %s    /    %s"%[current,source,tier,u.role],394,176,652,32,18,PALE)
+	if king:
+		var identity="%s    /    %s    /    国王    /    不计入胜负"%[current,db.world.races[idx]]
+		ui.label(identity,394,176,652,32,18,PALE)
+	else:
+		var source=u.race+" · "+u.line if idx==4 else u.race
+		var tier="第 %d 阶"%u.tier
+		if idx==4: tier+=" · 不晋升"
+		ui.label("%s    /    %s    /    %s    /    %s"%[current,source,tier,u.role],394,176,652,32,18,PALE)
 	ui.label("按住模型左右拖动可旋转",393,674 if field.OX_EDGE.has(current) else 657,654,31,15,MUTED)
 	ui.rect(440,710,560,5,Color("25435b"))
 	marker=ui.rect(440,708,4,9,GOLD)
@@ -178,12 +185,14 @@ func make_ui():
 		ui.button(ACTIONS[i],415+i*121,783,112,55,choose_action.bind(i),ACTIVE if action==i else Color("203c54"),GOLD if action==i else PALE)
 	ui.button("暂停" if playing else "播放",778,783,112,55,toggle_play)
 	var single="单只" if idx==4 else "单兵"
-	ui.button(single if complete else "满编",899,783,121,55,toggle_count)
+	if king: ui.label("仅一人",899,783,121,55,17,MUTED)
+	else: ui.button(single if complete else "满编",899,783,121,55,toggle_count)
 	ui.label("兵种属性",1081,107,310,47,23,GOLD,0)
 	ui.label("当前",1226,166,86,36,16,ICE)
 	ui.label("原案",1332,166,80,36,16,MUTED)
 	var orig=original.units[current]
 	var rows=[["编制",u.count,orig.count],["生命",u.hp,orig.hp],["基础攻击",u.atk,orig.atk],["伤害系数",u.damage,orig.damage],["护甲",u.armor,orig.armor],["攻击间隔 / 秒",u.interval,orig.interval],["射程 / 格",u.range,orig.range],["移速 / 格",u.speed,orig.speed],["招募 / 金",u.price,orig.price]]
+	if king: rows[-1]=["招募","不可购","不可购"]
 	for i in rows.size():
 		var y=208+i*44
 		var r=rows[i]
@@ -199,8 +208,9 @@ func make_ui():
 		line.vertical_alignment=VERTICAL_ALIGNMENT_TOP
 
 func platform():
-	field.camera.rotation_degrees.x=-46 if complete else -30
-	var focus=0.38 if complete else 0.75
+	var group=complete and db.units[current].tier>0
+	field.camera.rotation_degrees.x=-46 if group else -30
+	var focus=0.38 if group else 0.75
 	# The lifted axe adds almost a full body length to the minotaur's reach.
 	var center_x=0.0
 	if field.OX_EDGE.has(current):
@@ -208,17 +218,17 @@ func platform():
 		center_x=.12 if complete else .26
 	field.camera.position=Vector3(center_x,focus,0)+field.camera.basis.z*12
 	field.batches.units.visible_instance_count=0
-	var size=3.12 if complete else 2.6
+	var size=3.12 if group else 2.6
 	if field.OX_EDGE.has(current): size=3.52 if complete else 3.3
 	for i in 3:
 		var c=[Color("1c202b"),Color("84613b"),Color("353641")][i]
 		field.box("units",Vector3(center_x,-0.27+i*0.1,0),Vector3(size-i*0.11,0.12,size-i*0.11),c)
-	if not field.models.manifest.has(current):
+	if not field.models.prepare(current):
 		field.box("units",Vector3(0,.65,0),Vector3.ONE*1.3,ICE)
 
 func advance(delta):
 	field.ox_wave.begin_frame()
-	if not field.models.manifest.has(current): return
+	if not field.models.prepare(current): return
 	var meta=field.models.manifest[current]
 	var clip=CLIPS[action]
 	var length=meta.seconds[clip]
@@ -229,6 +239,8 @@ func advance(delta):
 	var rows=ceili(float(n)/width)
 	var gap=2.65/width
 	var size=gap/0.24 if complete else 9.7
+	if db.units[current].tier==0:
+		size=9.7*.093/meta.scale
 	if current.begins_with("N"):
 		size=4.3 if current=="N11" else (gap/0.25 if complete else 10.5)
 	if field.OX_EDGE.has(current):

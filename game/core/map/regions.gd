@@ -2,45 +2,27 @@ extends RefCounted
 
 # Map v2. Every occupied seat gets the same 12-city road graph. The coordinates
 # below are in the map widget's 1000 x 650 space, not the save file's square.
+const Spec = preload("region_spec.gd")
 const Validator = preload("validator.gd")
 const Generator = preload("generator.gd")
 const Roads = preload("roads.gd")
 const FIELDS = ["players","map_version","map_seed","seats","attempt","variant","starts","nodes","edges","rules_id","economy"]
 const LEVELS = [2,1,1,2,2,1,2,2,3,3,3,4]
-const NAMES = [
-	["白石城","鹿鸣溪","赤砂哨","北风关","沉骨渡","桥头村","龙鳞湾","猎鹰堡","白枫谷","铜钟镇","远山门","星辉庭"],
-	["赤岩堡","铁桥镇","寂钟塔","烈蹄岗","松针堡","雾柳村","长风堡","翡翠隘","流火滩","杉木岗","燕回渡","霜冠城"],
-	["灰冕城","雷鼓台","柳荫村","灰烬港","铜门关","绿水镇","旧王陵","盘蛇谷","冰河渡","尖石镇","沧浪台","日耀堡"],
-	["月桂庭","夜雾湾","青麦镇","银叶城","黑牙寨","荻花村","琥珀港","紫藤塔","断剑岭","双松岗","寒鸦堡","熔岩峰"]
-]
 # Local rows (top left region)  0 1 3 6 / 2 5 8 9 / 4 7 10 11.
 const FIXED = [
 	[0,1],[1,3],[3,6],[2,5],[5,8],[8,9],[4,7],[7,10],[10,11],
 	[0,2],[3,8],[6,9],[2,4],[8,10],[9,11]
 ]
 const EXTRA = {"AB":[1,2],"AF":[1,5],"FH":[5,7],"EF":[4,5]}
-const SLOTS = [[0,0],[1,0],[0,1],[2,0],[0,2],[1,1],[3,0],[1,2],[2,1],[3,1],[2,2],[3,2]]
-# In the three-way game, bend the southern region around the lower edge of
-# the lair. Core 11 has an unobstructed road to each northern core.
-const SOUTH = [
-	[879,600],[686,605],[873,502],[324,605],[914,383],[718,502],
-	[118,448],[765,383],[542,550],[303,449],[635,395],[500,461]
-]
-
-static func _position(players:int,q:int,i:int)->Vector2i:
-	var grid=SLOTS[i]
+# Keep the version-2 road constraints independent of new-game data so that
+# changing authoring files cannot silently redefine valid saved games.
+static func _position(spec,players:int,q:int,i:int)->Vector2i:
+	var grid=spec.chart.slots[i]
 	if players==3 and q==2:
-		return Vector2i(SOUTH[i][0],SOUTH[i][1])
-	var xs=[65,182,300,417]
-	var ys=[52,144,236]
-	if players==3:
-		xs=[59,167,275,383]
-		ys=[55,158,273]
-	elif players==2:
-		xs=[75,190,310,430]
-		ys=[76,252,563]
-	var x=xs[grid[0]]
-	var y=ys[grid[1]]
+		var point=spec.chart.south[i]
+		return Vector2i(int(point[0]),int(point[1]))
+	var x=int(spec.axes.x[int(grid[0])])
+	var y=int(spec.axes.y[int(grid[1])])
 	if q==1 or q==2: x=1000-x
 	if q>=2: y=650-y
 	return Vector2i(x,y)
@@ -63,8 +45,8 @@ static func _edges(players:int,variant:String)->Array:
 static func generate(db,map_seed:int,layout:String,players:int)->Dictionary:
 	if db==null or players<2 or players>4 or not Validator.valid_seats(layout): return {}
 	if map_seed<0 or map_seed>2147483647: return {}
-	var cfg=db.read("maps/continent_v1")
-	if not cfg is Dictionary or not Validator.economy_valid(cfg.get("economy")): return {}
+	var spec=Spec.read(db,players)
+	if spec.is_empty(): return {}
 	# All regions use one sequence of race offsets. Replacing the king order
 	# relabels the entire map while preserving the same recruitment geography.
 	var rng=Generator.stream(map_seed,1,10)
@@ -73,24 +55,24 @@ static func generate(db,map_seed:int,layout:String,players:int)->Dictionary:
 	for block in 3:
 		var bag=[1,2,3] if block==0 else [0,1,2,3]
 		while not bag.is_empty(): offsets.append(bag.pop_at(rng.randi_range(0,bag.size()-1)))
-	var variant=EXTRA.keys()[map_seed%4]
+	var variant=Spec.VARIANTS[map_seed%4]
 	var snapshot={players=players,map_version=2,map_seed=map_seed,seats=layout,attempt=1,
-		variant=variant,starts=[],nodes=[],edges=_edges(players,variant),
-		rules_id="continent-150-80",economy=cfg.economy.duplicate(true)}
-	var jitter=1 if players==3 else (4 if players==2 else 2)
+		variant=variant,starts=[],nodes=[],edges=Spec.edges(spec,players,variant),
+		rules_id="continent-150-80",economy=spec.economy.duplicate(true)}
+	var jitter=int(spec.axes.jitter)
 	for q in players:
 		snapshot.starts.append(q*12)
 		var shift=coords.randi_range(-1,1)
 		for i in 12:
-			var p=_position(players,q,i)
+			var p=_position(spec,players,q,i)
 			p.x+=shift if players==3 else coords.randi_range(-jitter,jitter)
 			p.y+=coords.randi_range(-jitter,jitter)
-			snapshot.nodes.append({id=q*12+i,name=NAMES[q][i],race=layout[(q+offsets[i])%4],
-				level=LEVELS[i],x=p.x,y=roundi(p.y/0.65)})
+			snapshot.nodes.append({id=q*12+i,name=spec.chart.names[q][i],race=layout[(q+offsets[i])%4],
+				level=int(spec.levels[i]),x=p.x,y=roundi(p.y/0.65)})
 	if not _geometry(snapshot).is_empty():
 		snapshot.attempt=0
 		for node in snapshot.nodes:
-			var p=_position(players,node.id/12,node.id%12)
+			var p=_position(spec,players,node.id/12,node.id%12)
 			node.x=p.x
 			node.y=roundi(p.y/0.65)
 	return snapshot if validate_map(snapshot,db).is_empty() else {}

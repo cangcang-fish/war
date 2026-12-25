@@ -4,6 +4,7 @@ const Generator=preload("../core/map/generator.gd")
 const Validator=preload("../core/map/validator.gd")
 const Roads=preload("../core/map/roads.gd")
 var db=preload("../core/catalog.gd").new("original")
+var samples=128
 
 func corrupted(m):
 	for issue in ["count","players","field","start","id","same","seed","race","level","name","lair","overlap","edge","shortcut","duplicate","reverse","bounds","economy","variant","missing"]:
@@ -41,7 +42,7 @@ func check(players):
 	var variants={}
 	var layouts={}
 	var fallback=0
-	for seed_value in 128:
+	for seed_value in samples:
 		var order=Generator.seats_for(seed_value)
 		var m=Regions.generate(db,seed_value,order,players)
 		assert(not m.is_empty(),"generation failed for %s players seed %s"%[players,seed_value])
@@ -80,7 +81,7 @@ func check(players):
 		layouts[m.seats]=true
 		fallback+=int(m.attempt==0)
 	assert(variants.size()==4 and layouts.size()>=20)
-	print("PASS regions | ",players," players / ",players*12," cities / 128 seeds / ",layouts.size()," seat orders / 4 routes / ",fallback," fallbacks")
+	print("PASS regions | ",players," players / ",players*12," cities / ",samples," seeds / ",layouts.size()," seat orders / 4 routes / ",fallback," fallbacks")
 	return true
 
 func run():
@@ -94,4 +95,6 @@ func run():
 	return true
 
 func _initialize():
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--maps="): samples=maxi(128,int(arg.trim_prefix("--maps=")))
 	quit(0 if run() else 1)

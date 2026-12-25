@@ -8,18 +8,23 @@ func check():
 	root.add_child(models)
 	var sim = preload("../core/battle.gd").new()
 	var count=0
+	var proxies=0
 	var meshes=0
 	var textures=0
 	var skeletons=0
 	var tracks=0
 	var diagnostics=[]
 	for u in sim.db.units.values():
-		if u.tier==0 and not models.manifest.has(u.id): continue
 		sim.reset()
 		sim.spawn(0,u.id,Vector2.ONE)
 		var s=sim.soldiers.front()
 		var meta=models.manifest[u.id]
-		assert(FileAccess.get_sha256("res://models/"+u.id+".glb")==meta.sha256)
+		var proxy=meta.get("source")=="royal_guard"
+		if proxy:
+			assert(u.tier==0 and models.manifest.has(meta.proxy))
+			proxies+=1
+		else:
+			assert(FileAccess.get_sha256("res://models/"+u.id+".glb")==meta.sha256)
 		s.moving=true
 		assert(models.pose(s,sim))
 		var item=models.used[s.id]
@@ -27,6 +32,7 @@ func check():
 		assert(sk and sk.get_bone_count()>0)
 		skeletons+=1
 		for mesh in item.node.find_children("*","MeshInstance3D",true,false):
+			if proxy and mesh.name=="Regalia": continue
 			meshes+=1
 			var material=mesh.get_active_material(0)
 			if not material is BaseMaterial3D or not material.albedo_texture:
@@ -62,7 +68,7 @@ func check():
 		assert(models.used[0].node==item.node and item.player.current_animation=="Move")
 		models.clear()
 		count+=1
-	print("Models=",count," skeletons=",skeletons," clips=",count*3," tracks=",tracks," textured=",textures,"/",meshes," issues=",diagnostics.slice(0,5))
-	assert(count>=108 and models.missing.is_empty() and diagnostics.is_empty())
+	print("Models=",count," proxies=",proxies," skeletons=",skeletons," clips=",count*3," tracks=",tracks," textured=",textures,"/",meshes," issues=",diagnostics.slice(0,5))
+	assert(count==112 and count-proxies>=108 and models.missing.is_empty() and diagnostics.is_empty())
 	print("Model validation OK")
 	quit()

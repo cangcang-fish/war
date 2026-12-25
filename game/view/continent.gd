@@ -238,10 +238,16 @@ func draw_route(a:int,b:int,tint:Color,bright:bool,active:bool):
 			draw_line(part-cross*5.8,part+cross*5.8,tint if bright else Color("b4895c"),3.2,true)
 	if active:
 		var d=along if a==w.parties[w.player].king else -along
-		var tip=(p+q)*.5+d*7
-		var base=tip-d*12
-		draw_colored_polygon([tip+d*2,base+cross*8,base-cross*8],DARK)
-		draw_colored_polygon([tip,base+d*2+cross*5,base+d*2-cross*5],tint)
+		# The space between the southern capital and its northern neighbour
+		# can be just eight pixels after the city labels have been painted.
+		var compact=absf(d.y)>.9 and p.distance_squared_to(q)<10000
+		var length=3.0 if compact else 7.0
+		var base=(p+q)*.5-d*(3.5 if compact else 5.0)
+		var tip=(p+q)*.5+d*length
+		var offset=1.0 if compact else 2.0
+		var wing=cross*(5 if compact else 8)
+		draw_colored_polygon([tip+d*offset,base+wing,base-wing],DARK)
+		draw_colored_polygon([tip,base+d*offset+wing*.64,base+d*offset-wing*.64],tint)
 
 func plaque(p:Vector2,width:float,height:float,fill:Color,outline:Color):
 	var x=width*.5

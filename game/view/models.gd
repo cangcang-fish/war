@@ -10,6 +10,7 @@ var idle_count=0
 var created=0
 var missing={}
 const BeastRig=preload('beast_rig.gd')
+const RoyalGuard=preload('royal_guard.gd')
 
 func _ready():
 	manifest=JSON.parse_string(FileAccess.get_file_as_string("res://data/models.json"))
@@ -19,6 +20,7 @@ func _ready():
 		var span=[0,0,.18,.20,.235,.57][int(u.tier)]
 		manifest[u.id]={name=u.name,source="procedural",height=0.7,scale=span,yaw=90.0,
 			hit=.375,seconds={Move=.84,Attack=1.0,Death=.84}}
+	RoyalGuard.add_manifest(manifest)
 
 func clear():
 	for id in used.keys(): release(id)
@@ -39,6 +41,14 @@ func release(id):
 func prepare(code):
 	if templates.has(code): return true
 	if not manifest.has(code) or missing.has(code): return false
+	if manifest[code].get("source")=="royal_guard":
+		var king=RoyalGuard.create(code,manifest[code])
+		if king==null:
+			missing[code]=true
+			return false
+		templates[code]=king
+		available[code]=[]
+		return true
 	if manifest[code].get("source")=="procedural":
 		var beast=BeastRig.new().create(code,manifest[code])
 		if beast==null: return false

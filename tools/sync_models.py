@@ -135,7 +135,7 @@ def main():
                 if code in old and target.exists():
                     raise ValueError(f'{code}: local file changed and no valid source available')
                 missing.append(code)
-    print(f'GLBs: {len(manifest)}, by version: {sorted(counts.items())}, changed: {len(staged)}, cubes: {missing}')
+    print(f'GLBs: {len(manifest)}, by version: {sorted(counts.items())}, changed: {len(staged)}, without dedicated GLB: {missing}')
     if args.check:
         raise SystemExit(int(bool(staged) or old!=manifest))
     MODELS.mkdir(exist_ok=True)

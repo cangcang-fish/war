@@ -28,6 +28,9 @@ var logbook = []
 var ended = -1
 var autosave = false
 var pending_city = -1
+# Volatile target of an order blocked before committing its checkpoint.
+# Never serialise it as a paid action or advance the turn on a failed write.
+var blocked_order = -1
 var last_report = {}
 var last_save_error = ""
 var next_battle_id = 1
@@ -167,6 +170,7 @@ func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0):
 	turn=0
 	cycle=1
 	pending_city=-1
+	blocked_order=-1
 	last_report={}
 	next_battle_id=1
 	ended=-1
@@ -444,11 +448,14 @@ func deploy_ai(side,army,kind,limit):
 			army.append(b.make_group(code,kind))
 
 func invade(k):
+	blocked_order=-1
 	var action=action_at(k)
 	if not action.legal or action.cost!=2: return false
 	var c=cities[k]
 	var p=parties[turn]
-	if not save(k): return false
+	if not save(k):
+		blocked_order=k
+		return false
 	pending_city=-1
 	var reverse = player>=0 and c.owner==player
 	attack={id=next_battle_id,city=k,attacker=turn,defender=c.owner,reverse=reverse,
@@ -913,6 +920,7 @@ func restore():
 		first_tier_v=state.get("first_v",[]) if state.version==3 else []
 		campaign_seed=int(state.get("seed",0))
 		pending_city=int(state.get("pending",-1))
+		blocked_order=-1
 		last_report=state.get("report",{})
 		next_battle_id=int(state.get("next_battle",1))
 		player=int(state.player)

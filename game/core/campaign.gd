@@ -280,6 +280,7 @@ func prepare():
 	return false
 
 func ai_action():
+	blocked_order=-1
 	var p=parties[turn]
 	if p.ap<2: return false
 	if p.counter>=0:

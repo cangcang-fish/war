@@ -71,8 +71,8 @@ func verify_package():
 	set_process(false)
 	var ok=b.db.units.size()==112 and b.counts==[50,50] and field.models.used.size()==100
 	var count=0
+	var monarchs=0
 	for code in b.db.units:
-		if code.length()!=3: continue
 		if not field.models.prepare(code):
 			ok=false
 			continue
@@ -82,7 +82,8 @@ func verify_package():
 			continue
 		field.models.used[-1]=view
 		field.models.release(-1)
-		count+=1
+		if b.db.units[code].tier==0: monarchs+=1
+		else: count+=1
 	var match_board=Board.new()
 	for profile in ["original",default_preset]:
 		if not match_board.db.select(profile):
@@ -113,8 +114,8 @@ func verify_package():
 	for i in range(1,12):
 		if not field.models.prepare("N%02d"%i): ok=false
 	if field.road.get_child_count()==0: ok=false
-	if ok and count==108:
-		print("PACKAGE_OK profile=",default_preset," units=",count," sizes=24/36/48 roads=35/54/72 neutral=11 gold=530 legacy=420 scenery=dusk")
+	if ok and count==108 and monarchs==4:
+		print("PACKAGE_OK profile=",default_preset," units=",count," kings=",monarchs," sizes=24/36/48 roads=35/54/72 neutral=11 gold=530 legacy=420 scenery=dusk")
 		get_tree().quit(0)
 	else:
 		printerr("PACKAGE_FAILED models=",count)
@@ -467,6 +468,7 @@ func menu():
 			var index=[1,4,2][j]
 			var width=116 if j==1 else 72
 			var px=[12,75,182][j]
+			if j==1 and portraits.attach(btn,king.id,field.models,px,76,width): continue
 			portraits.attach(btn,base.guards[i][index],field.models,px,76 if j==1 else 113,width)
 		ui.label(king.name,6,200,254,39,24,HUD.PALE,1,btn)
 		ui.label("率领 "+base.races[i]+" 军团",6,245,254,27,16,MUTED,1,btn)
@@ -538,14 +540,7 @@ func resume():
 		if w.pending_city>=w.cities.size() or not w.invade(w.pending_city):
 			menu_error(w.last_save_error if not w.last_save_error.is_empty() else "待战城池无效，已保留存档。")
 			return
-		if w.undefended():
-			concede()
-		elif w.turn==w.player or w.attack.reverse:
-			field.detailed=true
-			battle_ui()
-		else:
-			if not b.begin(): b.winner=1
-			resolving()
+		launch_order()
 	else: proceed()
 
 func proceed():
@@ -586,21 +581,55 @@ func run_ai():
 		return
 	if invite>=0: w.pact(invite)
 	if w.ai_action():
-		if w.undefended():
-			concede()
-		elif w.attack.reverse:
-			field.detailed=true
-			battle_ui()
-		else:
-			if not b.begin(): b.winner=1
-			resolving()
+		launch_order()
+	elif w.blocked_order>=0:
+		pause_order()
 	else:
 		w.next()
 		proceed()
 
+func launch_order():
+	if w.undefended():
+		concede()
+	elif w.turn==w.player or w.attack.reverse:
+		field.detailed=true
+		battle_ui()
+	else:
+		if not b.begin(): b.winner=1
+		resolving()
+
+func pause_order():
+	mode="save_order"
+	ui.clean()
+	ui.rect(0,0,1440,900,INK)
+	ui.label(w.last_save_error+"，攻城指令已暂停",90,330,1260,80,26,PINK)
+	ui.label("修复存档目录后重试，可保留本回合的征募和行动力。返回选王会放弃尚未保存的操作。",92,414,1256,58,19,HUD.PALE)
+	ui.button("重试存档",487,510,210,60,retry_order,ACTIVE,GOLD)
+	ui.button("返回选王",743,510,210,60,menu)
+
+func retry_order():
+	if mode!="save_order" or w.blocked_order<0: return
+	# The AI already recruited, supplied, negotiated and picked its target.
+	if w.invade(w.blocked_order): launch_order()
+	elif w.blocked_order>=0: pause_order()
+	else: menu_error("待战目标无效，已保留原存档。")
+
 func answer(yes):
+	if mode!="invite": return
 	if yes: w.pact(w.player)
 	else: w.parties[w.turn].invited=true
+	mode="save_reply"
+	save_reply()
+
+func save_reply():
+	if mode!="save_reply": return
+	# Retrying must not toggle an alliance or advance an AI twice.
+	if not w.save():
+		ui.clean()
+		ui.label(w.last_save_error+"，结盟答复尚未保存",0,380,1440,100,25,PINK)
+		ui.button("重试存档",487,510,210,60,save_reply,ACTIVE,GOLD)
+		ui.button("继续本局",743,510,210,60,proceed)
+		return
 	proceed()
 
 func map_ui():

@@ -16,13 +16,20 @@ func check():
 	assert(game.mode=="atlas")
 	var count=0
 	for id in game.b.db.units:
-		if id.length()!=3: continue
 		game.atlas.select(id)
+		if id.ends_with("K"):
+			assert(game.ui.panel.find_child("Monarch"+id[0],true,false)!=null)
+			game.atlas.toggle_count()
+			game.atlas.choose_action(1)
+			assert(game.field.models.used[0].player.current_animation=="Attack")
+			game.atlas.toggle_count()
+			game.atlas.choose_action(0)
 		game._process(0.11)
 		assert(game.field.models.used.size()==1)
 		assert(game.field.models.used[0].code==id)
 		count+=1
 		if count%9==0: await process_frame
+	assert(count==112)
 	game.atlas.toggle_count()
 	game.atlas.select("U11")
 	game.atlas.choose_action(1)

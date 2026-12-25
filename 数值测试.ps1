@@ -37,7 +37,8 @@ function Invoke-LegionCheck([string]$name,[string[]]$extra=@()) {
 try {
     $env:APPDATA=$session
     if ($Mode -in 'check','all') {
-        foreach ($name in 'catalog','run','board','growth','world','ai','save','rules','skills','targeting','strategy','transactions','acceptance') { Invoke-LegionCheck $name }
+        foreach ($name in 'catalog','run','board','growth','world','ai','save','rules','skills','targeting','strategy','transactions') { Invoke-LegionCheck $name }
+        Invoke-LegionCheck 'acceptance' @($selected)
         Invoke-LegionCheck 'skill_coverage' (@($selected)+@('--strict'))
         foreach ($preset in $selected) { Invoke-LegionCheck 'formation_integrity' @($preset) }
     }
@@ -51,14 +52,16 @@ try {
             Invoke-LegionCheck 'site_save' @($preset)
             Invoke-LegionCheck 'site_save' @($preset,'--regions')
             Invoke-LegionCheck 'region_saves' @($preset)
+            Invoke-LegionCheck 'campaign_transactions' @($preset)
         }
-        foreach ($name in 'neutral_sites','regions','dragon_lair') { Invoke-LegionCheck $name }
+        Invoke-LegionCheck 'regions' @("--maps=$mapCount")
+        foreach ($name in 'neutral_sites','region_config','regional_examples','dragon_lair') { Invoke-LegionCheck $name }
     }
     if ($Mode -in 'crowd','all') {
         if ($Profile) { Invoke-LegionCheck 'crowd' @($Profile) } else { Invoke-LegionCheck 'crowd' }
     }
     if ($Mode -in 'assets','all') {
-        foreach ($name in 'model','materials','atlas','map_view','region_view','map_flow','integration','neutral_atlas','ox_wave','ox_impact') { Invoke-LegionCheck $name }
+        foreach ($name in 'model','materials','royal_guard','atlas','map_view','region_view','map_flow','integration','neutral_atlas','ox_wave','ox_impact') { Invoke-LegionCheck $name }
     }
     if ($Mode -in 'load','all') {
         if ($Profile) { Invoke-LegionCheck 'load' @($Profile) } else { Invoke-LegionCheck 'load' }
