@@ -1,0 +1,1514 @@
+{
+  "H11": {
+    "source": "全兵种_v3/人类/H11_剑盾民兵/H11.glb",
+    "sha256": "3b084e52624cb5aa846949dd74a843691baf2fd89f907f6d1dbe7397692f4bdf",
+    "name": "剑盾民兵",
+    "hit": 0.6,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 1.9507,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H12": {
+    "source": "全兵种_v3/人类/H12_剑盾卫兵/H12.glb",
+    "sha256": "56bf81b6fb5c3e91fefa7da76d6deac5080d8e9da069df2b24d5bc4b5db7c859",
+    "name": "剑盾卫兵",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 2.0432,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H13": {
+    "source": "全兵种_v3/人类/H13_铁壁剑士/H13.glb",
+    "sha256": "dc1bea3213bbef630b37bc0c10f01b25f9c34f051e4ed3da2161c1411057b7bc",
+    "name": "铁壁剑士",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 2.1019,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H14": {
+    "source": "全兵种_v3/人类/H14_银盾近卫/H14.glb",
+    "sha256": "a126654cf999c637fcccc15fe7b748684e358b3026fb9e61a93e698a68bf5b87",
+    "name": "银盾近卫",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 2.1596,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H15": {
+    "source": "全兵种_v3/人类/H15_王庭盾卫/H15.glb",
+    "sha256": "02acb30e0e3c05c135d2cd91031bb2f627adf83eba426063321f446956153fab",
+    "name": "王庭盾卫",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 2.217,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H22": {
+    "source": "全兵种_v3/人类/H22_见习骑士/H22.glb",
+    "sha256": "0ec7053d21fa9f94d5c494e3f38c522a2bcde4c2d62d31921328d6289a4ca271",
+    "name": "见习骑士",
+    "hit": 0.6665,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.55,
+      "Death": 1.3
+    },
+    "height": 2.4962,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H23": {
+    "source": "全兵种_v3/人类/H23_披甲骑士/H23.glb",
+    "sha256": "41a19a96d85b5226665ea32ec371e58c83890225534804faa94c5a5031c6c74f",
+    "name": "披甲骑士",
+    "hit": 0.6665,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.55,
+      "Death": 1.3
+    },
+    "height": 2.5549,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H24": {
+    "source": "全兵种_v3/人类/H24_金鬃骑士/H24.glb",
+    "sha256": "a365390bfb622c5de6fa631c2013abc57205f59001e4581d517d719a482b6f4c",
+    "name": "金鬃骑士",
+    "hit": 0.6665,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.55,
+      "Death": 1.3
+    },
+    "height": 2.6126,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H25": {
+    "source": "全兵种_v3/人类/H25_黎明圣骑士/H25.glb",
+    "sha256": "47a98a3355d9479f1c8e27d53e80332242e1f49400dd3c364cc319689c8555cd",
+    "name": "黎明圣骑士",
+    "hit": 0.6665,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.55,
+      "Death": 1.3
+    },
+    "height": 2.67,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H31": {
+    "source": "全兵种_v3/人类/H31_长枪兵/H31.glb",
+    "sha256": "ca0574cec7bf98a0a9e464a588215513f51ccfb63642c6519cd3c14368037e95",
+    "name": "长枪兵",
+    "hit": 0.6235,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.45,
+      "Death": 1.3
+    },
+    "height": 1.9507,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H32": {
+    "source": "全兵种_v3/人类/H32_列阵枪兵/H32.glb",
+    "sha256": "1abdcc9f5949c3c8cb5938648d90f7e824674e3d97a2ee0dd6d828bbb1e6d3b2",
+    "name": "列阵枪兵",
+    "hit": 0.6235,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.45,
+      "Death": 1.3
+    },
+    "height": 2.0432,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H33": {
+    "source": "全兵种_v3/人类/H33_铁林枪卫/H33.glb",
+    "sha256": "aadddf25c5a32f2fba29b9db3280865747e1bbeaa10e58b9f8ffdcc048fe9d49",
+    "name": "铁林枪卫",
+    "hit": 0.6235,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.45,
+      "Death": 1.3
+    },
+    "height": 2.1019,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H42": {
+    "source": "全兵种_v3/人类/H42_轻弩手/H42.glb",
+    "sha256": "e96ba2aa86219122fdbc061477617166e8606d470af1c0c099434039607cf425",
+    "name": "轻弩手",
+    "hit": 0.8385,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.95,
+      "Death": 1.3
+    },
+    "height": 2.0227,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H43": {
+    "source": "全兵种_v3/人类/H43_重弩手/H43.glb",
+    "sha256": "016ebbd33e42c4cbc20d64d39395fe12f90c107d65ffbae74323e6e299f7fb09",
+    "name": "重弩手",
+    "hit": 0.8385,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.95,
+      "Death": 1.3
+    },
+    "height": 2.0814,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H44": {
+    "source": "全兵种_v3/人类/H44_穿甲弩手/H44.glb",
+    "sha256": "c647b0c90e8f5572a8d79687fbd0ea72779d013716101ebaddf033b5c6ec03ed",
+    "name": "穿甲弩手",
+    "hit": 0.8385,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.95,
+      "Death": 1.3
+    },
+    "height": 2.1391,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H51": {
+    "source": "全兵种_v3/人类/H51_乡野猎手/H51.glb",
+    "sha256": "e6b61897e60951994806946a5e5c3bc95e3c5379e23a1db6ba86fcaff63dcb41",
+    "name": "乡野猎手",
+    "hit": 0.559,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.3,
+      "Death": 1.3
+    },
+    "height": 2.0934,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H52": {
+    "source": "全兵种_v3/人类/H52_山林猎手/H52.glb",
+    "sha256": "aff58724e39e1166639370f8361f76c3963545f3038ee944c120e5167745e10c",
+    "name": "山林猎手",
+    "hit": 0.559,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.3,
+      "Death": 1.3
+    },
+    "height": 2.0934,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H53": {
+    "source": "全兵种_v3/人类/H53_王家猎手/H53.glb",
+    "sha256": "47c8345f9dffae53b58046493750213167f74cdea20f21d321d01fa10a2ba327",
+    "name": "王家猎手",
+    "hit": 0.559,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.3,
+      "Death": 1.3
+    },
+    "height": 2.1019,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H62": {
+    "source": "全兵种_v3/人类/H62_战锤兵/H62.glb",
+    "sha256": "d4d0dcfba2a6b0b5695c1128c476f0152d72573b04449592c9624a4b573c548d",
+    "name": "战锤兵",
+    "hit": 0.7955,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.85,
+      "Death": 1.3
+    },
+    "height": 2.1376,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H63": {
+    "source": "全兵种_v3/人类/H63_铁砧锤士/H63.glb",
+    "sha256": "f2518d6ebe83e82d3510eafbc8e6d928efae6510c4a872268dc0123dcabc4d08",
+    "name": "铁砧锤士",
+    "hit": 0.7955,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.85,
+      "Death": 1.3
+    },
+    "height": 2.1376,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H64": {
+    "source": "全兵种_v3/人类/H64_震地锤卫/H64.glb",
+    "sha256": "2a2af49cb28835943fa93d27e2414e5e1a168f1a81ae06800390b678ad0ed85b",
+    "name": "震地锤卫",
+    "hit": 0.7955,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.85,
+      "Death": 1.3
+    },
+    "height": 2.1596,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H71": {
+    "source": "全兵种_v3/人类/H71_短戟民兵/H71.glb",
+    "sha256": "678842fb762e108600503f260fffe0520ee381ce96e3ec4ee3c3d8b376e40a97",
+    "name": "短戟民兵",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 1.9507,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H72": {
+    "source": "全兵种_v3/人类/H72_长戟卫兵/H72.glb",
+    "sha256": "2ac18d5ff9448a988c95423c025d57eca8747158ba0608a5cb66bf34c8537006",
+    "name": "长戟卫兵",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 2.0432,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H73": {
+    "source": "全兵种_v3/人类/H73_铁栅戟卫/H73.glb",
+    "sha256": "b41cce71bcc41b9bb257cf5b35ca0f68e77476450afdfab4fb426e8c8db855c9",
+    "name": "铁栅戟卫",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 2.1019,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "H82": {
+    "source": "全兵种_v3/人类/H82_轻炮手/H82.glb",
+    "sha256": "eb3a7b4111a85c3d2968ca2e22e07d8c3cf183c498ca862c1de22dbec32ba5a4",
+    "name": "轻型火炮",
+    "hit": 0.86,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 2,
+      "Death": 1.3
+    },
+    "height": 1.1016,
+    "scale": 0.093,
+    "yaw": 19
+  },
+  "H83": {
+    "source": "全兵种_v3/人类/H83_铁轮炮手/H83.glb",
+    "sha256": "19f29e45eb99d725a75d07eb14cef113d18ea72db7edf42db5fc8eb8f2fa9396",
+    "name": "铁轮火炮",
+    "hit": 0.86,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 2,
+      "Death": 1.3
+    },
+    "height": 1.2898,
+    "scale": 0.093,
+    "yaw": 19
+  },
+  "H84": {
+    "source": "全兵种_v3/人类/H84_雷霆炮手/H84.glb",
+    "sha256": "587882e661746a184af277c5129e23ce8a05339183fde6f007eb35b2abd092d3",
+    "name": "雷霆火炮",
+    "hit": 0.86,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 2,
+      "Death": 1.3
+    },
+    "height": 1.4914,
+    "scale": 0.093,
+    "yaw": 19
+  },
+  "O11": {
+    "source": "全兵种_v3/兽人/O11_初级萨满/O11.glb",
+    "sha256": "2aa24a2354856ea1f76e5beb1b4bc37f346b322238ebd349cd2736cf4b2b8fde",
+    "name": "初级萨满",
+    "hit": 0.7525,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.75,
+      "Death": 1.3
+    },
+    "height": 2.1394,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O12": {
+    "source": "全兵种_v3/兽人/O12_中级萨满/O12.glb",
+    "sha256": "1fce863afc9e0e2d0ee460c5f9e06dabbb42e9e45b7b3cb2355f3d83ac98fc62",
+    "name": "中级萨满",
+    "hit": 0.7525,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.75,
+      "Death": 1.3
+    },
+    "height": 2.1394,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O13": {
+    "source": "全兵种_v3/兽人/O13_高级萨满/O13.glb",
+    "sha256": "4feeccf10a485352f402619d80046c17c83432c26c6f90a7716c661804e3b460",
+    "name": "高级萨满",
+    "hit": 0.7525,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.75,
+      "Death": 1.3
+    },
+    "height": 2.1394,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O14": {
+    "source": "全兵种_v3/兽人/O14_雷鸣萨满/O14.glb",
+    "sha256": "fe80536ebf0698aaa987cef92f87b9cdac0ff297c26d722a6839a7d57076d18c",
+    "name": "雷鸣萨满",
+    "hit": 0.7525,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.75,
+      "Death": 1.3
+    },
+    "height": 2.1481,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O15": {
+    "source": "全兵种_v3/兽人/O15_风暴大萨满/O15.glb",
+    "sha256": "499db977857a92ecc0c57ab410ec24b303c1def701629ff58ef21213b5b31f55",
+    "name": "风暴大萨满",
+    "hit": 0.7525,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.75,
+      "Death": 1.3
+    },
+    "height": 2.2829,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O22": {
+    "source": "全兵种_v3/兽人/O22_巨魔兵/O22.glb",
+    "sha256": "53699317b222e0a0335f89160b8bbb4d03a28c150f225cc5f3a9cbcc203c378a",
+    "name": "巨魔兵",
+    "hit": 0.8385,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.95,
+      "Death": 1.3
+    },
+    "height": 2.5637,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O23": {
+    "source": "全兵种_v3/兽人/O23_巨魔勇士/O23.glb",
+    "sha256": "136af3f58b8b0e1d4859204cff1ca50ba4bf08fc941cc6ff63f0a909cb867e46",
+    "name": "巨魔勇士",
+    "hit": 0.8385,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.95,
+      "Death": 1.3
+    },
+    "height": 2.5822,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O24": {
+    "source": "全兵种_v3/兽人/O24_巨魔统领/O24.glb",
+    "sha256": "bb5334e46f8b16dc8728a15ab9fa481484fd0afe6357436efeccf06268964900",
+    "name": "巨魔统领",
+    "hit": 0.8385,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.95,
+      "Death": 1.3
+    },
+    "height": 2.6113,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O25": {
+    "source": "全兵种_v3/兽人/O25_巨魔王/O25.glb",
+    "sha256": "465a256cef98238dd9d5fbbb205b698293e611c0f3611fd581f6bc097e11130a",
+    "name": "巨魔王",
+    "hit": 0.8385,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.95,
+      "Death": 1.3
+    },
+    "height": 2.6519,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O31": {
+    "source": "全兵种_v3/兽人/O31_短斧兵/O31.glb",
+    "sha256": "2dfd3d9f82e0da6f2a13ca242e2141faf1a53b3807419748ec8ceb0e56372f55",
+    "name": "短斧兵",
+    "hit": 0.5375,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.25,
+      "Death": 1.3
+    },
+    "height": 1.9,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O32": {
+    "source": "全兵种_v3/兽人/O32_双斧斗士/O32.glb",
+    "sha256": "f8f7fe3c97618f88b8e43a1abdcb478f75addcea805dc02fedc7796ea1720a8d",
+    "name": "双斧斗士",
+    "hit": 0.5375,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.25,
+      "Death": 1.3
+    },
+    "height": 1.9121,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O33": {
+    "source": "全兵种_v3/兽人/O33_破阵狂斧/O33.glb",
+    "sha256": "06004b783f8349c87d040fe194cf9fcbb373acddb19249bb9da8672cf15a6949",
+    "name": "破阵狂斧",
+    "hit": 0.5375,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.25,
+      "Death": 1.3
+    },
+    "height": 1.9242,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O42": {
+    "source": "全兵种_v3/兽人/O42_投矛兵/O42.glb",
+    "sha256": "47838de5cd43cfbd2d3dbb322271f7c3312f743392372717106ca18ad5f5e676",
+    "name": "投矛兵",
+    "hit": 0.688,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.6,
+      "Death": 1.3
+    },
+    "height": 2.0142,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O43": {
+    "source": "全兵种_v3/兽人/O43_猎兽矛手/O43.glb",
+    "sha256": "e7ff844b41fa14026d87a10ee556fb4a2712a58cd9cad10309d1ba926be1e29d",
+    "name": "猎兽矛手",
+    "hit": 0.688,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.6,
+      "Death": 1.3
+    },
+    "height": 2.0266,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O44": {
+    "source": "全兵种_v3/兽人/O44_裂骨掷矛手/O44.glb",
+    "sha256": "896a2a028f1344e97da4b85174514769365f44e9f1198294362f306195b6cde3",
+    "name": "裂骨掷矛手",
+    "hit": 0.688,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.6,
+      "Death": 1.3
+    },
+    "height": 2.0461,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O51": {
+    "source": "全兵种_v3/兽人/O51_荒原战狼/O51.glb",
+    "sha256": "e61eae67be5d5017ee69ef9c55863dd1addf7cb2d7165701808d2b9c70c1296b",
+    "name": "荒原战狼",
+    "hit": 0.473,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.1,
+      "Death": 1.3
+    },
+    "height": 1.1967,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O52": {
+    "source": "全兵种_v3/兽人/O52_赤背战狼/O52.glb",
+    "sha256": "80d127ca62b3b42f62de4ba65fe797bf1dd1adfdf12baa447be7b8a6dc96d5cd",
+    "name": "赤背战狼",
+    "hit": 0.473,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.1,
+      "Death": 1.3
+    },
+    "height": 1.1967,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O53": {
+    "source": "全兵种_v3/兽人/O53_血牙头狼/O53.glb",
+    "sha256": "a9e2a1ff94be1f981dc3586bb25b1d48897f698d4dd96633d914cf3ab8c95c71",
+    "name": "血牙头狼",
+    "hit": 0.473,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.1,
+      "Death": 1.3
+    },
+    "height": 1.1967,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O62": {
+    "source": "全兵种_v3/兽人/O62_塔盾兵/O62.glb",
+    "sha256": "87d74cba3f7b900ce8b95c9914211491e37285a4f7e9fb323fc626a3875a5819",
+    "name": "塔盾兵",
+    "hit": 0.688,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.6,
+      "Death": 1.3
+    },
+    "height": 1.9303,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O63": {
+    "source": "全兵种_v3/兽人/O63_铆甲盾卫/O63.glb",
+    "sha256": "ba7ed61ac32bec13279392b8251be6b75f5d4a35ad76bd9991afe8d0d8d224a0",
+    "name": "铆甲盾卫",
+    "hit": 0.688,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.6,
+      "Death": 1.3
+    },
+    "height": 1.9303,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O64": {
+    "source": "全兵种_v3/兽人/O64_黑岩塔卫/O64.glb",
+    "sha256": "795f25b54d6b4221b8229cc0095de1324a2516628fe7e66134f087a516dfb283",
+    "name": "黑岩塔卫",
+    "hit": 0.688,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.6,
+      "Death": 1.3
+    },
+    "height": 1.9303,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O71": {
+    "source": "全兵种_v3/兽人/O71_投石兵/O71.glb",
+    "sha256": "23be776c08055a44dc160814bad6e6d6f85811399bbeedc214dba0957446ce23",
+    "name": "投石兵",
+    "hit": 0.5375,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.25,
+      "Death": 1.3
+    },
+    "height": 1.8384,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O72": {
+    "source": "全兵种_v3/兽人/O72_甩索投手/O72.glb",
+    "sha256": "d8e101707ce577f1bffdae00c396b48238d1fa08fb5dc4240d63790b50631909",
+    "name": "甩索投手",
+    "hit": 0.5375,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.25,
+      "Death": 1.3
+    },
+    "height": 1.8384,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O73": {
+    "source": "全兵种_v3/兽人/O73_飞岩投手/O73.glb",
+    "sha256": "b9a982d645ad494896908b068b91b406e0a12062a14615fc7d39e8753f1a36b7",
+    "name": "飞岩投手",
+    "hit": 0.5375,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.25,
+      "Death": 1.3
+    },
+    "height": 1.8384,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O82": {
+    "source": "全兵种_v3/兽人/O82_巨斧兵/O82.glb",
+    "sha256": "0afddc487c21db87786aa8fce8b56d0f25ad35a238cf53345cff8108d9cee11e",
+    "name": "巨斧兵",
+    "hit": 0.7955,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.85,
+      "Death": 1.3
+    },
+    "height": 2.6596,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O83": {
+    "source": "全兵种_v3/兽人/O83_巨斧勇士/O83.glb",
+    "sha256": "cb6c90739b6e086e981ac7076a760f9835ad95db82e1f0ea5ca1e9676f3141bc",
+    "name": "巨斧勇士",
+    "hit": 0.7955,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.85,
+      "Death": 1.3
+    },
+    "height": 2.6596,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "O84": {
+    "source": "全兵种_v3/兽人/O84_开山斧卫/O84.glb",
+    "sha256": "21e30285b1999929c5816ae6e33d2c1660b9a77fcaebc3d37fd6a3631f713e52",
+    "name": "开山斧卫",
+    "hit": 0.7955,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.85,
+      "Death": 1.3
+    },
+    "height": 2.6596,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E11": {
+    "source": "全兵种_v3/精灵/E11_林地弓手/E11.glb",
+    "sha256": "1f38db289db18c12236360f1695bee836b9284e260d130224e254ea0cadcef9b",
+    "name": "林地弓手",
+    "hit": 0.6665,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.55,
+      "Death": 1.3
+    },
+    "height": 2.5536,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E12": {
+    "source": "全兵种_v3/精灵/E12_长弓射手/E12.glb",
+    "sha256": "57ccf5788373f5fd7dbc8f4fd8e8b07335b2c6f385d8e3a015917ca0f25f6b6a",
+    "name": "长弓射手",
+    "hit": 0.6665,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.55,
+      "Death": 1.3
+    },
+    "height": 2.5536,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E13": {
+    "source": "全兵种_v3/精灵/E13_风羽射手/E13.glb",
+    "sha256": "097694667c352175e385985d97b8ea8c4e8086711b887d8d2cc5f36340be60b9",
+    "name": "风羽射手",
+    "hit": 0.6665,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.55,
+      "Death": 1.3
+    },
+    "height": 2.5536,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E14": {
+    "source": "全兵种_v3/精灵/E14_星辉神射/E14.glb",
+    "sha256": "6aa4246023727314cc7b973fa0f7510b878e214589985c9c9389b35ecb478673",
+    "name": "星辉神射",
+    "hit": 0.6665,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.55,
+      "Death": 1.3
+    },
+    "height": 2.5536,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E15": {
+    "source": "全兵种_v3/精灵/E15_月冠神射手/E15.glb",
+    "sha256": "84e5cbbdb352fb6385c9c153211d27bc746069daa47e597b8439ba110dfca099",
+    "name": "月冠神射手",
+    "hit": 0.6665,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.55,
+      "Death": 1.3
+    },
+    "height": 2.5536,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E22": {
+    "source": "全兵种_v3/精灵/E22_林鹿骑手/E22.glb",
+    "sha256": "abed2d117614ff8808f2bea56137ce815a1a8b33de7f5108da9c3116e1b919cc",
+    "name": "林鹿骑手",
+    "hit": 0.559,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.3,
+      "Death": 1.3
+    },
+    "height": 2.7741,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E23": {
+    "source": "全兵种_v3/精灵/E23_疾风鹿骑/E23.glb",
+    "sha256": "d788947c9f19a4b5995512c932f86559a4ac89f1621d16cd5e7dac12017fda38",
+    "name": "疾风鹿骑",
+    "hit": 0.559,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.3,
+      "Death": 1.3
+    },
+    "height": 2.8128,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E24": {
+    "source": "全兵种_v3/精灵/E24_银角鹿骑/E24.glb",
+    "sha256": "2631adb3a5538d5ea6079afe23d698bc53b47af158808f2adbe671230957c439",
+    "name": "银角鹿骑",
+    "hit": 0.559,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.3,
+      "Death": 1.3
+    },
+    "height": 2.8517,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E25": {
+    "source": "全兵种_v3/精灵/E25_星鹿骑卫/E25.glb",
+    "sha256": "2fa47b957bfd94b7828b63e41ca475c78bbda38be346ece7431870d56c8a175a",
+    "name": "星鹿骑卫",
+    "hit": 0.559,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.3,
+      "Death": 1.3
+    },
+    "height": 2.8905,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E31": {
+    "source": "全兵种_v3/精灵/E31_双刃斥候/E31.glb",
+    "sha256": "a6c2dbcfe942f85b81d094afbe424a9929e5a266ebe19032d802a17de81c0a24",
+    "name": "双刃斥候",
+    "hit": 0.4515,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.05,
+      "Death": 1.3
+    },
+    "height": 1.9983,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E32": {
+    "source": "全兵种_v3/精灵/E32_林间刀舞者/E32.glb",
+    "sha256": "004739d92c3496dabf5699d4e832282eb9698dca071361fb0c6b70b7f53bee07",
+    "name": "林间刀舞者",
+    "hit": 0.4515,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.05,
+      "Death": 1.3
+    },
+    "height": 1.9983,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E33": {
+    "source": "全兵种_v3/精灵/E33_逐风刀舞者/E33.glb",
+    "sha256": "a4c6ce3fd64c61d920f1afb092651a71484fd56890eb9114bf45ba650c4974fc",
+    "name": "逐风刀舞者",
+    "hit": 0.4515,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.05,
+      "Death": 1.3
+    },
+    "height": 1.9983,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E42": {
+    "source": "全兵种_v3/精灵/E42_夜行刺客/E42.glb",
+    "sha256": "d7586c7d21ca3b330ac50322c9cf528cbf5c85c2f94b218d9535ae77d0b4535b",
+    "name": "夜行刺客",
+    "hit": 0.4945,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.15,
+      "Death": 1.3
+    },
+    "height": 1.5651,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E43": {
+    "source": "全兵种_v3/精灵/E43_暮影刺客/E43.glb",
+    "sha256": "09403dcd4a63046d8def5e20fe82fb8326583ac6386d970437cdf3f56544dfe0",
+    "name": "暮影刺客",
+    "hit": 0.4945,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.15,
+      "Death": 1.3
+    },
+    "height": 1.5651,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E44": {
+    "source": "全兵种_v3/精灵/E44_无声影刃/E44.glb",
+    "sha256": "e95e7812e295c33cd9a1daae631a6dc98a9c00179acec701ecc097349b46df79",
+    "name": "无声影刃",
+    "hit": 0.4945,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.15,
+      "Death": 1.3
+    },
+    "height": 1.5651,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E51": {
+    "source": "全兵种_v3/精灵/E51_荆棘枪手/E51.glb",
+    "sha256": "bdab773363b19a021b2f424725b429dc8bafe6c8421d598d5296d55bc371fa42",
+    "name": "荆棘枪手",
+    "hit": 0.6235,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.45,
+      "Death": 1.3
+    },
+    "height": 2.0252,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E52": {
+    "source": "全兵种_v3/精灵/E52_刺藤枪卫/E52.glb",
+    "sha256": "d0f1a54789c09c5e30433764be4fb077bf2524b997ca3d154383b4a40ccc78f0",
+    "name": "刺藤枪卫",
+    "hit": 0.6235,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.45,
+      "Death": 1.3
+    },
+    "height": 2.0387,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E53": {
+    "source": "全兵种_v3/精灵/E53_棘冠枪卫/E53.glb",
+    "sha256": "5154806ced80f989b5fcce812baa242647913647b0c36516a892b0feb3497006",
+    "name": "棘冠枪卫",
+    "hit": 0.6235,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.45,
+      "Death": 1.3
+    },
+    "height": 2.0387,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E62": {
+    "source": "全兵种_v3/精灵/E62_猎巫射手/E62.glb",
+    "sha256": "16f7fa45661e464a04606cea495dd20d0eede0ec9bc2ecf69f0383d9eb92ac35",
+    "name": "猎巫射手",
+    "hit": 0.731,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.7,
+      "Death": 1.3
+    },
+    "height": 1.9373,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E63": {
+    "source": "全兵种_v3/精灵/E63_银叶猎巫人/E63.glb",
+    "sha256": "2d37ac80807497e2b9eadce653d63699edf2b018aed3168c4f0d513232064ad8",
+    "name": "银叶猎巫人",
+    "hit": 0.731,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.7,
+      "Death": 1.3
+    },
+    "height": 1.9373,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E64": {
+    "source": "全兵种_v3/精灵/E64_破咒猎巫人/E64.glb",
+    "sha256": "87d3c5316d9f2eb1f64ad99720daed0095c9767dcc36a26d7a77b40c5edb9afa",
+    "name": "破咒猎巫人",
+    "hit": 0.731,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.7,
+      "Death": 1.3
+    },
+    "height": 1.9373,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E71": {
+    "source": "全兵种_v3/精灵/E71_飞刃斥候/E71.glb",
+    "sha256": "89820cb514bd7be4a99201e2a3b837a4596d3cc295b3abb632921e583fd1c1f5",
+    "name": "飞刃斥候",
+    "hit": 0.4945,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.15,
+      "Death": 1.3
+    },
+    "height": 1.9152,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E72": {
+    "source": "全兵种_v3/精灵/E72_双环投手/E72.glb",
+    "sha256": "0f506f2a05dfe5e7ce2ed214072d483c250bf8b9d6f75c456119d6aa6cbfee7b",
+    "name": "双环投手",
+    "hit": 0.4945,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.15,
+      "Death": 1.3
+    },
+    "height": 1.9152,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E73": {
+    "source": "全兵种_v3/精灵/E73_月轮飞刃/E73.glb",
+    "sha256": "bd86a11309ca8307bead4da6bbeb78694ddcfd352ca004ad9fa9308b26056370",
+    "name": "月轮飞刃",
+    "hit": 0.4945,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.15,
+      "Death": 1.3
+    },
+    "height": 1.9152,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E82": {
+    "source": "全兵种_v3/精灵/E82_幼年树灵/E82.glb",
+    "sha256": "3f1cf0dc69b2f32504f66416d0267a2e25ad8bf81e024c79ab03f2c40f6d74d3",
+    "name": "幼年树灵",
+    "hit": 0.774,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.8,
+      "Death": 1.3
+    },
+    "height": 2.6787,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E83": {
+    "source": "全兵种_v3/精灵/E83_古木树灵/E83.glb",
+    "sha256": "568ae2742ac5e23bfaba7253b261a10dbca4ca286866e45ac6d156b417c9ffb2",
+    "name": "古木树灵",
+    "hit": 0.774,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.8,
+      "Death": 1.3
+    },
+    "height": 2.7517,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "E84": {
+    "source": "全兵种_v3/精灵/E84_磐根树灵/E84.glb",
+    "sha256": "7fe0b610742d2bf2a3409c9e4648347d1e3b97cdf3c4f35c8daccb4b0f2cefea",
+    "name": "磐根树灵",
+    "hit": 0.774,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.8,
+      "Death": 1.3
+    },
+    "height": 2.8235,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U11": {
+    "source": "全兵种_v3/亡灵/U11_白骨守卫/U11.glb",
+    "sha256": "ccf9084f8daf26e7cd718df8aabe7a7bc054accd88388b717f4fa43bd4ed4f05",
+    "name": "白骨守卫",
+    "hit": 0.645,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.5,
+      "Death": 1.3
+    },
+    "height": 1.92,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U12": {
+    "source": "全兵种_v3/亡灵/U12_铁骨卫士/U12.glb",
+    "sha256": "0b93c7aad9d344f3aad729681ea858679eac5af1e202a5cc6e795121e532b722",
+    "name": "铁骨卫士",
+    "hit": 0.645,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.5,
+      "Death": 1.3
+    },
+    "height": 1.92,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U13": {
+    "source": "全兵种_v3/亡灵/U13_灰烬骨卫/U13.glb",
+    "sha256": "345ac7b37e9bc4d067cc7f530e1e9966be08d576bbe0e22a11c5fe4bff556e31",
+    "name": "灰烬骨卫",
+    "hit": 0.645,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.5,
+      "Death": 1.3
+    },
+    "height": 1.9579,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U14": {
+    "source": "全兵种_v3/亡灵/U14_冥门骨卫/U14.glb",
+    "sha256": "2665a31399fe47504ae7f3c2fcb7d02bf31f2c08854e4bad16ae8b5108b53523",
+    "name": "冥门骨卫",
+    "hit": 0.645,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.5,
+      "Death": 1.3
+    },
+    "height": 2.0127,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U15": {
+    "source": "全兵种_v3/亡灵/U15_永夜骨卫/U15.glb",
+    "sha256": "08a1b799ad7872b8d3520bf03da68f5e73b7aa621cfbfe1e95bec08ec13cf36b",
+    "name": "永夜骨卫",
+    "hit": 0.645,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.5,
+      "Death": 1.3
+    },
+    "height": 2.1122,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U22": {
+    "source": "全兵种_v3/亡灵/U22_寒雾巫妖/U22.glb",
+    "sha256": "d347af8f910901754a71d18edeff44879502f64f09c83dbc05355e94d0b306e3",
+    "name": "寒雾巫妖",
+    "hit": 0.86,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 2,
+      "Death": 1.3
+    },
+    "height": 2.1811,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U23": {
+    "source": "全兵种_v3/亡灵/U23_冰棺巫妖/U23.glb",
+    "sha256": "468be1fbb9de56f8e4e5f1c38faef4adfadfd170bff8c44d1425151c56d3e2a7",
+    "name": "冰棺巫妖",
+    "hit": 0.86,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 2,
+      "Death": 1.3
+    },
+    "height": 2.1811,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U24": {
+    "source": "全兵种_v3/亡灵/U24_霜印巫妖/U24.glb",
+    "sha256": "9f1e22b5087e97eff57ceefe643eaaac5ca0a432166e52f3f5c0b525b10e6283",
+    "name": "霜印巫妖",
+    "hit": 0.86,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 2,
+      "Death": 1.3
+    },
+    "height": 2.1811,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U25": {
+    "source": "全兵种_v3/亡灵/U25_霜冕大巫妖/U25.glb",
+    "sha256": "8451597245312fc0d91c5fcefbc506f0e5325b50d28668a865571a033cbb3057",
+    "name": "霜冕大巫妖",
+    "hit": 0.86,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 2,
+      "Death": 1.3
+    },
+    "height": 2.1811,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U31": {
+    "source": "全兵种_v3/亡灵/U31_骸弓手/U31.glb",
+    "sha256": "2c05baf312b514929a4992e5f0c8c37fa6ab9141ae2ff0e83701d2514597136e",
+    "name": "骸弓手",
+    "hit": 0.5805,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.35,
+      "Death": 1.3
+    },
+    "height": 1.9813,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U32": {
+    "source": "全兵种_v3/亡灵/U32_灰羽骸弓/U32.glb",
+    "sha256": "a217604aa65bbaedfccd354d6c102bca035720b9c6e8abcccd5181a1f946da5d",
+    "name": "灰羽骸弓",
+    "hit": 0.5805,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.35,
+      "Death": 1.3
+    },
+    "height": 2.0777,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U33": {
+    "source": "全兵种_v3/亡灵/U33_葬歌骸弓/U33.glb",
+    "sha256": "22320dae21fff3ca6972eda866af1cdbcd2af213f34cba9f250c8d1bb7ff058b",
+    "name": "葬歌骸弓",
+    "hit": 0.5805,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.35,
+      "Death": 1.3
+    },
+    "height": 2.0977,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U42": {
+    "source": "全兵种_v3/亡灵/U42_幽镰卫士/U42.glb",
+    "sha256": "32d082aad8387afde6d8b7c2387e133130b726dfde1872daf59de50b97472612",
+    "name": "幽镰卫士",
+    "hit": 0.7095,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.65,
+      "Death": 1.3
+    },
+    "height": 1.9787,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U43": {
+    "source": "全兵种_v3/亡灵/U43_渡魂镰卫/U43.glb",
+    "sha256": "8fb6442b075a09a023f87304c4128d366860ebdee463b14b18342baa06c71121",
+    "name": "渡魂镰卫",
+    "hit": 0.7095,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.65,
+      "Death": 1.3
+    },
+    "height": 2.0472,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U44": {
+    "source": "全兵种_v3/亡灵/U44_断甲幽镰/U44.glb",
+    "sha256": "332c3e0ffd0dbcfd2e5038b15234ec27b6cb1e85dbe71af26b88513446f6a2ba",
+    "name": "断甲幽镰",
+    "hit": 0.7095,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.65,
+      "Death": 1.3
+    },
+    "height": 2.0472,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U51": {
+    "source": "全兵种_v3/亡灵/U51_食尸鬼/U51.glb",
+    "sha256": "37c2298b50a3f3db46788e9cef35f8adbcfc309dbac223b0e0dfcf6f21340dde",
+    "name": "食尸鬼",
+    "hit": 0.4945,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.15,
+      "Death": 1.3
+    },
+    "height": 1.5267,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U52": {
+    "source": "全兵种_v3/亡灵/U52_利爪食尸鬼/U52.glb",
+    "sha256": "8828e8646708a5c6231c3e0cbd9a7a30887f954104c1e5a4cde27c7030238a18",
+    "name": "利爪食尸鬼",
+    "hit": 0.4945,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.15,
+      "Death": 1.3
+    },
+    "height": 1.5267,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U53": {
+    "source": "全兵种_v3/亡灵/U53_嗜血食尸鬼/U53.glb",
+    "sha256": "d5b60254c57cd916b7d1f3acfa5f8cfad8143c4c682edd285334d26f85705b06",
+    "name": "嗜血食尸鬼",
+    "hit": 0.4945,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.15,
+      "Death": 1.3
+    },
+    "height": 1.5267,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U62": {
+    "source": "全兵种_v3/亡灵/U62_暮色怨灵/U62.glb",
+    "sha256": "aab21a33c5312c83950b83ec1d4ec953bef7e0967d6898fdf5a8da8f9f221f30",
+    "name": "暮色怨灵",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 1.9896,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U63": {
+    "source": "全兵种_v3/亡灵/U63_白雾怨灵/U63.glb",
+    "sha256": "c75a929fc4616eb3f25592f8e9aca2d58fe16bd60a45e26ca97e1422a5a2d871",
+    "name": "白雾怨灵",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 1.9896,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U64": {
+    "source": "全兵种_v3/亡灵/U64_泣月怨灵/U64.glb",
+    "sha256": "048dc5ce11951267f44817a256caa2b3be1174d0f40e1052a55c2731daa3441e",
+    "name": "泣月怨灵",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 1.9896,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U71": {
+    "source": "全兵种_v3/亡灵/U71_骨矛兵/U71.glb",
+    "sha256": "94d05a3c3a0b096962778fc70c97757d58f3c0af209a5c92470d00cc5317231c",
+    "name": "骨矛兵",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 1.8639,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U72": {
+    "source": "全兵种_v3/亡灵/U72_裂骨矛兵/U72.glb",
+    "sha256": "5a1db4c32bc5f39e48796ef2f64daa80cd673a8cdad33166fe6e206bea080aa1",
+    "name": "裂骨矛兵",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 1.8639,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U73": {
+    "source": "全兵种_v3/亡灵/U73_棘骨矛卫/U73.glb",
+    "sha256": "14f1facb06deb7ff4d2defdcb23f766988c04f3d3bb56c32e95b6913a88eda5a",
+    "name": "棘骨矛卫",
+    "hit": 0.602,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.4,
+      "Death": 1.3
+    },
+    "height": 1.8639,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U82": {
+    "source": "全兵种_v3/亡灵/U82_引魂灯使/U82.glb",
+    "sha256": "725adfeaac957e45c3249c645fef06a7fc8e7c0b8c73baf06a4c176e1a07f879",
+    "name": "引魂灯使",
+    "hit": 0.7525,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.75,
+      "Death": 1.3
+    },
+    "height": 1.9997,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U83": {
+    "source": "全兵种_v3/亡灵/U83_守墓灯使/U83.glb",
+    "sha256": "7c837a8eba1a7e2f0a93f408c338ae0e711dbfff53e49ee7bff9f1c611d2e841",
+    "name": "守墓灯使",
+    "hit": 0.7525,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.75,
+      "Death": 1.3
+    },
+    "height": 2.0682,
+    "scale": 0.093,
+    "yaw": 0
+  },
+  "U84": {
+    "source": "全兵种_v3/亡灵/U84_冥河执灯者/U84.glb",
+    "sha256": "4232381169abf9e140941716c8764b92a8464f9a4d27715cb8ba6431d366e442",
+    "name": "冥河执灯者",
+    "hit": 0.7525,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.75,
+      "Death": 1.3
+    },
+    "height": 2.0682,
+    "scale": 0.093,
+    "yaw": 0
+  }
+}

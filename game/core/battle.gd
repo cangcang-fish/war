@@ -1,0 +1,540 @@
+extends RefCounted
+
+# Cache the template fields used in each targeting/steering iteration.
+# Integer route codes are internal only. Saved data always uses template strings.
+enum Route { NONE,H1,H2,H3,H4,H5,H6,H7,H8,O1,O2,O3,O4,O5,O6,O7,O8,E1,E2,E3,E4,E5,E6,E7,E8,U1,U2,U3,U4,U5,U6,U7,U8 }
+const Pool = preload("pool.gd")
+class Soldier:
+	var id:int
+	var team:int
+	var u:Dictionary
+	var route:int
+	var seek:int
+	var rank_radius:float
+	var weights=PackedFloat64Array()
+	var reach:float
+	var interval:float
+	var power:float
+	var max_hp:float
+	var melee:bool
+	var mobility:float
+	var pos:Vector2
+	var facing:Vector2
+	var hp:int
+	var target:int = -1
+	var cooldown:float = -1.0
+	var pending:int = 0
+	var last_hit = -100
+	var attack = -100
+	var death = -100
+	var moving:bool = false
+	var hits = 0
+	var streak = 0
+	var previous = -1
+	var group:Dictionary
+	var anchor:Vector2 = Vector2.ZERO
+	var bypass:int = 0
+	var lane:int = 0
+	var nearby = 0
+	var rage = 0
+	var flock = -1
+	var flank:int = 0
+	var wolf:bool = false
+	func clear():
+		u = {}
+		group = {}
+		target = -1
+		cooldown = -1.0
+		pending = 0
+		last_hit = -100
+		attack = -100
+		death = -100
+		moving = false
+		hits = 0
+		streak = 0
+		previous = -1
+		bypass = 0
+		lane = 0
+		nearby = 0
+		wolf = false
+		rage = 0
+		flock = -1
+		flank = 0
+
+class Shot:
+	var a:int
+	var b:int
+	var start:Vector2
+	var dist:float
+	var fired:int
+	var due:int
+	func clear():
+		a = -1
+		b = -1
+
+const CELL = 0.32
+const STRIDE = 32
+const OFFSETS = [-33,-32,-31,-1,0,1,31,32,33]
+var grid:Array[Array] = []
+var vicinity:Array[Array] = []
+var occupied: Array[int] = []
+var casualties = false
+var teams = [[],[]]
+var aura = ["",""]
+var tuning = {}
+var db = preload("catalog.gd").new()
+var pool = Pool.new(Soldier,100)
+var missiles = Pool.new(Shot,32)
+var soldiers:Array[Soldier] = []
+var alive:Array[Soldier] = []
+var shots:Array[Shot] = []
+var counts = [0,0]
+var winner:int = -1
+var tick:int = 0
+var dt:float = 1.0/db.rules.ticks
+var tps:int = int(db.rules.ticks)
+var period:int = maxi(1,roundi(db.rules.retarget/dt))
+
+func _init():
+	for i in 32*26: grid.append([])
+	# Buckets keep their identity on clear. Cache the nine references in the
+	# same order as OFFSETS so near-ties resolve exactly as before.
+	for i in grid.size():
+		var around=[]
+		for off in OFFSETS:
+			if i+off>=0 and i+off<grid.size(): around.append(grid[i+off])
+		vicinity.append(around)
+
+func reset():
+	teams = [[],[]]
+	aura = ["",""]
+	for k in occupied: grid[k].clear()
+	occupied.clear()
+	casualties = false
+	for s in soldiers: pool.release(s)
+	for p in shots: missiles.release(p)
+	soldiers.clear()
+	alive.clear()
+	shots.clear()
+	counts = [0,0]
+	winner = -1
+	tick = 0
+
+func demo(repeat=1):
+	reset()
+	for team in 2:
+		var ids = db.rules.left if team==0 else db.rules.right
+		if repeat==5 and team==1:
+			for i in 18:
+				spawn(1,("O31" if i%2 else "O51") if i<16 else "U31",Vector2(5.5+floori(i/6.0),i%6+0.5))
+			continue
+		for j in repeat:
+			for i in ids.size():
+				var k = j*ids.size()+i
+				var x = 3-floori(k/6.0) if team==0 else 5+floori(k/6.0)
+				spawn(team,ids[i],Vector2(x+0.5,k%6+0.5+(1 if repeat==1 else 0)))
+
+func available(point:Vector2):
+	if point.x<0.08 or point.x>7.92 or point.y<0.08 or point.y>5.92: return false
+	var key=cell(point)
+	var limit:float=db.rules.diameter*db.rules.diameter
+	for off in OFFSETS:
+		for other:Soldier in grid[key+off]:
+			if other.pos.distance_squared_to(point)<limit: return false
+	return true
+
+func find_space(point:Vector2,center:Vector2):
+	if available(point): return point
+	if available(center): return center
+	for ring in range(1,51):
+		var n=ring*7
+		for j in n:
+			var candidate=center+Vector2.RIGHT.rotated(TAU*j/n)*ring*0.16
+			if available(candidate): return candidate
+	return point
+
+func spawn(team,code,center,group={}):
+	var reinforcement = not alive.is_empty() and (tick>0 or group.get("late",false))
+	if reinforcement: rebuild()
+	var u = db.units[code]
+	var n = group.hp.size() if group.has("hp") else int(u.count)
+	var width = ceili(sqrt(n))
+	var rows = ceili(float(n)/width)
+	for i in n:
+		var s = pool.acquire()
+		s.id = soldiers.size()
+		s.team = team
+		s.u = u
+		s.route=Route.get(u.route,Route.NONE)
+		s.reach=u.range
+		s.max_hp=u.hp
+		s.melee=u.range<2.0
+		s.interval=u.interval
+		s.power=u.atk
+		prepare_seeking(s)
+		s.mobility=u.speed
+		if s.route==Route.E3: s.mobility*=1.25
+		s.group = group
+		s.hp = group.hp[i] if group.has("hp") else u.hp
+		var cols = mini(width,n-floori(float(i)/width)*width)
+		s.pos = center + Vector2(i%width-(cols-1)*0.5,floori(float(i)/width)-(rows-1)*0.5)*minf(0.19,0.86/width)
+		if reinforcement:
+			s.pos=find_space(s.pos,center)
+			put_in_grid(s)
+		s.anchor = s.pos
+		s.facing = Vector2.RIGHT if team==0 else Vector2.LEFT
+		soldiers.append(s)
+		alive.append(s)
+		teams[team].append(s)
+		if group.get("kind")!="king": counts[team]+=1
+
+func put_in_grid(s:Soldier):
+	var k=cell(s.pos)
+	if grid[k].is_empty(): occupied.append(k)
+	grid[k].append(s)
+
+func cell(p:Vector2)->int:
+	return (int(p.y/CELL)+2)*STRIDE+int(p.x/CELL)+2
+
+func rebuild():
+	for k in occupied: grid[k].clear()
+	occupied.clear()
+	for s:Soldier in alive: put_in_grid(s)
+
+func separate():
+	var diameter:float = db.rules.diameter
+	var cutoff:float = diameter*diameter
+	for s:Soldier in alive:
+		var at:Vector2=s.pos
+		var id:int=s.id
+		for bucket:Array in vicinity[cell(at)]:
+			for t:Soldier in bucket:
+				if id>=t.id: continue
+				var diff:Vector2 = at-t.pos
+				var d:float = diff.length_squared()
+				if d>=cutoff: continue
+				d = sqrt(d)
+				var push:Vector2 = diff*(0.51*(diameter-d)/d) if d>0.000001 else Vector2(0.08,0)
+				at+=push
+				t.pos-=push
+		s.pos = at.clamp(Vector2(0.08,0.08),Vector2(7.92,5.92))
+
+func density(t:Soldier):
+	if t.flock==tick: return t.nearby
+	t.nearby=0
+	t.flock=tick
+	for ally:Soldier in teams[t.team]:
+		if ally!=t and ally.pos.distance_squared_to(t.pos)<=0.36: t.nearby+=1
+	return t.nearby
+
+func adjacent(t:Soldier,radius:float,route="",exclude=-1):
+	for ally:Soldier in teams[t.team]:
+		if ally!=t and ally.id!=exclude and (route=="" or ally.u.route==route) and ally.pos.distance_squared_to(t.pos)<=radius*radius: return true
+	return false
+
+# Preference modes are constant for a route. Precompute weights that depend
+# only on the opposing template, leaving position and health decisions live.
+enum Seek { NEAREST, FLANK, ROW, ROW_MELEE, WEIGHT, WOUNDED, HEALTHY, MARKED, DENSE, ISOLATED, FAR }
+func prepare_seeking(s:Soldier):
+	s.seek=Seek.NEAREST
+	s.rank_radius=1.0 if s.melee else s.reach*s.reach
+	match s.route:
+		Route.H2,Route.E2,Route.E4: s.seek=Seek.FLANK
+		Route.H1: s.seek=Seek.ROW
+		Route.H7,Route.E8: s.seek=Seek.ROW_MELEE
+		Route.U1,Route.U6:
+			s.seek=Seek.WEIGHT
+			s.rank_radius=INF
+		Route.H3,Route.H4,Route.H5,Route.O4,Route.O6,Route.O7,Route.E5,Route.E6,Route.U4,Route.U7:
+			s.seek=Seek.WEIGHT
+		Route.U5,Route.E3:
+			s.seek=Seek.WOUNDED
+			s.rank_radius=2.25 if s.route==Route.U5 else 1.0
+		Route.O8: s.seek=Seek.HEALTHY
+		Route.O5: s.seek=Seek.MARKED
+		Route.H8,Route.O1,Route.U2: s.seek=Seek.DENSE
+		Route.U8: s.seek=Seek.ISOLATED
+		Route.E1: s.seek=Seek.FAR
+	var weights=s.weights
+	weights.resize(Route.size())
+	weights[Route.H3]=1000.0 if s.route==Route.H2 or s.route==Route.E2 else 0.0
+	weights[Route.H4]=(1+s.u.armor)*1000.0
+	weights[Route.H5]=(100-s.u.armor)*1000.0
+	weights[Route.O4]=(32-s.u.count)*1000.0
+	weights[Route.O6]=s.power*1000.0
+	weights[Route.O7]=s.u.speed*1000.0
+	weights[Route.E5]=(5-s.interval)*1000.0
+	weights[Route.E6]=1000.0 if s.route==Route.O1 or s.route==Route.U2 or s.route==Route.U8 else 0.0
+	weights[Route.U1]=1000.0 if s.melee else 0.0
+	weights[Route.U4]=weights[Route.H4]
+	weights[Route.U6]=s.reach*1000.0
+	weights[Route.U7]=s.u.count*1000.0
+
+func choose(s:Soldier):
+	var route:int=s.route if s.bypass<=tick else Route.NONE
+	var origin:Vector2=s.pos
+	if s.target>=0 and soldiers[s.target].hp>0:
+		if route==Route.H6 or (route==Route.U3 and origin.distance_squared_to(soldiers[s.target].pos)<=s.reach*s.reach): return
+	var best:float=INF
+	var choice:int=-1
+	var foes:Array=teams[1-s.team]
+	var limit:float=s.rank_radius
+	match s.seek if s.bypass<=tick else Seek.NEAREST:
+		Seek.FLANK:
+			var above:int=0
+			for t:Soldier in foes:
+				if t.pos.y<origin.y: above+=1
+				var score:float=origin.distance_squared_to(t.pos)
+				if not t.melee: score-=1000.0
+				if score<best:
+					best=score
+					choice=t.id
+			if not s.flank: s.flank=-1 if above*2<foes.size() else 1
+		Seek.ROW,Seek.ROW_MELEE:
+			var melee_only:bool=s.seek==Seek.ROW_MELEE
+			for t:Soldier in foes:
+				var score:float=origin.distance_squared_to(t.pos)
+				if (not melee_only or t.melee) and absf(origin.y-t.pos.y)<=0.5: score-=1000.0
+				if score<best:
+					best=score
+					choice=t.id
+		Seek.WEIGHT:
+			for t:Soldier in foes:
+				var score:float=origin.distance_squared_to(t.pos)
+				if score<=limit: score-=t.weights[route]
+				if score<best:
+					best=score
+					choice=t.id
+		Seek.WOUNDED,Seek.HEALTHY:
+			var finish:bool=s.seek==Seek.WOUNDED
+			for t:Soldier in foes:
+				var score:float=origin.distance_squared_to(t.pos)
+				if score<=limit: score-=(2.0-t.hp/t.max_hp if finish else 1.0+t.hp/t.max_hp)*1000.0
+				if score<best:
+					best=score
+					choice=t.id
+		Seek.MARKED:
+			for t:Soldier in foes:
+				var score:float=origin.distance_squared_to(t.pos)
+				if t.wolf: score-=1000.0
+				if score<best:
+					best=score
+					choice=t.id
+		Seek.DENSE,Seek.ISOLATED:
+			var packed:bool=s.seek==Seek.DENSE
+			for t:Soldier in foes:
+				var score:float=origin.distance_squared_to(t.pos)
+				if score<=limit:
+					var nearby:int=density(t)
+					if packed: score-=(1+nearby)*1000.0
+					elif nearby==0: score-=1000.0
+				if score<best:
+					best=score
+					choice=t.id
+		Seek.FAR:
+			for t:Soldier in foes:
+				var score:float=origin.distance_squared_to(t.pos)
+				if score<=limit: score-=(1.0+score)*1000.0
+				if score<best:
+					best=score
+					choice=t.id
+		_:
+			for t:Soldier in foes:
+				var score:float=origin.distance_squared_to(t.pos)
+				if score<best:
+					best=score
+					choice=t.id
+	if choice!=s.target and route==Route.U3: s.previous=-1
+	s.target=choice
+
+func steer(s:Soldier,b:Soldier,dist:float):
+	var dir:Vector2 = s.facing
+	var flow:float = 0.0
+	for bucket:Array in vicinity[cell(s.pos)]:
+		for t:Soldier in bucket:
+			if s==t or b==t: continue
+			var delta:Vector2 = t.pos-s.pos
+			if delta.length_squared()>0.067 or delta.dot(dir)<0.03: continue
+			var side:float = dir.cross(delta)
+			if absf(side)<0.155:
+				if s.lane==0: s.lane = -1 if side>0 else 1
+				flow = s.lane*0.93
+				break
+		if flow!=0.0: break
+	if flow==0: s.lane = 0
+	if s.flank and s.bypass<=tick and dist>1 and b.u.range>=2:
+		var side = s.flank
+		if s.pos.y<0.32 or s.pos.y>5.68: side=0
+		if side: dir=(dir+Vector2(0,side*0.65)).normalized()
+	var speed:float = s.mobility if dist>1 else s.u.speed
+	if aura[s.team]=="EK" and s.u.tier>0: speed*=1.06
+	s.pos += dir.rotated(flow)*minf(dist-s.reach,speed*dt)
+
+func damage(a:Soldier,b:Soldier,mult=1.0,dist=0.0):
+	mult*=a.u.damage
+	if not tuning.is_empty(): mult*=tuning[a.u.id[0]]
+	var armor = b.u.armor
+	if aura[b.team]=="HK" and b.u.tier>0: armor+=4
+	if a.u.tier>0 and ((aura[a.team]=="OK" and a.u.range<2) or (aura[a.team]=="UK" and a.u.range>=2)): mult*=1.06
+	match a.u.route:
+		"H2":
+			if a.hits==1: mult*=2.2
+		"H3":
+			if b.u.route in ["H2","E2"]: mult*=1.6
+		"H4": armor*=0.5
+		"H5":
+			if b.u.armor<=12: mult*=1.25
+		"H6":
+			if a.hits%3==0: mult*=1.6
+		"O3":
+			if a.hp<=a.u.hp*0.4: mult*=1.35
+		"O4":
+			if b.u.count<=6 and b.u.tier>0: mult*=1.35
+		"O5":
+			for t in teams[a.team]:
+				if t!=a and t.u.route=="O5" and t.pos.distance_squared_to(b.pos)<=0.16:
+					mult*=1.25
+					break
+		"O7":
+			if b.u.speed>=0.8: mult*=1.35
+		"O8":
+			if b.hp>=b.u.hp*0.75: mult*=1.45
+		"E1":
+			if dist>=3: mult*=1.25
+		"E2":
+			if b.u.range>=2: mult*=1.35
+		"E4":
+			if b.hp<=b.u.hp*0.3: mult*=1.55
+		"E6":
+			if b.u.route in ["O1","U2","U8"]: mult*=1.5
+		"E7":
+			if dist<=1: mult*=1.25
+		"U3":
+			if a.streak>=3: mult*=1.2
+		"U4":
+			if b.u.armor>=25: mult*=1.4
+		"U5":
+			if b.hp<b.u.hp*0.5: mult*=1.3
+		"U7":
+			if b.u.count>=10: mult*=1.25
+		"U8":
+			if density(b)==0: mult*=1.3
+		"OK":
+			if a.rage>0: mult*=1.6
+		"UK":
+			if a.hits%3==0 and b.hp<=b.u.hp*0.4: mult*=1.8
+	match b.u.route:
+		"H1":
+			if a.u.range>=2: mult*=0.7
+		"H7":
+			if adjacent(b,0.5): mult*=0.85
+		"O6":
+			if a.u.interval>=1.8: mult*=0.7
+		"E5":
+			if a.u.interval<=1.3: mult*=0.7
+		"E8":
+			if b.hp<=b.u.hp*0.35: mult*=0.75
+		"U1":
+			if a.u.range<2: mult*=0.85
+		"U6":
+			if dist>=2: mult*=0.6
+	return maxi(1,roundi(a.u.atk*100.0/(100+armor)*mult))
+
+func hit(a,b,dist,mult):
+	b.pending+=damage(a,b,mult,dist)
+	if not a.group.is_empty(): a.group.fought=true
+	if not b.group.is_empty(): b.group.fought=true
+
+func impact(a,b,dist):
+	if b.hp<=0: return
+	a.hits+=1
+	a.streak = a.streak+1 if a.previous==b.id else 1
+	a.previous = b.id
+	hit(a,b,dist,1)
+	if a.rage>0:
+		a.rage-=1
+		if a.rage==0: a.rage=-1
+	if a.u.route=="O5": b.wolf=true
+	var splash=db.rules.splash.get(a.u.route)
+	if not splash or a.hits%int(splash[0])!=0: return
+	var targets=[]
+	var queen=a.u.route=="EK"
+	var center=a.pos if queen else b.pos
+	for t in teams[b.team]:
+		if t!=b and t.pos.distance_to(center)<=splash[1]: targets.append(t)
+	if queen: targets.sort_custom(func(x,y): return x.hp/x.u.hp<y.hp/y.u.hp)
+	else: targets.sort_custom(func(x,y): return x.pos.distance_squared_to(center)<y.pos.distance_squared_to(center))
+	for i in mini(int(splash[2]),targets.size()):
+		var t=targets[i]
+		hit(a,t,a.pos.distance_to(t.pos),splash[3])
+
+func act(s:Soldier):
+	if tick<5 and alive.size()>200 and s.id%5>=tick: return
+	if s.cooldown>0: s.cooldown-=dt
+	if s.target<0 or soldiers[s.target].hp<=0 or (tick+s.id)%period==0:
+		choose(s)
+	if s.target<0: return
+	var b:Soldier = soldiers[s.target]
+	var delta:Vector2 = b.pos-s.pos
+	var dist:float = delta.length()
+	if dist>0: s.facing = delta/dist
+	s.moving = dist>s.reach+0.00001
+	if s.moving:
+		steer(s,b,dist)
+	elif s.cooldown==-1.0:
+		s.cooldown = s.interval
+	elif s.cooldown<=0.00001:
+		s.cooldown = s.interval
+		s.attack = tick
+		if s.melee:
+			impact(s,b,dist)
+		else:
+			var p = missiles.acquire()
+			p.a = s.id
+			p.b = b.id
+			p.start = s.pos
+			p.fired = tick
+			p.dist = dist
+			p.due = tick+maxi(1,ceili(dist/db.rules.projectile_speed/dt))
+			shots.append(p)
+
+func step():
+	if winner>=0: return
+	casualties=false
+	tick+=1
+	for i in range(shots.size()-1,-1,-1):
+		var p = shots[i]
+		if p.due<=tick:
+			impact(soldiers[p.a],soldiers[p.b],p.dist)
+			shots.remove_at(i)
+			missiles.release(p)
+	rebuild()
+	for s:Soldier in alive:
+		if (tick+s.id)%tps==0:
+			if s.moving and s.pos.distance_squared_to(s.anchor)<0.01:
+				s.bypass = tick+tps
+				s.target = -1
+			s.anchor = s.pos
+		act(s)
+	separate()
+	for i in range(alive.size()-1,-1,-1):
+		var s:Soldier = alive[i]
+		if s.pending==0: continue
+		s.hp = maxi(0,s.hp-s.pending)
+		if s.u.route=="OK" and s.rage==0 and s.hp>0 and s.hp<=s.u.hp/2: s.rage=3
+		s.pending = 0
+		s.last_hit = tick
+		if s.hp==0:
+			casualties=true
+			s.death = tick
+			if not s.group.is_empty(): s.group.live-=1
+			if s.group.get("kind")!="king": counts[s.team]-=1
+			teams[s.team].erase(s)
+			alive.remove_at(i)
+	evaluate()
+
+func evaluate():
+	if counts[0]==0 or counts[1]==0:
+		winner = 2 if counts[0]==counts[1] else int(counts[0]==0)
+
+

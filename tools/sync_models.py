@@ -1,0 +1,154 @@
+"""Copy validated, user-supplied GLBs into Godot; never modify files in 模型交付."""
+import argparse
+import hashlib
+import json
+import re
+import struct
+import math
+from collections import Counter, defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ART = ROOT / '模型交付'
+GAME = ROOT / 'game'
+MODELS = GAME / 'models'
+META = GAME / 'data' / 'models.json'
+
+
+def read(path):
+    return json.loads(path.read_text(encoding='utf-8-sig'))
+
+
+def inspect(path):
+    data = path.read_bytes()
+    magic, version, total, size, kind = struct.unpack_from('<4sIII4s', data)
+    if (magic, version, total, kind) != (b'glTF', 2, len(data), b'JSON'):
+        raise ValueError('GLB incomplete')
+    g = json.loads(data[20:20+size])
+    clips = {a['name']:a for a in g.get('animations', [])}
+    if not g.get('meshes') or not g.get('skins') or set(('Move','Attack','Death')) - clips.keys():
+        raise ValueError('requires mesh, skeleton and Move/Attack/Death')
+    if any('uri' in obj and not obj['uri'].startswith('data:') for key in ('buffers','images') for obj in g.get(key, [])):
+        raise ValueError('requires self-contained GLB')
+    durations = {name:round(max(g['accessors'][s['input']]['max'][0] for s in clips[name]['samplers']),6)
+                 for name in ('Move','Attack','Death')}
+    if min(durations.values()) <= 0:
+        raise ValueError('empty animation')
+    hit = clips['Attack'].get('extras',{}).get('hitTimeSeconds')
+    if not all(math.isfinite(x) for x in durations.values()): raise ValueError('invalid duration')
+    if hit is not None and (not isinstance(hit,(float,int)) or not 0<hit<durations['Attack']):
+        raise ValueError('invalid attack contact time')
+    return data, durations, hit
+
+
+def revision(rel):
+    return max(map(int,re.findall(r'(?i)v(\d+)',rel)),default=1)
+
+
+def discover():
+    options = defaultdict(list)
+    index = {}
+    for path in sorted(ART.rglob('兵种索引.json')):
+        try: entries=read(path)
+        except (OSError, ValueError) as err:
+            print(f'{path.name}: skipping unfinished index ({err})')
+            continue
+        if not isinstance(entries,list): continue
+        for info in entries:
+            if not isinstance(info,dict) or not isinstance(info.get('files'),dict): continue
+            model=info['files'].get('model')
+            if model and isinstance(model,str):
+                index[(path.parent/model).resolve()]=info
+    for path in sorted(ART.rglob('*.glb')):
+        match = re.match(r'^([HOEU](?:[1-8][1-5]|K))(?:$|[_\s.-])',path.stem,re.I)
+        entry=index.get(path.resolve(),{})
+        if not match and not entry.get('id'): continue
+        code = match[1].upper() if match else entry['id']
+        if entry and code!=entry.get('id'): raise ValueError(f'Mismatched id in {path}')
+        rel = path.relative_to(ART).as_posix()
+        rev = revision(rel)
+        # A published collection has priority over an older stand-alone preview.
+        options[code].append(((rev, '全兵种' in rel, path.stat().st_mtime_ns),path))
+    return options,index
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--check', action='store_true', help='audit without copying')
+    args=parser.parse_args()
+    choices, index=discover()
+    overrides=read(GAME/'data/model_sources.json') if (GAME/'data/model_sources.json').exists() else {}
+    old=read(META) if META.exists() else {}
+    roster=read(GAME/'data/units.json')+read(GAME/'data/kings.json')
+    unknown=set(overrides)-{v['id'] for v in roster}
+    if unknown: raise ValueError('Unknown model ids: '+str(sorted(unknown)))
+    staged=[]
+    manifest={}
+    counts=Counter()
+    missing=[]
+    for u in roster:
+        code=u['id']
+        candidates=sorted(choices[code],reverse=True)
+        if code in overrides:
+            path=(ART/overrides[code]['path']).resolve()
+            if not path.is_relative_to(ART.resolve()):
+                raise ValueError('override path outside 模型交付')
+            candidates=[((999,True,0),path)]
+        target=MODELS/f'{code}.glb'
+        current=old.get(code,{})
+        unchanged=target.exists() and current.get('sha256')==hashlib.sha256(target.read_bytes()).hexdigest()
+        for rank,path in candidates:
+            if unchanged and code not in overrides and rank[0]<revision(current.get('source','')):
+                break
+            try:
+                data,clips,hit=inspect(path)
+            except (KeyError, IndexError, TypeError, OSError, ValueError, struct.error) as err:
+                if code in overrides: raise ValueError(f'Invalid override: {path}') from err
+                print(f'{code} skipped {path.name}: {err}')
+                continue
+            source=path.relative_to(ART).as_posix()
+            meta=index.get(path.resolve(),{})
+            if not meta and unchanged and source==current.get('source'):
+                meta={'heightMetres':current.get('height',1.95),'displayName':current.get('name',u['name'])}
+            if hit is None:
+                hit=meta.get('attackHitSeconds',clips['Attack']*.43)
+            if not 0 < hit < clips['Attack']:
+                raise ValueError(f'{code}: invalid attack time')
+            digest=hashlib.sha256(data).hexdigest()
+            rec={'source':source,'sha256':digest,'name':meta.get('displayName',u['name']),
+                 'hit':round(hit,6),'seconds':clips,'height':meta.get('heightMetres',1.95),
+                 'scale':overrides.get(code,{}).get('scale',0.093),
+                 'yaw':overrides.get(code,{}).get('yaw',19 if code[:2]=='H8' else 0)}
+            if not 0<rec['scale']<=100 or not 0<rec['height']<=1000 or not math.isfinite(rec['yaw']):
+                raise ValueError(f'{code}: invalid dimensions or orientation')
+            manifest[code]=rec
+            counts[rank[0]]+=1
+            if not target.exists() or hashlib.sha256(target.read_bytes()).hexdigest()!=digest:
+                staged.append((target,data))
+            break
+        else:
+            if unchanged:
+                manifest[code]=old[code]
+                counts[revision(current.get('source',''))]+=1
+                print(f'{code}: keeping last verified version')
+            else:
+                if code in old and target.exists():
+                    raise ValueError(f'{code}: local file changed and no valid source available')
+                missing.append(code)
+    print(f'GLBs: {len(manifest)}, by version: {sorted(counts.items())}, changed: {len(staged)}, cubes: {missing}')
+    if args.check:
+        raise SystemExit(int(bool(staged) or old!=manifest))
+    MODELS.mkdir(exist_ok=True)
+    for target,data in staged:
+        temp=target.with_suffix('.glb.tmp')
+        temp.write_bytes(data)
+        temp.replace(target)
+    if manifest!=old:
+        tmp=META.with_suffix('.json.tmp')
+        tmp.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+        tmp.replace(META)
+    print('Run Godot --headless --path game --import after a change.')
+
+
+if __name__=='__main__':
+    main()

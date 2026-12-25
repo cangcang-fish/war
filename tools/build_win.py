@@ -1,0 +1,159 @@
+"""Stage, export and load-check a clean, offline Windows x64 distribution."""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from run_balance import ROOT, GAME, load
+
+
+VERSION='4.4.1.stable'
+RELEASE='军团征战'
+BUILD=ROOT/'.work/windows'
+FLAGS=(subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if sys.platform=='win32' else 0
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream,'sha256').hexdigest()
+
+
+def templates(source):
+    destination=BUILD/'appdata/Godot/export_templates'/VERSION
+    destination.mkdir(parents=True,exist_ok=True)
+    if (destination/'windows_release_x86_64.exe').exists() and not source:
+        return
+    library=Path(os.environ['APPDATA'])/'Godot/export_templates'/VERSION
+    if not source and (library/'windows_release_x86_64.exe').is_file():
+        for file in library.glob('windows_*_x86_64*.exe'):
+            shutil.copy2(file,destination/file.name)
+        return
+    bundle=Path(source) if source else Path(tempfile.gettempdir())/'survivor-templates.tpz'
+    if not bundle.is_file():
+        raise FileNotFoundError('Provide a Godot 4.4.1 .tpz with --templates, or install its export templates locally.')
+    with zipfile.ZipFile(bundle) as archive:
+        if archive.read('templates/version.txt').decode().strip()!=VERSION: raise ValueError('Different engine version')
+        for name in ['version.txt','windows_release_x86_64.exe','windows_release_x86_64_console.exe',
+                     'windows_debug_x86_64.exe','windows_debug_x86_64_console.exe']:
+            tmp=destination/(name+'.part')
+            with archive.open('templates/'+name) as src, tmp.open('wb') as dst:
+                shutil.copyfileobj(src,dst,1<<20)
+            tmp.replace(destination/name)
+
+
+def call(exe,args,folder,name,workspace,need='',allow_preview=False):
+    logs=workspace/'logs'
+    logs.mkdir(exist_ok=True)
+    log=logs/(name+'.log')
+    # Redirect the complete user profile during QA. No personal save is loaded.
+    env={**os.environ,'APPDATA':str(BUILD/'appdata')}
+    cmd=[str(exe),'--headless','--log-file',str(log),*map(str,args)]
+    with (logs/(name+'.stdout')).open('wb') as f:
+        code=subprocess.call(cmd,cwd=folder,env=env,stdout=f,stderr=subprocess.STDOUT,
+                             creationflags=FLAGS,timeout=1200)
+    txt=log.read_text(encoding='utf-8',errors='replace') if log.exists() else ''
+    lines=txt.splitlines()
+    issues=[]
+    for i,line in enumerate(lines):
+        if line.startswith('SCRIPT ERROR:') or line.startswith('ERROR:'):
+            if 'Failed to read the root certificate store' in line: continue
+            if allow_preview and i+1<len(lines) and 'texture_2d_get' in lines[i+1]: continue
+            issues.append(line)
+    if code or need not in txt or issues:
+        raise RuntimeError(f'{name} code {code}, check {log}\n{issues[:4]}\n'+txt[-600:])
+    print(name,'OK',next((x for x in lines if need and need in x),''),flush=True)
+
+
+def stage(project,profile):
+    for path in (GAME/'core',GAME/'view'):
+        shutil.copytree(path,project/path.name)
+    for key in ['main.gd','main.gd.uid','main.tscn','project.godot','export_presets.cfg']:
+        if (GAME/key).is_file(): shutil.copy2(GAME/key,project/key)
+    preset=project/'export_presets.cfg'
+    cfg=preset.read_text(encoding='utf-8')
+    # The staging tree already contains only the release profile and original.
+    cfg='\n'.join('exclude_filter=""' if x.startswith('exclude_filter=') else x for x in cfg.splitlines())
+    preset.write_text(cfg+'\n',encoding='utf-8')
+    data=project/'data'
+    (data/'profiles').mkdir(parents=True)
+    (data/'baseline').mkdir()
+    for name in ('units','kings','battle','world'):
+        for folder in ('','baseline'):
+            key=Path(folder)/(name+'.json')
+            shutil.copy2(GAME/'data'/key,data/key)
+    for p in {profile,'original'}:
+        shutil.copy2(GAME/'data/profiles'/(p+'.json'),data/'profiles'/(p+'.json'))
+    (data/'active.json').write_text(json.dumps({'profile':profile}),encoding='utf-8')
+    shutil.copy2(GAME/'data/models.json',data/'models.json')
+    models=project/'models'
+    models.mkdir()
+    manifest=load(data/'models.json')
+    for code,entry in manifest.items():
+        if not code.isalnum(): raise ValueError(code)
+        model=GAME/'models'/(code+'.glb')
+        if digest(model)!=entry['sha256']: raise ValueError('Stale '+str(model))
+        shutil.copy2(model,models/model.name)
+        settings=model.with_suffix('.glb.import')
+        if settings.exists(): shutil.copy2(settings,models/settings.name)
+
+
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument('--godot')
+    ap.add_argument('--templates')
+    ap.add_argument('--profile',help='QA only. Published builds always use the active profile.')
+    ap.add_argument('--publish',action='store_true',help='Write to a new local distribution folder. No upload.')
+    ap.add_argument('--name',help='Local folder name, optionally including a version.')
+    opts=ap.parse_args()
+    active=load(GAME/'data/active.json')['profile']
+    profile=opts.profile or active
+    if not profile.isidentifier(): raise ValueError(profile)
+    if opts.publish and profile!=active: raise ValueError('Publish only the active profile')
+    folder=opts.name or f'{RELEASE}_{dt.datetime.now():%Y%m%d_%H%M%S}'
+    if any(c not in '._- ' and not c.isalnum() for c in folder) or '..' in folder or folder in ('','.'):
+        raise ValueError('Invalid build label')
+    editor=Path(opts.godot).resolve() if opts.godot else next((ROOT/'.work/godot441').glob('*console.exe'))
+    BUILD.mkdir(parents=True,exist_ok=True)
+    templates(opts.templates)
+    workspace=Path(tempfile.mkdtemp(prefix='pack_',dir=BUILD))
+    project=workspace/'project'
+    project.mkdir()
+    print('Staging',workspace,profile,flush=True)
+    stage(project,profile)
+    out=workspace/RELEASE
+    out.mkdir()
+    exe=out/(RELEASE+'.exe')
+    pck=exe.with_suffix('.pck')
+    call(editor,['--path',project,'--import'],project,'import',workspace,allow_preview=True)
+    call(editor,['--path',project,'--export-release','Windows Desktop',exe],project,'export',workspace)
+    if not exe.is_file() or not pck.is_file() or pck.stat().st_size<1_000_000: raise RuntimeError('Export incomplete')
+    call(editor,['--path',GAME,'--quit-after','5','--script','res://tests/distribution_notice.gd','--',out/'Godot-LICENSE.txt'],
+         GAME,'license',workspace,'Engine licence notice written')
+    call(exe,['--quit-after','90','--','--verify-package'],out,'release',workspace,f'PACKAGE_OK profile={profile} units=108')
+    if (ROOT/'试玩说明.txt').is_file(): shutil.copy2(ROOT/'试玩说明.txt',out/'试玩说明.txt')
+    checks=out/'SHA256.txt'
+    contents=[p for p in sorted(out.iterdir()) if p.is_file()]
+    checks.write_text(''.join(digest(path)+'  '+path.name+'\n' for path in contents),encoding='utf-8')
+    if opts.publish:
+        dest=ROOT/'发行'/folder
+        archive=dest.with_suffix('.zip') if '.' not in folder else dest.with_name(folder+'.zip')
+        if dest.exists() or archive.exists(): raise FileExistsError(dest)
+        dest.parent.mkdir(exist_ok=True)
+        shutil.copytree(out,dest)
+        for path in contents:
+            if digest(dest/path.name)!=digest(path): raise IOError('Release copy differs')
+        with zipfile.ZipFile(archive,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+            for f in sorted(dest.iterdir()): z.write(f,RELEASE+'/'+f.name)
+        with zipfile.ZipFile(archive) as z:
+            if z.testzip() is not None: raise IOError('Archive verification failed')
+        print('Local release',dest,'archive',archive,archive.stat().st_size)
+    else: print('Verified test build',out)
+
+
+if __name__=='__main__': main()

@@ -1,0 +1,204 @@
+extends "world.gd"
+
+func pact(side):
+	var p=parties[turn]
+	if side<0 or side>=parties.size(): return false
+	if p.ally==side and side>=0:
+		p.ally=-1
+		parties[side].ally=-1
+		p.invited=true
+		note(cfg.races[turn]+" 解除与 "+cfg.races[side]+" 的盟约")
+		return true
+	if p.counter>=0 or parties[side].counter>=0 or side==turn or p.invited or living()<3 or p.ally>=0 or parties[side].ally>=0 or parties[side].out: return false
+	p.invited=true
+	var accept=side==player
+	for i in 4:
+		if i not in [turn,side] and lands(i).size()>=lands(side).size() and not parties[i].out: accept=true
+	if accept:
+		p.ally=side
+		parties[side].ally=turn
+	note(cfg.races[side]+(" 接受了 " if accept else " 拒绝了 ")+cfg.races[turn]+" 的盟约")
+	return accept
+
+func power(army):
+	var n=0.0
+	for g in army: n+=Legion.strength(g,db)
+	return n
+
+func routes():
+	var p=parties[turn]
+	var paths={}
+	paths[p.king]=[]
+	var queue=[p.king]
+	while not queue.is_empty():
+		var k=queue.pop_front()
+		for n in neighbors(k):
+			if cities[n].owner==turn and not paths.has(n):
+				paths[n]=paths[k]+[n]
+				queue.append(n)
+	return paths
+
+func target(betray=false):
+	var p=parties[turn]
+	var strength=power(p.army)
+	var remaining=mini(maxi(0,23-p.army.size()),maxi(int(p.army.is_empty()),int(cards(p)-reserve_count(turn))))
+	for code in p.hand:
+		var used=mini(remaining,int(p.hand[code]))
+		strength+=used*db.units[code].price
+		remaining-=used
+	var strongest=0
+	for i in 4:
+		if i!=turn: strongest=maxi(strongest,lands(i).size())
+	var best={score=-INF,path=[],id=-1,guard=-1,threat=-1.0,guard_path=[]}
+	var paths=routes()
+	# Vary only exact ties in the selected profile. Do not reseed from wall time.
+	var rng=decision_rng(14) if campaign_seed and cfg.ai.get("target_ties",0)>0 else null
+	var tied=0
+	for k in paths:
+		var path=paths[k]
+		var threat=0.0
+		for n in neighbors(k):
+			var c=cities[n]
+			if c.owner==turn or (not betray and c.owner>=0 and c.owner==p.ally): continue
+			var enemy=power(defense(c))
+			threat+=enemy
+			if enemy>strength: continue
+			var score=cfg.ai.get("level_weight",2)*c.level+int((strength-enemy)/cfg.ai.get("power_divisor",100))-path.size()*cfg.ai.get("march_cost",3)
+			if c.owner>=0 and lands(c.owner).size()==strongest: score+=cfg.ai.get("leader_bonus",6)
+			var window=cfg.ai.get("retake_window",0)
+			if window>0:
+				if cycle-p.get("taken",{}).get(str(n),-100)<=window: score-=cfg.ai.retake_cost
+				# Break repeated exchanges by confronting an exposed opposing
+				# commander only when the visible force check already passed.
+				if p.get("repeat_count",0)>0 and c.owner>=0 and parties[c.owner].king==n and cfg.ai.intercept>0:
+					score+=cfg.ai.intercept+int(power(parties[c.owner].army)/cfg.ai.get("power_divisor",100))
+			var pick=score>best.score or (score==best.score and path.size()<best.path.size())
+			if pick: tied=1
+			elif score==best.score and path.size()==best.path.size():
+				tied+=1
+				pick=rng.randi_range(1,tied)==1 if rng else n<best.id
+			if pick:
+				best.score=score
+				best.id=n
+				best.path=path
+		if threat>best.threat:
+			best.threat=threat
+			best.guard=k
+			best.guard_path=path
+	return best
+
+func invitation():
+	if parties[turn].counter>=0 or living()<3 or parties[turn].ally>=0 or parties[turn].invited: return -1
+	var tied=[]
+	var low=21
+	for i in 4:
+		if i==turn or parties[i].out or parties[i].counter>=0 or parties[i].ally>=0: continue
+		var n=lands(i).size()
+		if n<low:
+			low=n
+			tied.clear()
+		if n==low: tied.append(i)
+	if tied.is_empty(): return -1
+	if campaign_seed and cfg.ai.get("invite_ties",0)>0:
+		return tied[decision_rng(11).randi_range(0,tied.size()-1)]
+	return tied[0]
+
+func find_recruit(owned,ranged,budget,rng):
+	var best=0
+	var tied=0
+	var at=-1
+	var code=""
+	for k in owned:
+		var c=cities[k]
+		for u in db.units.values():
+			if u.tier==0 or u.id[0]!=cfg.codes[c.local] or u.tier>c.level or u.price>budget or c.sold.has(u.id): continue
+			var score=u.tier*10+int((u.range>=2)==ranged)
+			if score<best: continue
+			if score>best: tied=0
+			tied+=1
+			if score>best or (campaign_seed!=0 and rng.randi_range(1,tied)==1):
+				best=score
+				at=k
+				code=u.id
+	return [at,code]
+
+# Spend only remaining gold. A stationed army is bought from an owned shop at
+# normal price, is permanently committed, and cannot also be used for offense.
+func fortify(owned,departing=false):
+	var cap=int(cfg.ai.get("front_garrison",0))
+	if cap<=0: return
+	var p=parties[turn]
+	var budget=p.gold-cfg.ai.defense_floor
+	if budget<100: return
+	var rng=decision_rng(12)
+	var vulnerable=[]
+	for k in owned:
+		var city=cities[k]
+		if city.extra.size()>=cap: continue
+		if k==p.king and (not departing or not cfg.ai.get("cover_exit",0)): continue
+		var danger=0.0
+		for j in neighbors(k):
+			var enemy=cities[j].owner
+			if enemy<0 or enemy==turn or enemy==p.ally or parties[enemy].king!=j: continue
+			# An adjacent king and their visible army are public. Hidden cards are never read.
+			danger+=power(parties[enemy].army)
+		var staying=city.fixed+city.extra
+		var deficit=danger*cfg.ai.fortify_ratio-power(staying)
+		if deficit>0: vulnerable.append([deficit,k])
+	vulnerable.sort_custom(func(a,b): return a[0]>b[0] or (a[0]==b[0] and a[1]<b[1]))
+	for item in vulnerable:
+		var city=cities[item[1]]
+		while item[0]>0 and budget>=100 and city.extra.size()<cap:
+			var selection=find_recruit(owned,city.extra.size()%2==0,budget,rng)
+			if selection[0]<0 or not buy(selection[0],selection[1]): return
+			if not station(city.id,selection[1]): return
+			var cost=db.units[selection[1]].price
+			budget-=cost
+			item[0]-=cost
+
+func prepare():
+	var p=parties[turn]
+	for g in p.army: Legion.supply([g],p,db)
+	var owned=lands(turn)
+	var rng=decision_rng(10)
+	var minimum=int(cfg.ai.attack_groups)+reserve_count(turn)+int(cfg.ai.get("siege_retries",2))*int(p.get("losses",0))
+	minimum+=int(cfg.ai.get("escalation",0))*int(p.get("repeat_count",0))
+	minimum=mini(23,minimum)
+	var goal=minimum if target().id>=0 else maxi(minimum,p.army.size()+cards(p)+2)
+	if cfg.ai.get("retake_window",0)>0: goal=mini(23+reserve_count(turn),goal)
+	while p.army.size()+cards(p)<goal:
+		var selection=find_recruit(owned,(p.army.size()+cards(p))%2==1,p.gold,rng)
+		if selection[0]<0 or not buy(selection[0],selection[1]): break
+	if p.ally>=0 and owned.size()>=10:
+		var trial=target(true)
+		if trial.id>=0 and cities[trial.id].owner==p.ally: pact(p.ally)
+	if (living()==2 or cfg.ai.get("prepare_siege",0)>0) and p.get("losses",0)>0 and p.army.size()+cards(p)<minimum:
+		return false
+	var choice=target()
+	if choice.id>=0:
+		if cfg.ai.get("defense_first",0): fortify(owned,true)
+		upgrade(choice.guard)
+		if not cfg.ai.get("defense_first",0): fortify(owned,true)
+		if choice.path.is_empty(): return invade(choice.id)
+	for k in (choice.path if choice.id>=0 else choice.guard_path):
+		if not march(k): break
+	return false
+
+func ai_action():
+	var p=parties[turn]
+	if p.ap<2: return false
+	if p.counter>=0:
+		if p.ally>=0 and cities[p.counter].owner==p.ally: pact(p.ally)
+		return invade(p.counter)
+	return prepare()
+
+func resolve_ai():
+	if not b.begin(): b.winner=1
+	for i in 12000:
+		if b.winner>=0: return finish()
+		b.step()
+	return false
+
+
+
+

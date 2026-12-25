@@ -1,0 +1,529 @@
+extends RefCounted
+
+const Legion = preload("legion.gd")
+const Board = preload("board.gd")
+var save_name = "campaign"
+var b = Board.new()
+var db = b.db
+var cfg = db.world
+var cities = []
+var parties = []
+var player = 0
+var turn = 0
+var cycle = 1
+var attack = {}
+var logbook = []
+var ended = -1
+var autosave = false
+var pending_city = -1
+var last_report = {}
+var last_save_error = ""
+var next_battle_id = 1
+var campaign_seed = 0
+var seats = "HOUE"
+
+# Seed per decision, so saving, replaying or changing a previous battle cannot consume
+# another turn's draw. Seat order is fixed NW/NE/SE/SW even in rotation experiments.
+func decision_rng(stream:int):
+	var rng=RandomNumberGenerator.new()
+	rng.seed=(campaign_seed*1000003+cycle*524287+turn*8191+stream*127)&0x7fffffffffffffff
+	return rng
+
+func configure(preset):
+	if not db.select(preset): return false
+	b.dt=1.0/db.rules.ticks
+	cfg=db.world.duplicate(true)
+	return true
+
+func set_seats(layout):
+	seats=layout
+	cfg=db.world.duplicate(true)
+	for i in 4:
+		var index=db.world.codes.find(seats[i])
+		for key in ["codes","guards","races"]:
+			cfg[key][i]=db.world[key][index]
+		cfg.local[int(cfg.start[i])]=seats[i]
+
+func note(message):
+	logbook.push_front(message)
+	if logbook.size()>6: logbook.pop_back()
+
+func ledger():
+	return {income=0,recruit=0,upgrade=0,supply=0,stationed=0,attacks=0,conquests=0,defenses=0,holds=0,bought={}}
+
+func start(side,match_seed=0,layout="HOUE"):
+	set_seats(layout)
+	campaign_seed=match_seed
+	player=side
+	turn=0
+	cycle=1
+	pending_city=-1
+	last_report={}
+	next_battle_id=1
+	ended=-1
+	attack={}
+	cities.clear()
+	parties.clear()
+	logbook.clear()
+	for i in 4:
+		var army = []
+		for u in db.units.values():
+			if u.tier==1 and u.id[0]==cfg.codes[i]: army.append(b.make_group(u.id))
+		if campaign_seed:
+			var rng=decision_rng(40+i)
+			for j in range(army.size()-1,0,-1):
+				var target=rng.randi_range(0,j)
+				var temp=army[j]
+				army[j]=army[target]
+				army[target]=temp
+		parties.append({army=army,hand={},gold=cfg.gold,ledger=ledger(),taken={},repeat_count=0,king=int(cfg.start[i]),king_slot=-1,ally=-1,invited=false,ap=0,out=false,counter=-1,losses=0})
+	for i in 20:
+		var owner = cfg.start.find(float(i))
+		cities.append({id=i,owner=owner,local=cfg.codes.find(cfg.local[i]),name=cfg.cities[i],level=2 if owner>=0 else 1,fixed=[],extra=[],sold={},up=-1})
+	refresh()
+	open_turn()
+
+func refresh():
+	for c in cities:
+		c.fixed=[]
+		for i in int(c.level):
+			c.fixed.append(b.make_group(cfg.guards[c.local][i],"fixed"))
+		c.sold={}
+
+func lands(side):
+	var list=[]
+	for c in cities:
+		if c.owner==side: list.append(c.id)
+	return list
+
+func neighbors(k):
+	var list=[]
+	for d in [-5,-1,1,5]:
+		var n=k+d
+		if n>=0 and n<20 and (abs(d)==5 or int(n/5.0)==int(k/5.0)): list.append(n)
+	return list
+
+func open_turn():
+	var p = parties[turn]
+	p.ap=cfg.ap
+	p.invited=false
+	var tax=lands(turn).size()*cfg.income
+	p.gold+=tax
+	p.ledger.income+=tax
+
+func next():
+	if not attack.is_empty() or ended>=0: return
+	if parties[turn].counter>=0: eliminate(turn)
+	check_end()
+	if ended>=0:
+		save()
+		return
+	for i in 4:
+		turn=(turn+1)%4
+		if turn==0:
+			cycle+=1
+			refresh()
+		if not parties[turn].out:
+			open_turn()
+			save()
+			return
+
+func can_manage(k):
+	return ended<0 and attack.is_empty() and k>=0 and k<cities.size() and parties[turn].counter<0 and cities[k].owner==turn
+
+func upgrade(k):
+	if not can_manage(k): return false
+	var c=cities[k]
+	var p=parties[turn]
+	if c.owner!=turn or c.up==cycle or c.level>=5 or p.gold<cfg.upgrade[c.level]: return false
+	p.ledger.upgrade+=cfg.upgrade[c.level]
+	p.gold-=cfg.upgrade[c.level]
+	c.up=cycle
+	c.level+=1
+	return true
+
+func buy(k,code):
+	if not can_manage(k) or not db.units.has(code): return false
+	var c=cities[k]
+	var p=parties[turn]
+	var u=db.units[code]
+	if c.owner!=turn or u.tier<1 or u.tier>c.level or code[0]!=cfg.codes[c.local] or p.gold<u.price: return false
+	if u.tier==5:
+		if c.sold.has(code): return false
+		c.sold[code]=cycle
+	p.ledger.recruit+=u.price
+	p.ledger.bought[code]=p.ledger.bought.get(code,0)+1
+	p.gold-=u.price
+	p.hand[code]=p.hand.get(code,0)+1
+	return true
+
+func station(k,code):
+	if not can_manage(k) or not db.units.has(code) or db.units[code].tier==0: return false
+	var p=parties[turn]
+	if cities[k].owner!=turn or p.hand.get(code,0)<1: return false
+	p.hand[code]-=1
+	p.ledger.stationed+=1
+	cities[k].extra.append(b.make_group(code,"extra"))
+	return true
+
+func transfer(k,g):
+	if not can_manage(k): return false
+	var p=parties[turn]
+	if cities[k].owner!=turn or p.king!=k: return false
+	var from = p.army if g.kind=="army" else cities[k].extra
+	if not from.has(g): return false
+	from.erase(g)
+	g.kind="extra" if g.kind=="army" else "army"
+	var dest=p.army if g.kind=="army" else cities[k].extra
+	dest.append(g)
+	return true
+
+func march(k):
+	if not can_manage(k): return false
+	var p=parties[turn]
+	if p.ap<1 or cities[k].owner!=turn or not k in neighbors(p.king): return false
+	p.king=k
+	p.ap-=1
+	return true
+
+func cards(p):
+	var n=0
+	for count in p.hand.values(): n+=count
+	return n
+
+func defense(c):
+	var army=c.fixed+c.extra
+	if c.owner>=0 and parties[c.owner].king==c.id: army+=parties[c.owner].army
+	return army
+
+func king(side):
+	var g=b.make_group(cfg.codes[side]+"K","king")
+	if side==player: g.slot=int(parties[side].get("king_slot",-1))
+	return g
+
+func reserve_count(side):
+	if living()>2:
+		return int(cfg.ai.get("front_reserve",1)) if lands(side).size()>=cfg.ai.get("reserve_threshold",8) else 1
+	return clampi(lands(side).size()-int(cfg.ai.reserve_after),1,int(cfg.ai.reserve_cap))
+
+func deploy_ai(side,army,kind,limit):
+	var p=parties[side]
+	for code in p.hand:
+		while p.hand[code]>0 and army.size()<limit:
+			p.hand[code]-=1
+			army.append(b.make_group(code,kind))
+
+func invade(k):
+	if ended>=0 or not attack.is_empty() or k<0 or k>=cities.size(): return false
+	var c=cities[k]
+	var p=parties[turn]
+	if p.ap<2 or c.owner==turn or (c.owner>=0 and p.ally==c.owner): return false
+	if (p.counter>=0 and k!=p.counter) or (p.counter<0 and not k in neighbors(p.king)): return false
+	if p.army.is_empty() and cards(p)==0: return false
+	save(k)
+	pending_city=-1
+	var reverse = player>=0 and c.owner==player
+	attack={id=next_battle_id,city=k,attacker=turn,defender=c.owner,reverse=reverse,
+		defender_hand=parties[c.owner].hand.duplicate() if c.owner>=0 else {}}
+	next_battle_id+=1
+	var a=[king(turn)]+p.army.duplicate(true)
+	var d=defense(c).duplicate(true)
+	if c.owner>=0 and parties[c.owner].king==k: d.push_front(king(c.owner))
+	if turn!=player: deploy_ai(turn,a,"army",mini(a.size()+maxi(int(p.army.is_empty()),int(cards(p)-reserve_count(turn))),18 if reverse else 24))
+	if c.owner>=0 and c.owner!=player:
+		var limit=18
+		if living()==2:
+			limit=mini(limit,d.size()+reserve_count(c.owner))
+		elif cfg.ai.get("front_response",0)>0:
+			# A relief force may not consume all the cards being saved for a siege.
+			limit=mini(limit,d.size()+int(cfg.ai.front_response))
+		deploy_ai(c.owner,d,"extra",limit)
+	b.defensive=reverse
+	if reverse: b.setup(d,a,parties[player].hand)
+	else: b.setup(a,d,p.hand if turn==player else {})
+	return true
+
+func retreat_from_formation():
+	if attack.is_empty() or turn!=player or b.running: return false
+	# A summoned troop remains an army unit. Canceling an order must not discard
+	# its paid card or spend a remote defender's cards without a fight.
+	var p=parties[player]
+	p.army=[]
+	for g in b.groups:
+		if g.team!=0: continue
+		if g.kind=="king": p.king_slot=g.slot
+		else: p.army.append(g)
+	if attack.defender>=0:
+		parties[attack.defender].hand=attack.defender_hand
+	attack={}
+	save()
+	return true
+
+func collect_report():
+	var friendly=[]
+	var losses=[0,0]
+	for g in b.groups:
+		if g.kind=="king":
+			if g.team==0: parties[player].king_slot=g.slot
+			continue
+		losses[g.team]+=g.hp.size()-g.live
+		if g.team==0:
+			friendly.append({id=g.id,code=g.code,start=g.hp.size(),remaining=g.live,
+				xp=g.xp,replaced=g.removed,kind=g.kind,fought=g.fought,entered=g.entered})
+	last_report={id=attack.id,city=attack.city,cycle=cycle,defense=attack.reverse,winner=b.winner,
+		seconds=b.tick*b.dt,losses=losses,groups=friendly}
+
+func complete_report(retained):
+	var index={}
+	for g in retained: index[g.id]=g
+	for line in last_report.groups:
+		var g=index.get(line.id)
+		if g==null: continue
+		line.final=g.code
+		line.count=g.hp.size()
+		line.new_xp=g.xp
+		line.health=Legion.health(g)
+		line.cost=0 if g.kind=="fixed" else Legion.cost(g,db)
+
+func finish():
+	if attack.is_empty() or b.winner<0: return false
+	var c=cities[attack.city]
+	var p=parties[turn]
+	var old=c.owner
+	var participating=player>=0 and (turn==player or attack.reverse)
+	if participating: collect_report()
+	var results=Legion.resolve(b)
+	if participating: complete_report(results[0])
+	if attack.reverse: results.reverse()
+	p.army=results[0]
+	for g in p.army: g.kind="army"
+	c.extra=[]
+	c.fixed=[]
+	if old>=0 and parties[old].king==c.id: parties[old].army=[]
+	for g in results[1]:
+		if g.kind=="fixed": c.fixed.append(g)
+		elif g.kind=="army": parties[old].army.append(g)
+		else:
+			g.kind="extra"
+			c.extra.append(g)
+	p.ap-=2
+	p.ledger.attacks+=1
+	if old>=0: parties[old].ledger.defenses+=1
+	if b.winner==int(attack.reverse):
+		p.ledger.conquests+=1
+		# Stable string keys survive a JSON round trip. Only the faction's
+		# own captures are remembered for selecting a different front.
+		if not p.has("taken"): p.taken={}
+		var gap=cycle-int(p.taken.get(str(c.id),-100))
+		p.taken[str(c.id)]=cycle
+		p.repeat_count=mini(4,int(p.get("repeat_count",0))+1) if gap<=cfg.ai.get("retake_window",0) else 0
+		p.losses=0
+		p.king=c.id
+		p.counter=-1
+		c.owner=turn
+		# Upgrade limits are per owner's turn. The V shop quota stays with the
+		# city until refresh(), even if this is the second conquest this round.
+		c.up=-1
+		note(cfg.races[turn]+" 占领 "+c.name)
+		if old>=0: retreat(old,c.id)
+	else:
+		if old>=0: parties[old].ledger.holds+=1
+		p.losses=mini(5,int(p.get("losses",0))+1)
+		note(c.name+" 守住了进攻")
+		if p.counter>=0: eliminate(turn)
+	attack={}
+	check_end()
+	save()
+	return true
+
+func retreat(side,k):
+	var p=parties[side]
+	if p.king!=k: return
+	var owned=lands(side)
+	if owned.is_empty():
+		if cards(p)>0 or not p.army.is_empty(): p.counter=k
+		else: eliminate(side)
+		return
+	var best=100
+	for n in owned:
+		var dist=absi(n%5-k%5)+absi(int(n/5)-int(k/5))
+		if dist<best:
+			best=dist
+			p.king=n
+
+func eliminate(side):
+	var p=parties[side]
+	if p.ally>=0: parties[p.ally].ally=-1
+	p.ally=-1
+	p.out=true
+	p.counter=-1
+
+func living():
+	var count=0
+	for p in parties:
+		if not p.out: count+=1
+	return count
+
+func check_end():
+	if living()<=2:
+		for p in parties: p.ally=-1
+	if player>=0 and parties[player].out: ended=4
+	for i in 4:
+		if lands(i).size()==20 and living()==1: ended=i
+
+func save(upcoming=-1):
+	if not autosave or not attack.is_empty(): return
+	last_save_error=""
+	var state={version=2,pending=upcoming,report=last_report,next_battle=next_battle_id,profile=db.profile,seed=campaign_seed,seats=seats,player=player,cycle=cycle,turn=turn,cities=cities,parties=parties,serial=b.serial,logbook=logbook,ended=ended}
+	var f=FileAccess.open("user://"+save_name+".json.tmp",FileAccess.WRITE)
+	if not f:
+		last_save_error="存档目录不可写"
+		return
+	f.store_string(JSON.stringify(state,"",false,true))
+	f.flush()
+	var ok=f.get_error()==OK
+	f.close()
+	if not ok:
+		last_save_error="存档写入失败"
+		return
+	var dir=DirAccess.open("user://")
+	if dir.file_exists(save_name+".json"):
+		if dir.rename(save_name+".json",save_name+".bak")!=OK:
+			last_save_error="存档备份失败"
+			return
+	if dir.rename(save_name+".json.tmp",save_name+".json")!=OK:
+		last_save_error="保存失败，保留了上一份存档"
+
+func integer_between(value,low,high=9007199254740991):
+	return (value is int or value is float) and is_finite(value) and value==floor(value) and value>=low and value<=high
+
+func valid_inventory(stock,library):
+	if not stock is Dictionary: return false
+	for code in stock:
+		if not library.has(code) or library[code].tier==0 or not integer_between(stock[code],0): return false
+	return true
+
+func valid_report(report,library):
+	if not report is Dictionary: return false
+	if report.is_empty(): return true
+	if not report.has_all(["id","city","cycle","defense","winner","seconds","losses","groups"]): return false
+	if not integer_between(report.city,0,19) or not integer_between(report.winner,0,2): return false
+	if not integer_between(report.cycle,1) or not integer_between(report.id,1) or not report.defense is bool: return false
+	if not (report.seconds is float or report.seconds is int) or report.seconds<0: return false
+	if not report.losses is Array or report.losses.size()!=2 or not report.groups is Array: return false
+	for n in report.losses:
+		if not integer_between(n,0): return false
+	for row in report.groups:
+		if not row is Dictionary or not row.has_all(["id","code","start","remaining","kind","replaced","fought","entered"]): return false
+		if not library.has(row.code) or not integer_between(row.id,1): return false
+		if not integer_between(row.start,1,library[row.code].count) or not integer_between(row.remaining,0,row.start): return false
+		if row.has("final"):
+			if not library.has(row.final) or not row.has_all(["count","new_xp","cost"]): return false
+			if not integer_between(row.count,1,library[row.final].count) or not integer_between(row.new_xp,0) or not integer_between(row.cost,0): return false
+	return true
+
+func validate_state(state,library):
+	if not state is Dictionary or not integer_between(state.get("version"),1,2): return false
+	for key in ["cycle","turn","player","serial","ended","cities","parties","logbook"]:
+		if not state.has(key): return false
+	if not state.cities is Array or not state.parties is Array or not state.logbook is Array: return false
+	if state.cities.size()!=20 or state.parties.size()!=4: return false
+	if not integer_between(state.turn,0,3) or not integer_between(state.player,0,3): return false
+	if not integer_between(state.ended,-1,4) or not integer_between(state.cycle,1) or not integer_between(state.serial,1): return false
+	if not integer_between(state.get("seed",0),0,1073741823) or not integer_between(state.get("pending",-1),-1,19): return false
+	if not integer_between(state.get("next_battle",1),1) or not valid_report(state.get("report",{}),library): return false
+	for entry in state.logbook:
+		if not entry is String: return false
+	var order=state.get("seats","HOUE")
+	if not order is String or order.length()!=4: return false
+	for race in ["H","O","U","E"]:
+		if not order.contains(race): return false
+	var seen={}
+	var lists=[]
+	for i in 20:
+		var c=state.cities[i]
+		if not c is Dictionary or not c.has_all(["id","owner","local","level","name","up","sold","extra","fixed"]): return false
+		if c.id!=i or not integer_between(c.owner,-1,3) or not integer_between(c.level,1,5) or not integer_between(c.local,0,3): return false
+		if not integer_between(c.up,-1,state.cycle) or not c.name is String or not valid_inventory(c.sold,library): return false
+		lists.append([c.extra,"extra"])
+		lists.append([c.fixed,"fixed"])
+	for i in 4:
+		var p=state.parties[i]
+		if not p is Dictionary or not p.has_all(["king","ally","counter","ap","gold","army","hand","out","invited"]): return false
+		if not integer_between(p.king,0,19) or not integer_between(p.ally,-1,3) or p.ally==i or not integer_between(p.gold,0): return false
+		if not integer_between(p.counter,-1,19) or not integer_between(p.ap,0,2) or not integer_between(p.get("king_slot",-1),-1,47): return false
+		if not p.out is bool or not p.invited is bool or not valid_inventory(p.hand,library): return false
+		if not integer_between(p.get("losses",0),0,5) or not integer_between(p.get("repeat_count",0),0,4): return false
+		var taken=p.get("taken",{})
+		if not taken is Dictionary: return false
+		for key in taken:
+			if not key.is_valid_int() or not integer_between(key.to_int(),0,19) or not integer_between(taken[key],1,state.cycle): return false
+		if p.has("ledger"):
+			if not p.ledger is Dictionary or not valid_inventory(p.ledger.get("bought"),library): return false
+			for item in ledger():
+				if item!="bought" and not integer_between(p.ledger.get(item),0): return false
+		lists.append([p.army,"army"])
+	for i in 4:
+		var p=state.parties[i]
+		if p.ally>=0 and state.parties[int(p.ally)].ally!=i: return false
+	if state.get("pending",-1)>=0:
+		var p=state.parties[int(state.turn)]
+		var k=int(state.pending)
+		var city=state.cities[k]
+		if city.owner==state.turn or (city.owner>=0 and p.ally==city.owner) or p.ap<2 or p.out or state.ended>=0: return false
+		if (p.counter>=0 and k!=p.counter) or (p.counter<0 and k not in neighbors(int(p.king))): return false
+	for entry in lists:
+		var army=entry[0]
+		if not army is Array: return false
+		for g in army:
+			if not g is Dictionary or not g.has_all(["id","code","kind","xp","hp","slot"]): return false
+			if not library.has(g.code) or not integer_between(g.id,1,state.serial) or seen.has(g.id) or g.kind!=entry[1]: return false
+			if not integer_between(g.slot,-1,53) or not integer_between(g.xp,0,5): return false
+			seen[g.id]=true
+			var u=library[g.code]
+			if u.tier<=0 or not g.hp is Array or g.hp.is_empty() or g.hp.size()>u.count: return false
+			for hp in g.hp:
+				if not integer_between(hp,1,u.hp): return false
+	return true
+
+func restore():
+	for path in ["user://"+save_name+".json","user://"+save_name+".bak","user://"+save_name+".json.tmp"]:
+		if not FileAccess.file_exists(path): continue
+		var parser=JSON.new()
+		if parser.parse(FileAccess.get_file_as_string(path))!=OK: continue
+		var state=parser.data
+		if not state is Dictionary: continue
+		var profile=state.get("profile","original")
+		if not profile is String: continue
+		var candidate=preload("catalog.gd").new("original")
+		if not candidate.select(profile) or not validate_state(state,candidate.units): continue
+		if not configure(profile): continue
+		set_seats(state.get("seats","HOUE"))
+		campaign_seed=int(state.get("seed",0))
+		pending_city=int(state.get("pending",-1))
+		last_report=state.get("report",{})
+		next_battle_id=int(state.get("next_battle",1))
+		player=int(state.player)
+		cycle=int(state.cycle)
+		turn=int(state.turn)
+		cities=state.cities
+		parties=state.parties
+		b.serial=int(state.serial)
+		ended=int(state.ended)
+		logbook=state.logbook
+		for c in cities:
+			for key in ["id","owner","local","level","up"]: c[key]=int(c[key])
+		for p in parties:
+			if not p.has("ledger"): p.ledger=ledger()
+			for key in ["king","ap","ally","counter","gold"]: p[key]=int(p[key])
+		attack={}
+		if not path.ends_with(".json"): note("已从上一次完整存档恢复")
+		return true
+	return false
+
+
+
+
+
+
+

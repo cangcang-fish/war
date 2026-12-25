@@ -1,0 +1,31 @@
+# Local engines, numerical run workspaces and binary releases
+/.work/
+/bench/
+/发行/
+/optix7cache.db*
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+*.bak
+*.translation
+*.csv.import
+.DS_Store
+Thumbs.db
+# Private keys, environment and engine access settings
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+export_credentials.cfg
+# Keep authoring deliveries intact and external. Runtime imports are in game/models.
+/模型交付/
+/美术试制/
+/美术方向对照/
+/设计交付/
+/*.zip
+/game/models/*_v2_Atlas.png*
+/game/models/*.png
+/game/models/*.png.import

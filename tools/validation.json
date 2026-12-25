@@ -1,0 +1,10 @@
+{
+  "duel":      {"seed": 73194573, "rounds": 6},
+  "swap":      {"seed": 28479217, "rounds": 96},
+  "mixed":     {"seed": 81962291, "rounds": 240},
+  "kings":     {"seed": 46978361, "rounds": 64},
+  "promotion": {"seed": 32051843, "rounds": 6},
+  "budget":    {"seed": 96807473, "rounds": 128},
+  "fixed":     {"seed": 74150387, "rounds": 320, "cap": 150},
+  "rotate":    {"seed": 68097143, "rounds": 8, "cap": 150}
+}

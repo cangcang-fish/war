@@ -1,0 +1,109 @@
+extends SceneTree
+func _initialize():
+	check.call_deferred()
+
+func check():
+	var game=preload("../main.gd").new()
+	root.add_child(game)
+	game.set_process(false)
+	assert(game.b.counts==[50,50] and game.portraits.cache.size()==7)
+	var first=game.portraits.cache.H11
+	game.observe(19)
+	assert(game.field.highlight==game.b.owner(19) and game.hint.text.contains("D3"))
+	game.observe(-1)
+	assert(game.field.highlight==-1)
+	game.set_speed(2)
+	game.start_drag("H11")
+	game.point(0)
+	assert(game.b.rate()==.5)
+	var escape=InputEventKey.new()
+	escape.pressed=true
+	escape.keycode=KEY_ESCAPE
+	game._input(escape)
+	assert(game.b.hand.H11==3 and game.b.rate()==2 and not game.b.dragging)
+	assert(game.portraits.cache.H11==first)
+	game.toggle_model()
+	assert(not game.field.detailed and game.field.models.used.is_empty())
+	game.toggle_model()
+	assert(game.field.detailed and game.field.models.used.size()==100)
+	game.exercise(true)
+	assert(game.b.counts==[250,250])
+	game.exercise(false,true)
+	var b=game.b
+	assert(b.swap(19,51))
+	game.begin()
+	assert(b.counts==[50,50])
+	game.toggle_pause()
+	game.start_drag("H11")
+	game.point(11)
+	var e=InputEventMouseButton.new()
+	e.button_index=MOUSE_BUTTON_LEFT
+	e.position=game.ui.cell_center(11)
+	game._input(e)
+	assert(b.hand.H11==2 and b.paused and b.counts[0]==64)
+	game.start_drag("H11")
+	game.point(12)
+	e.position=game.ui.cell_center(12)
+	game._input(e)
+	assert(b.hand.H11==2 and b.paused and not b.dragging)
+	for s in b.alive:
+		if s.id<100: continue
+		for t in b.alive:
+			if t!=s: assert(s.pos.distance_to(t.pos)>=0.15599)
+	game.menu()
+	game.toggle_preset()
+	assert(game.new_preset=="original")
+	game.open_atlas()
+	assert(game.atlas.db.profile=="original")
+	game.atlas.close()
+	game.toggle_preset()
+	assert(game.new_preset==game.default_preset)
+	game.w.autosave=false
+	game.w.start(0)
+	game.proceed()
+	game.show_ledger()
+	assert(game.mode=="ledger")
+	game.map_ui()
+	game.select(0,1)
+	game.recruit("H11")
+	game.select(0,2)
+	game.recruit("H11")
+	game.select(0,0)
+	assert(game.w.cities[0].extra.size()==1)
+	game.select(1,0)
+	game.invade()
+	game.cancel_orders()
+	assert(game.mode=="map" and game.w.parties[0].ap==2)
+	game.select(1,0)
+	game.invade()
+	game.begin()
+	game.fast_forward()
+	while game.mode=="resolving": game._process(0.016)
+	assert(game.mode=="map" and game.w.parties[0].king==1)
+	game.show_report()
+	assert(game.mode=="report" and game.w.last_report.groups.size()==4)
+	game.map_ui()
+	game.end_turn()
+	for j in 2000:
+		if game.mode=="invite": game.answer(false)
+		elif game.mode=="battle": game.fast_forward()
+		elif game.mode=="map": break
+		else: game._process(0.016)
+	assert(game.mode=="map" and game.w.cycle==2)
+	var save=game.w.save_name
+	game.w.save_name="test_full_round"
+	game.w.autosave=true
+	game.w.save()
+	var cycle=game.w.cycle
+	var gold=game.w.parties[0].gold
+	game.menu()
+	game.resume()
+	assert(game.mode=="map" and game.w.cycle==cycle and game.w.parties[0].gold==gold)
+	game.show_ledger()
+	game.map_ui()
+	game.show_report()
+	game.map_ui()
+	game.w.autosave=false
+	game.w.save_name=save
+	print("headless UI, GLB cards, tracking, drag cancellation, report, ledger, save and full round OK")
+	quit()

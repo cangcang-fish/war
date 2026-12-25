@@ -1,0 +1,185 @@
+extends Node
+# Uses actual battle models and clips. Opening the atlas never touches board or campaign state.
+signal closed
+const HUD=preload("hud.gd")
+const GOLD=HUD.GOLD
+const PALE=HUD.PALE
+const MUTED=HUD.MUTED
+const ICE=HUD.ICE
+const EDGE=Color("446073")
+const DEEP=Color("102435")
+const ACTIVE=Color("17615e")
+const SIDES="HOUE"
+const CLIPS=["Move","Attack","Death"]
+const ACTIONS=["行进","攻击","阵亡"]
+var field
+var ui
+var db
+var original=preload("../core/catalog.gd").new("original")
+var current="H11"
+var action=0
+var complete=false
+var playing=true
+var clock=0.0
+var heading=-0.45
+var view_transform
+var view_size
+var marker
+var time_label
+var rotating=false
+
+func open(stage,hud,catalog):
+	field=stage
+	ui=hud
+	db=catalog
+	view_transform=field.camera.transform
+	view_size=field.camera.size
+	field.batches.ground.visible_instance_count=0
+	field.show()
+	field.models.clear()
+	field.camera.size=5.8
+	select(current)
+
+func close():
+	field.models.clear()
+	field.batches.ground.visible_instance_count=field.batches.ground.get_meta("used")
+	field.batches.units.visible_instance_count=0
+	field.camera.transform=view_transform
+	field.camera.size=view_size
+	rotating=false
+	closed.emit()
+
+func select(code):
+	current=code
+	clock=0.0
+	rotating=false
+	field.models.clear()
+	make_ui()
+	platform()
+	advance(0)
+
+func choose_race(index):
+	var prefix=SIDES[index]
+	select(prefix+"11")
+
+func choose_action(i):
+	action=i
+	clock=0.0
+	playing=true
+	make_ui()
+	advance(0)
+
+func toggle_count():
+	complete=not complete
+	select(current)
+
+func toggle_play():
+	playing=not playing
+	make_ui()
+	advance(0)
+
+func make_ui():
+	ui.clean()
+	var u=db.units[current]
+	var code=current[0]
+	var idx=SIDES.find(code)
+	var meta=field.models.manifest.get(current,{})
+	ui.rect(0,0,1440,87,HUD.INK,EDGE,0)
+	ui.rect(0,86,384,814,DEEP,EDGE,0)
+	ui.rect(1056,86,384,814,DEEP,EDGE,0)
+	ui.label("军团图鉴",24,13,187,56,31,GOLD,0)
+	ui.label("四族军团   /   32 条路线   /   108 种形态",198,15,453,54,18,MUTED,0)
+	ui.label("当前数值  ·  "+db.profile_name,794,15,446,54,18,ICE,2)
+	ui.button("返 回",1265,16,148,52,close,ACTIVE,GOLD)
+	for i in 4:
+		ui.button(db.world.races[i],14+i*89,110,82,43,choose_race.bind(i),HUD.SHADES[i],GOLD if i==idx else PALE,17)
+	ui.label("晋升路线",20,171,108,34,16,MUTED,0)
+	for j in 5:
+		ui.label(["Ⅰ","Ⅱ","Ⅲ","Ⅳ","Ⅴ"][j],103+53*j,170,46,32,16,MUTED)
+	for i in 8:
+		var route=code+str(i+1)
+		var first=db.units.get(route+"1",db.units.get(route+"2"))
+		var active=current.left(2)==route
+		var y=213+i*76
+		ui.rect(13,y-3,356,63,Color("203b50") if active else Color("132b3e"))
+		ui.label(first.line,21,y+2,76,49,18,GOLD if active else PALE,0)
+		for j in range(1,6):
+			var key=route+str(j)
+			if db.units.has(key):
+				var btn=ui.button(key,102+(j-1)*53,y+5,47,45,select.bind(key),ACTIVE if key==current else Color("203c52"),GOLD if key==current else PALE,15)
+				btn.tooltip_text=db.units[key].name
+			else: ui.label("·",103+(j-1)*53,y+4,46,44,20,EDGE)
+	ui.label("点编号查看模型与属性",16,838,350,38,16,MUTED)
+	ui.label(meta.get("name",u.name),396,107,648,64,36,GOLD)
+	ui.label("%s    /    %s    /    第 %d 阶    /    %s"%[current,u.race,u.tier,u.role],394,176,652,32,18,PALE)
+	ui.label("按住模型左右拖动可旋转",393,657,654,31,15,MUTED)
+	ui.rect(440,710,560,5,Color("25435b"))
+	marker=ui.rect(440,708,4,9,GOLD)
+	if action==1 and meta.has("seconds"):
+		var x=440+560*meta.hit/meta.seconds.Attack
+		ui.rect(x-1,701,2,23,HUD.PINK)
+	time_label=ui.label("",415,729,610,35,17,ICE)
+	for i in 3:
+		ui.button(ACTIONS[i],415+i*121,783,112,55,choose_action.bind(i),ACTIVE if action==i else Color("203c54"),GOLD if action==i else PALE)
+	ui.button("暂停" if playing else "播放",778,783,112,55,toggle_play)
+	ui.button("单兵" if complete else "满编",899,783,121,55,toggle_count)
+	ui.label("兵种属性",1081,107,310,47,23,GOLD,0)
+	ui.label("当前",1226,166,86,36,16,ICE)
+	ui.label("原案",1332,166,80,36,16,MUTED)
+	var orig=original.units[current]
+	var rows=[["编制",u.count,orig.count],["生命",u.hp,orig.hp],["基础攻击",u.atk,orig.atk],["伤害系数",u.damage,orig.damage],["护甲",u.armor,orig.armor],["攻击间隔 / 秒",u.interval,orig.interval],["射程 / 格",u.range,orig.range],["移速 / 格",u.speed,orig.speed],["招募 / 金",u.price,orig.price]]
+	for i in rows.size():
+		var y=208+i*44
+		var r=rows[i]
+		if i%2==0: ui.rect(1071,y,353,42,Color("172e41"))
+		ui.label(r[0],1083,y,151,42,17,PALE,0)
+		ui.label(str(r[1]),1228,y,85,42,17,ICE if r[1]!=r[2] else PALE)
+		ui.label(str(r[2]),1324,y,93,42,17,MUTED)
+	for i in 2:
+		var y=629+123*i
+		ui.label("技能" if i==0 else "索敌偏好",1081,y,332,34,18,GOLD,0)
+		var line=ui.label(u.skill if i==0 else u.behavior,1082,y+34,326,77,17,PALE,0)
+		line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		line.vertical_alignment=VERTICAL_ALIGNMENT_TOP
+
+func platform():
+	field.camera.rotation_degrees.x=-46 if complete else -30
+	field.camera.position=Vector3(0,0.38 if complete else 0.75,0)+field.camera.basis.z*12
+	field.batches.units.visible_instance_count=0
+	var size=3.12 if complete else 2.6
+	for i in 3:
+		var c=[Color("203949"),Color("8d7542"),Color("34545b")][i]
+		field.box("units",Vector3(0,-0.27+i*0.1,0),Vector3(size-i*0.11,0.12,size-i*0.11),c)
+	if not field.models.manifest.has(current):
+		field.box("units",Vector3(0,.65,0),Vector3.ONE*1.3,ICE)
+
+func advance(delta):
+	if not field.models.manifest.has(current): return
+	var meta=field.models.manifest[current]
+	var clip=CLIPS[action]
+	var length=meta.seconds[clip]
+	if playing: clock=fmod(clock+delta,length+(0.7 if action==2 else 0.0))
+	var t=minf(clock,length)
+	var n=int(db.units[current].count) if complete else 1
+	var width=ceili(sqrt(n))
+	var rows=ceili(float(n)/width)
+	var gap=2.65/width
+	var size=gap/0.24 if complete else 9.7
+	for i in n:
+		var row=int(i/width)
+		var cols=mini(width,n-row*width)
+		var p=Vector3(i%width-(cols-1)*0.5,0,row-(rows-1)*0.5)*gap
+		field.models.draw_model(i,current,p,heading,clip,t,size)
+	marker.position.x=440+556*t/length
+	time_label.text=("%.2f / %.2f 秒"%[t,length])+("      命中标记 %.2f 秒"%meta.hit if action==1 else "")
+
+func handle(event):
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode==KEY_ESCAPE: close()
+		if event.keycode==KEY_SPACE: toggle_play()
+	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		rotating=event.pressed and Rect2(385,206,670,450).has_point(event.position)
+	elif event is InputEventMouseMotion and rotating:
+		heading+=event.relative.x*0.01
+		advance(0)
+

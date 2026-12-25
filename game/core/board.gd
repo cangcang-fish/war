@@ -1,0 +1,196 @@
+extends "battle.gd"
+
+var serial = 0
+var groups = []
+var slots = {}
+var queues = [[],[]]
+var hand = {}
+var running = false
+var paused = false
+var speed = 1.0
+var dragging = false
+var flashes = []
+var defensive = false
+
+
+func make_group(code,kind="army"):
+	serial+=1
+	var u = db.units[code]
+	var hp = []
+	hp.resize(int(u.count))
+	hp.fill(int(u.hp))
+	return {id=serial,code=code,hp=hp,xp=0,kind=kind,slot=-1}
+
+func legal(slot,team=0):
+	if slot<0: return false
+	if team==1: return slot<48 and slot%8>=5
+	return slot<54 and (slot>=48 or slot%8<4)
+
+func order(team):
+	var result = []
+	for x in ([3,2,1,0] if team==0 else [5,6,7]):
+		for y in [2,3,1,4,0,5]: result.append(y*8+x)
+	if team==0:
+		for y in 6: result.append(48+y)
+	return result
+
+func setup(left,right,cards):
+	reset()
+	groups.clear()
+	slots.clear()
+	queues = [[],[]]
+	hand = cards
+	aura = ["",""]
+	flashes.clear()
+	running = false
+	paused = false
+	dragging = false
+	speed = 1.0
+	for team in 2:
+		var army = left if team==0 else right
+		var places = order(team)
+		for g in army:
+			serial = maxi(serial,int(g.id))
+			if g.kind=="king": aura[team]=g.code
+			var slot = int(g.slot)
+			if not legal(slot,team) or slots.has(slot) or (g.kind=="king" and slot>=48):
+				slot = -1
+				for k in places:
+					if not slots.has(k):
+						slot = k
+						break
+			register(g,team,slot)
+
+func register(g,team,slot):
+	g.merge({team=team,slot=slot,removed=false,fought=false,late=false,live=g.hp.size(),entered=false},true)
+	groups.append(g)
+	if slot<0: queues[team].append(g)
+	else: slots[slot]=g
+
+func swap(a,b):
+	if running or not slots.has(a) or not legal(a) or not legal(b): return false
+	var first = slots[a]
+	var second = slots.get(b)
+	if (first.kind=="king" and b>=48) or (second and second.kind=="king" and a>=48): return false
+	slots.erase(a)
+	if second:
+		second.slot = a
+		slots[a] = second
+	first.slot = b
+	slots[b] = first
+	return true
+
+func owner(k):
+	return slots[k].id if slots.has(k) else -1
+
+func drop(code,k,expected):
+	if not db.units.has(code) or db.units[code].tier==0: return false
+	if winner>=0 or not legal(k) or hand.get(code,0)<1 or owner(k)!=expected: return false
+	if slots.has(k):
+		if not running or k>=48 or slots[k].kind=="king": return false
+		slots[k].removed = true
+		slots[k].slot = -1
+	hand[code]-=1
+	var g = make_group(code,"extra" if defensive else "army")
+	register(g,0,k)
+	if running:
+		g.late=true
+		if k<48: deploy(g)
+		else: reinforce()
+	return true
+
+func deploy(g):
+	if g.entered: return
+	g.entered = true
+	var center = Vector2(g.slot%8+0.5,(int(g.slot)>>3)+0.5)
+	spawn(g.team,g.code,center,g)
+	if tick>0 or g.late: flashes.append([center,tick])
+
+func vacancies():
+	var empty = []
+	for y in 6:
+		for x in [3,2,1,0]:
+			if not slots.has(y*8+x): empty.append(y*8+x)
+	return empty
+
+# Build the same two-pass assignment for hover previews and actual deployment.
+func reserve_plan(extra=-1):
+	var waiting=[]
+	for r in range(48,54):
+		if slots.has(r) or r==extra: waiting.append(r)
+	var empty=vacancies()
+	var plan={}
+	for exact in [true,false]:
+		for k in empty:
+			if plan.values().has(k): continue
+			var best=-1
+			var gap=7
+			for r in waiting:
+				var d=absi(r-48-(k>>3))
+				if d<gap and (not exact or d==0):
+					gap=d
+					best=r
+			if best>=0:
+				plan[best]=k
+				waiting.erase(best)
+	return plan
+
+func reinforce():
+	while true:
+		while not queues[0].is_empty():
+			var spot = -1
+			for k in range(48,54):
+				if not slots.has(k):
+					spot = k
+					break
+			if spot<0: break
+			var next = queues[0].pop_front()
+			next.slot = spot
+			slots[spot] = next
+		var plan=reserve_plan()
+		for r in plan:
+			var g=slots[r]
+			slots.erase(r)
+			g.slot=plan[r]
+			slots[g.slot]=g
+			deploy(g)
+		if plan.is_empty() or queues[0].is_empty(): break
+	if not queues[1].is_empty():
+		for k in order(1):
+			if not slots.has(k):
+				var g = queues[1].pop_front()
+				g.slot = k
+				slots[k] = g
+				deploy(g)
+				if queues[1].is_empty(): break
+
+func begin():
+	if running: return false
+	var can = false
+	for g in groups:
+		if g.team==0 and g.kind!="king": can=true
+	if not can: return false
+	running = true
+	for g in groups:
+		if g.slot>=0 and g.slot<48: deploy(g)
+	reinforce()
+	evaluate()
+	return true
+
+func rate():
+	if paused or not running or winner>=0: return 0.0
+	return 0.5 if dragging else speed
+
+func evaluate():
+	while not flashes.is_empty() and (tick-flashes[0][1])*dt>0.2: flashes.pop_front()
+	if not casualties:
+		super.evaluate()
+		return
+	var changed = false
+	for g in groups:
+		if g.live==0 and g.kind!="king" and g.slot>=0 and owner(g.slot)==g.id:
+			slots.erase(g.slot)
+			g.slot = -1
+			changed = true
+	if changed: reinforce()
+	super.evaluate()
