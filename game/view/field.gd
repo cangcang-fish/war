@@ -4,6 +4,15 @@ const GOLD = Color("ffe684")
 const BLUE = Color("20baf1")
 const RED = Color("f65033")
 var models = preload("models.gd").new()
+var ox_wave = preload("ox_wave.gd").new()
+var ox_contacts = {}
+# Ground projection of the lowest axe edge at contact, in GLB metres.
+const OX_EDGE = {
+	"O82":Vector3(2.0863,0,.6615),
+	"O83":Vector3(2.1695,0,.6920),
+	"O84":Vector3(2.2599,0,.7282)
+}
+const OX_RADIUS = .285
 var detailed = true
 var health_bars = false
 var show_effects = true
@@ -12,9 +21,11 @@ var batches = {}
 var cube = BoxMesh.new()
 var mat = StandardMaterial3D.new()
 var camera = Camera3D.new()
+var road = Node3D.new()
 
 func _ready():
 	add_child(models)
+	add_child(ox_wave)
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.92
 	cube.material = mat
@@ -24,18 +35,19 @@ func _ready():
 	camera.rotation_degrees.x = -65
 	camera.position = Vector3(3.5,0,3.45)+camera.basis.z*14
 	var sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52,-38,0)
-	sun.light_energy = 1.1
-	sun.light_color = Color("fff0d8")
+	sun.rotation_degrees = Vector3(-48,-121,0)
+	sun.light_energy = 1.28
+	sun.light_color = Color("ffe1bd")
 	sun.shadow_enabled = true
 	add_child(sun)
 	var env = Environment.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("e3efff")
-	env.ambient_light_energy = 0.65
+	env.ambient_light_color = Color("b5c5ed")
+	env.ambient_light_energy = 0.54
 	camera.environment = env
 	build("ground",12000)
 	build("units",2048)
+	add_child(road)
 	terrain()
 	batches.ground.set_meta("used",batches.ground.visible_instance_count)
 
@@ -64,6 +76,65 @@ func box(key,pos,size,color,yaw=0.0):
 	mm.visible_instance_count = i+1
 
 func terrain():
+	# The stone road is scenery only. The deployment grid still uses world units.
+	var path="res://art/dusk/OldRoad.glb"
+	if ResourceLoader.exists(path):
+		var stage=load(path).instantiate()
+		road.add_child(stage)
+		stage.position=Vector3(3.5,0,3)
+		for mesh in stage.find_children("*","MeshInstance3D",true,false):
+			var surface=mesh.get_active_material(0)
+			if not surface is BaseMaterial3D: continue
+			surface.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			surface.metallic_specular=0.04
+			if mesh.name=="Causeway":
+				surface.albedo_color=Color(0.55,0.61,0.71)
+			else:
+				surface.vertex_color_use_as_albedo=true
+				surface.albedo_color=Color(1.55,1.73,1.96)
+			if mesh.name=="Trunks" or mesh.name=="Canopy":
+				mesh.scale=Vector3(1.075,1,1.16)
+			if mesh.name in ["Sparks","Flames","Braziers"]:
+				mesh.scale.z=0.75
+			if mesh.name=="Sparks" or mesh.name=="Flames":
+				surface.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+				surface.vertex_color_use_as_albedo=false
+				surface.albedo_color=Color("ff7c26") if mesh.name=="Sparks" else Color("fff4a9")
+				mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var glow=QuadMesh.new()
+		glow.size=Vector2(1.19,1.19)
+		var heat=ShaderMaterial.new()
+		heat.shader=Shader.new()
+		heat.shader.code="""shader_type spatial;
+			render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+			void fragment(){
+				float r = distance(UV,vec2(.5))*2.0;
+				ALBEDO = vec3(1.0,.37,.06);
+				ALPHA = .59 * pow(max(1.0-r,0.0),3.6);
+			}"""
+		glow.material=heat
+		for dx in [-4.83,4.83]:
+			for dz in [-1.455,1.455]:
+				var fire=OmniLight3D.new()
+				road.add_child(fire)
+				fire.position=Vector3(3.5+dx,.39,3+dz)
+				fire.light_color=Color("ff9c51")
+				fire.light_energy=1.75
+				fire.omni_range=1.46
+				var halo=MeshInstance3D.new()
+				halo.mesh=glow
+				halo.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				road.add_child(halo)
+				halo.position=fire.position+camera.basis.z*.24
+				halo.basis=camera.basis
+		for x in range(-1,9):
+			var ink=Color("423f3d")
+			if x in [-1,0,4]: ink=Color("316579")
+			if x in [5,8]: ink=Color("8f4e3f")
+			box("ground",Vector3(x,-.003,3),Vector3(.018 if x in [-1,0,4,5,8] else .009,.004,6),ink)
+		for y in 7:
+			box("ground",Vector3(3.5,-.003,y),Vector3(9,.004,.009),Color("494847"))
+		return
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 117
 	box("ground",Vector3(3.5,-0.16,3),Vector3(18,0.26,12),Color("4d673e"))
@@ -130,9 +201,28 @@ func flight(shot,sim):
 		box("units",pos,Vector3(.022,.021,.13),Color("ffeca9"),yaw)
 		box("units",pos+Vector3(sin(yaw),0,cos(yaw))*.073,Vector3.ONE*.032,tint,yaw)
 
+func ox_center(code,pos,heading,size=1.0):
+	var meta=models.manifest[code]
+	return pos+Basis(Vector3.UP,heading+deg_to_rad(meta.yaw))*OX_EDGE[code]*meta.scale*size
+
+func ox_strike(s,sim,after):
+	var age=(sim.tick-s.attack)*sim.dt+after
+	if age<0.0 or age>=ox_wave.DURATION:
+		ox_contacts.erase(s.id)
+		return
+	# Keep the first contact in world space even if the attacker turns or pursues.
+	var hit=ox_contacts.get(s.id)
+	if hit==null or hit.tick!=s.attack or not is_same(hit.unit,s):
+		var center=ox_center(s.u.id,world(s.pos,.004),-atan2(s.facing.y,s.facing.x))
+		hit={tick=s.attack,unit=s,center=center}
+		ox_contacts[s.id]=hit
+	if show_effects: ox_wave.impact(hit.center,age,OX_RADIUS,s.id)
+
 func sync(sim,after=0.0):
+	ox_wave.begin_frame()
 	batches.units.visible_instance_count = 0
 	if not sim.running:
+		ox_contacts.clear()
 		var preview_id=-1
 		for k in sim.slots:
 			var group = sim.slots[k]
@@ -143,9 +233,12 @@ func sync(sim,after=0.0):
 				var row=int(i/width)
 				var cols=mini(width,n-row*width)
 				var point = center+Vector2(i%width-(cols-1)*0.5,row-(ceili(float(n)/width)-1)*0.5)*0.19
+				if group.code.begins_with("O8") and detailed:
+					# The larger horn span needs room in the static deployment preview.
+					point=center+(point-center)*(0.302/0.19)
 				preview_id-=1
 				if detailed and models.preview(preview_id,group.code,point,group.team):
-					box("units",world(point,0.008),Vector3(0.14,0.01,0.14),BLUE if group.team==0 else RED)
+					insignia(point,group.team)
 					continue
 				var h = 0.24 if group.kind=="king" else 0.13
 				box("units",world(point,h/2),Vector3.ONE*h,GOLD if group.kind=="king" else (BLUE if group.team==0 else RED))
@@ -182,8 +275,9 @@ func sync(sim,after=0.0):
 			for i in 3:
 				var pt = s.pos+Vector2.RIGHT.rotated(i*TAU/3+s.id)*age*0.6
 				box("units",world(pt,0.12+age*0.62),Vector3.ONE*0.028,Color("fff299"))
+		if s.attack>=0 and OX_EDGE.has(s.u.id): ox_strike(s,sim,after)
 		if detailed and models.pose(s,sim,after):
-			if s.hp>0: box("units",world(s.pos,0.008),Vector3(0.15,0.01,0.15),c)
+			if s.hp>0: insignia(s.pos,s.team)
 			continue
 		if s.hp<=0:
 			var k = 1-((sim.tick-s.death)*sim.dt+after)*2.5
@@ -200,3 +294,8 @@ func sync(sim,after=0.0):
 		else:
 			var f=float(sim.tick-p.fired)/(p.due-p.fired)
 			box("units",world(p.start.lerp(sim.soldiers[p.b].pos,f),.15),Vector3.ONE*.04,GOLD)
+
+func insignia(point,side):
+	# A small team stripe leaves the feet and the ground shadow visible.
+	var ink=Color("2680a0") if side==0 else Color("ac4935")
+	box("units",world(point+Vector2(0,.068),.003),Vector3(.105,.005,.027),ink)

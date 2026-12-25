@@ -49,16 +49,34 @@ func setup(left,right,cards):
 	for team in 2:
 		var army = left if team==0 else right
 		var places = order(team)
-		for g in army:
+		# Keep the order of admission and the overflow queue. A newly
+		# refreshed garrison must not occupy an army's saved formation.
+		var assigned={}
+		var claimed={}
+		var count=mini(army.size(),places.size())
+		for i in count:
+			var g=army[i]
+			if g.kind!="king": continue
+			var k=int(g.slot)
+			if not legal(k,team) or k>=48: k=places[0]
+			assigned[i]=k
+			claimed[k]=true
+		for i in count:
+			if assigned.has(i): continue
+			var k=int(army[i].slot)
+			if legal(k,team) and not claimed.has(k):
+				assigned[i]=k
+				claimed[k]=true
+		var cursor=0
+		for i in army.size():
+			var g=army[i]
 			serial = maxi(serial,int(g.id))
 			if g.kind=="king": aura[team]=g.code
-			var slot = int(g.slot)
-			if not legal(slot,team) or slots.has(slot) or (g.kind=="king" and slot>=48):
-				slot = -1
-				for k in places:
-					if not slots.has(k):
-						slot = k
-						break
+			var slot=int(assigned.get(i,-1))
+			if slot<0 and i<count:
+				while claimed.has(places[cursor]): cursor+=1
+				slot=places[cursor]
+				cursor+=1
 			register(g,team,slot)
 
 func register(g,team,slot):

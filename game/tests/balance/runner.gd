@@ -86,13 +86,21 @@ func campaign(q):
 			snapshot.rules_id="control-20-150-80"
 		"example24": snapshot=gen.example(q.seats,int(q.map_seed))
 		"continent": snapshot=gen.generate(int(q.map_seed),1,q.seats)
+		"regional2","regional3","regional4":
+			snapshot=w.Regions.generate(w.db,int(q.map_seed),q.seats,int(q.players))
 	if not w.start(-1,int(q.seed),q.seats,snapshot,opening):
 		assert(false,"Invalid map "+w.last_map_error)
 		return {}
 	var city_count=w.cities.size()
-	assert(city_count==(24 if topology in ["example24","continent"] else 20))
+	var players=w.parties.size()
+	assert(players==q.get("players",4))
+	if topology.begins_with("regional"):
+		assert(city_count==12*players and topology=="regional"+str(players))
+	else: assert(city_count==(24 if topology in ["example24","continent"] else 20))
 	var board_id=map_identity(w.map_snapshot)
-	var supply_prior=[0,0,0,0]
+	var site_id=JSON.stringify(w.sites).sha256_text().left(16) if not w.sites.is_empty() else ""
+	var supply_prior=w.parties.map(func(_party): return 0)
+	var claims=supply_prior.duplicate()
 	var supply_now=[]
 	var fights=0
 	var turns=0
@@ -113,7 +121,7 @@ func campaign(q):
 	var previous_state=""
 	var since_shift=0
 	var longest=0
-	var eliminated=[false,false,false,false]
+	var eliminated=w.parties.map(func(_party): return false)
 	while w.ended<0 and w.cycle<=int(q.limit):
 		var p=w.parties[w.turn]
 		supply_prior[w.turn]=p.ledger.supply
@@ -122,7 +130,9 @@ func campaign(q):
 		var invite=w.invitation()
 		if invite>=0 and w.pact(invite): alliances+=1
 		var was_allied=p.ally>=0
+		var gate_before=w.lair_gate
 		var started=w.ai_action()
+		if gate_before<0 and w.lair_gate>=0: claims[side]+=1
 		if was_allied and p.ally<0: brawls+=1
 		if first_five==-1:
 			for c in w.cities:
@@ -155,15 +165,15 @@ func campaign(q):
 				roundi(power[0]),roundi(power[1]),forces[0],forces[1],int(defender_king),spent_cards,
 				p.ledger.supply-supply_prior[side],p.gold,w.parties[enemy].gold if enemy>=0 else 0])
 		turns+=1
-		w.next()
-		for i in 4:
+		w.next(int(q.limit))
+		for i in players:
 			if w.parties[i].out and not eliminated[i]:
 				deaths.append([before,i])
 				eliminated[i]=true
 		if w.cycle!=before or w.ended>=0:
 			var state=""
 			supply_now.append(w.parties.map(func(party): return party.ledger.supply))
-			for i in 4: state+=str(w.lands(i).size())+" "
+			for i in players: state+=str(w.lands(i).size())+" "
 			if state==previous_state: since_shift+=1
 			else: since_shift=0
 			previous_state=state
@@ -182,7 +192,7 @@ func campaign(q):
 	for p in w.parties:
 		check_ids(p.army,check)
 		var budget=p.ledger
-		assert(p.gold==w.cfg.gold+budget.income-budget.supply-budget.recruit-budget.upgrade)
+		assert(p.gold==w.cfg.gold+budget.income-budget.supply-budget.recruit-budget.upgrade-budget.get("site",0))
 		assert(p.gold>=0)
 		income.append(budget.income)
 		repair.append(budget.supply)
@@ -192,12 +202,14 @@ func campaign(q):
 	ticks.sort()
 	var m=w.map_snapshot
 	var history=w.round_history
-	return {"n":city_count,"map_id":board_id,"map_version":m.map_version,"variant":m.variant,"attempt":m.attempt,
+	return {"n":city_count,"map_id":board_id,"site_id":site_id,"map_version":m.map_version,"variant":m.variant,"attempt":m.attempt,
 		"rules_id":m.rules_id,"first_v":w.first_tier_v,"history":history,"supply_history":supply_now,
 		"first_five_rounds":history.slice(0,5).map(func(row): return row.lands),
 		"result":reason,"round":last_turn,"winner":w.ended,"turns":turns,"fights":fights,"map":final,
 		"five":first_five,"ally":alliances,"betray":brawls,"stale":longest,"draws":ties,"dead":deaths,
 		"battle_ticks":duration,"median_ticks":ticks[int(ticks.size()/2)] if ticks.size() else 0,
+		"site_fees":w.parties.map(func(party): return party.ledger.get("site",0)),
+		"lair":{"gate":w.lair_gate,"ready":w.dragon_ready,"claims":claims,"buys":w.parties.map(func(party): return party.ledger.bought.get("N11",0))},
 		"economy":economy,"income":income,"supply":repair,"purchases":purchases,"used":used,"trace":trace}
 
 func map_identity(snapshot):

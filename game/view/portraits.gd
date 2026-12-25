@@ -20,6 +20,7 @@ func texture(code,models):
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	var height=maxf(0.4,meta.height)
 	camera.size=height*(1.65 if code.left(2)=="H8" else 1.12)
+	if code.begins_with("N"): camera.size=maxf(1.13,height*1.21)
 	camera.rotation_degrees.x=-16
 	camera.position=Vector3(0,height*.52,0)+camera.basis.z*8
 	viewport.add_child(camera)

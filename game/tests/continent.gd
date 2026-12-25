@@ -164,6 +164,15 @@ func saves():
 	return true
 
 func endgame():
+	# No round 101 income or restock on a capped numerical run, even for rotated seats.
+	for opening in 4:
+		start(opening)
+		var wounded=w.cities[0].fixed[0]
+		wounded.hp[0]=1
+		for i in 4: w.next(1)
+		assert(w.cycle==2 and w.round_history.size()==1 and w.ended==-1)
+		assert(w.cities[0].fixed[0].hp[0]==1 and w.cities[0].fixed[0].id==wounded.id)
+		for p in w.parties: assert(p.ap==0 and p.gold==530 and p.ledger.income==230)
 	# 20. Unification requires the last neutral city AND all counters to be resolved.
 	start()
 	for i in [1,2,3]: w.eliminate(i)

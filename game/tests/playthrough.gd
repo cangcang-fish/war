@@ -77,7 +77,7 @@ func play(limit):
 					checks+=1
 			results.fights+=1
 		for p in w.parties:
-			if p.gold!=w.cfg.gold+p.ledger.income-p.ledger.supply-p.ledger.recruit-p.ledger.upgrade or p.gold<0:
+			if p.gold!=w.cfg.gold+p.ledger.income-p.ledger.supply-p.ledger.recruit-p.ledger.upgrade-p.ledger.get("site",0) or p.gold<0:
 				return "ledger"
 		if w.last_save_error!="": return "write"
 		w.next()
@@ -118,7 +118,7 @@ func _initialize():
 	var p=w.parties[player]
 	results.merge({status=reason,round=w.cycle,attacks=attacks,defenses=defenses,lands=w.lands(player).size(),
 		reloads=checks,played_seconds=total_ticks/20.,cards_used=cards_used,income=p.ledger.income,
-		purchases=p.ledger.recruit,upgrades=p.ledger.upgrade,supply=p.ledger.supply,balance=p.gold})
+		purchases=p.ledger.recruit,upgrades=p.ledger.upgrade,supply=p.ledger.supply,site_fees=p.ledger.get("site",0),balance=p.gold})
 	print("Player simulation ",JSON.stringify(results))
 	var f=FileAccess.open(path,FileAccess.WRITE)
 	if f:

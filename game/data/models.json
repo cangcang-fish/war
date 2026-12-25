@@ -714,8 +714,8 @@
     "yaw": 0
   },
   "O82": {
-    "source": "全兵种_v4/兽人/O82_巨斧兵/O82.glb",
-    "sha256": "3660cd6742722bbeff14258002a6fdbafc05ed3252855c15e5aa57035376e701",
+    "source": "重斧牛头人_v5/兽人/O82_巨斧兵/O82.glb",
+    "sha256": "563a36cb629180ef99a79d194730541019867cc5c8f4d0c6dd78636d605ac54c",
     "name": "牛头人·巨斧兵",
     "hit": 0.7955,
     "seconds": {
@@ -723,13 +723,13 @@
       "Attack": 1.85,
       "Death": 1.3
     },
-    "height": 3.8495,
+    "height": 2.757,
     "scale": 0.093,
     "yaw": 0
   },
   "O83": {
-    "source": "全兵种_v4/兽人/O83_巨斧勇士/O83.glb",
-    "sha256": "fe8528f4664116427c9591bca7707194285b438fa27efe02fcbfa157e69b56f0",
+    "source": "重斧牛头人_v5/兽人/O83_巨斧勇士/O83.glb",
+    "sha256": "55719e1736c5683117c9ab9bd9434866f8bc3fa71c60ffb5a2c2a21325d277ad",
     "name": "牛头人·巨斧勇士",
     "hit": 0.7955,
     "seconds": {
@@ -737,13 +737,13 @@
       "Attack": 1.85,
       "Death": 1.3
     },
-    "height": 3.9841,
+    "height": 2.909,
     "scale": 0.093,
     "yaw": 0
   },
   "O84": {
-    "source": "全兵种_v4/兽人/O84_开山斧卫/O84.glb",
-    "sha256": "4204f75b50235871084adccf3c2c920d0c5de720d9e234dba634563bd23820a4",
+    "source": "重斧牛头人_v5/兽人/O84_开山斧卫/O84.glb",
+    "sha256": "851f39d0cbcad576d3dcf1a633689c87539a37a21a2359b2f53ec1725a87d1ea",
     "name": "牛头人·开山斧卫",
     "hit": 0.7955,
     "seconds": {
@@ -751,7 +751,7 @@
       "Attack": 1.85,
       "Death": 1.3
     },
-    "height": 4.119,
+    "height": 3.055,
     "scale": 0.093,
     "yaw": 0
   },

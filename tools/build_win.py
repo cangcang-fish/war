@@ -70,11 +70,21 @@ def call(exe,args,folder,name,workspace,need='',allow_preview=False):
     print(name,'OK',next((x for x in lines if need and need in x),''),flush=True)
 
 
-def stage(project,profile):
+def stage(project,profile,demo_name=None):
+    # The dusk battlefield contains the stage GLB and its embedded texture import.
+    if not (GAME/'art/dusk/OldRoad.glb').is_file(): raise ValueError('Missing battlefield')
+    shutil.copytree(GAME/'art/dusk',project/'art/dusk')
     for path in (GAME/'core',GAME/'view'):
         shutil.copytree(path,project/path.name)
     for key in ['main.gd','main.gd.uid','main.tscn','project.godot','export_presets.cfg']:
         if (GAME/key).is_file(): shutil.copy2(GAME/key,project/key)
+    if demo_name:
+        settings=project/'project.godot'
+        original=settings.read_text(encoding='utf-8')
+        isolated=original.replace('config/name="军团征战"',f'config/name="{demo_name}"')
+        if isolated==original or 'config/use_custom_user_dir=true' in original:
+            raise ValueError('Cannot isolate Demo saves')
+        settings.write_text(isolated,encoding='utf-8')
     preset=project/'export_presets.cfg'
     cfg=preset.read_text(encoding='utf-8')
     # The staging tree already contains only the release profile and original.
@@ -84,6 +94,7 @@ def stage(project,profile):
     (data/'profiles').mkdir(parents=True)
     (data/'baseline').mkdir()
     shutil.copytree(GAME/'data/maps',data/'maps')
+    shutil.copy2(GAME/'data/neutrals.json',data/'neutrals.json')
     for name in ('units','kings','battle','world'):
         for folder in ('','baseline'):
             key=Path(folder)/(name+'.json')
@@ -108,15 +119,17 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--godot')
     ap.add_argument('--templates')
-    ap.add_argument('--profile',help='QA only. Published builds always use the active profile.')
+    ap.add_argument('--profile',help='Override for QA or an isolated Demo. Final builds use the active profile.')
+    ap.add_argument('--demo',action='store_true',help='Separate the playtest from the main campaign save.')
     ap.add_argument('--publish',action='store_true',help='Write to a new local distribution folder. No upload.')
     ap.add_argument('--name',help='Local folder name, optionally including a version.')
     opts=ap.parse_args()
     active=load(GAME/'data/active.json')['profile']
     profile=opts.profile or active
     if not profile.isidentifier(): raise ValueError(profile)
-    if opts.publish and profile!=active: raise ValueError('Publish only the active profile')
+    if opts.publish and not opts.demo and profile!=active: raise ValueError('Publish only the active profile')
     folder=opts.name or f'{RELEASE}_{dt.datetime.now():%Y%m%d_%H%M%S}'
+    if opts.demo and 'demo' not in folder.lower(): folder+='_Demo'
     if any(c not in '._- ' and not c.isalnum() for c in folder) or '..' in folder or folder in ('','.'):
         raise ValueError('Invalid build label')
     editor=Path(opts.godot).resolve() if opts.godot else next((ROOT/'.work/godot441').glob('*console.exe'))
@@ -126,7 +139,9 @@ def main():
     project=workspace/'project'
     project.mkdir()
     print('Staging',workspace,profile,flush=True)
-    stage(project,profile)
+    demo_name=folder.replace('_',' ') if opts.demo else None
+    if folder=='军团征战_Demo01' and opts.demo: demo_name='军团征战 Demo'
+    stage(project,profile,demo_name)
     out=workspace/RELEASE
     out.mkdir()
     exe=out/(RELEASE+'.exe')
@@ -138,6 +153,11 @@ def main():
          GAME,'license',workspace,'Engine licence notice written')
     call(exe,['--quit-after','90','--','--verify-package'],out,'release',workspace,f'PACKAGE_OK profile={profile} units=108')
     if (ROOT/'试玩说明.txt').is_file(): shutil.copy2(ROOT/'试玩说明.txt',out/'试玩说明.txt')
+    if opts.demo:
+        (out/'Demo版本.txt').write_text(
+            '军团征战  ·  试玩版\n当前数值方案 '+profile+'，战役和平衡仍在测试。\n'
+            '自动存档与正式版分开。目录为 %APPDATA%\\Godot\\app_userdata\\'+demo_name+'\\\n'
+            '试玩进度不承诺跨版本兼容。请保留此目录下的 exe 和 pck 文件。\n', encoding='utf-8-sig')
     checks=out/'SHA256.txt'
     contents=[p for p in sorted(out.iterdir()) if p.is_file()]
     checks.write_text(''.join(digest(path)+'  '+path.name+'\n' for path in contents),encoding='utf-8')

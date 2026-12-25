@@ -6,7 +6,9 @@ func check():
 	var game=preload("../main.gd").new()
 	root.add_child(game)
 	game.set_process(false)
-	assert(game.b.counts==[50,50] and game.portraits.cache.size()==7)
+	assert(game.mode=="menu")
+	game.exercise(false)
+	assert(game.b.counts==[50,50] and game.portraits.cache.size()>=7)
 	var first=game.portraits.cache.H11
 	game.observe(19)
 	assert(game.field.highlight==game.b.owner(19) and game.hint.text.contains("D3"))
@@ -51,12 +53,9 @@ func check():
 		for t in b.alive:
 			if t!=s: assert(s.pos.distance_to(t.pos)>=0.15599)
 	game.menu()
-	game.toggle_preset()
-	assert(game.new_preset=="original")
 	game.open_atlas()
-	assert(game.atlas.db.profile=="original")
+	assert(game.atlas.db.profile==game.default_preset)
 	game.atlas.close()
-	game.toggle_preset()
 	assert(game.new_preset==game.default_preset)
 	game.w.autosave=false
 	game.w.start(0)

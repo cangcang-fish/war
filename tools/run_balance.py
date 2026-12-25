@@ -20,7 +20,8 @@ GAME=ROOT/'game'
 RUNS=ROOT/'bench'
 SIDES="HOUE"
 MAP_MODES=('legacy20','formula20','example24','continent')
-WAR_MODES=('fixed','rotate',*MAP_MODES)
+REGIONAL_MODES=('regional2','regional3','regional4')
+WAR_MODES=('fixed','rotate',*MAP_MODES,*REGIONAL_MODES)
 ALL_SEATS=list(map(''.join,itertools.permutations(SIDES)))
 
 
@@ -42,9 +43,9 @@ def slot(rng,band=0):
     return 8*rng.randrange(6)+rng.randint(1,3)
 
 
-def case_list(mode,seed,rounds,cap):
+def case_list(mode,seed,rounds,cap,source=None):
     r=random.Random(seed)
-    units=load(GAME/'data/baseline/units.json')
+    units=load((source or GAME)/'data/baseline/units.json')
     tiers={t:sorted(x['id'] for x in units if x['tier']==t) for t in range(1,6)}
     defs={x['id']:x for x in units}
     places=[y*8+x for y in range(6) for x in (1,2,3)]
@@ -153,15 +154,30 @@ def case_list(mode,seed,rounds,cap):
                         army=list(zip(codes,r.sample(places,len(codes))))
                     armies.append(army)
                 add(i,armies,kings=with_king,formation=(i//2)%2)
-    elif mode in MAP_MODES:
+    elif mode in MAP_MODES or mode in REGIONAL_MODES:
         # A block is one independently drawn AI seed and board, crossed with all
         # four cyclic relabelings and all four opening seats. Four consecutive
         # boards cover every road option exactly once. Preserve the same AI
         # seeds across the income and fixed/variable topology control arms.
-        boards=r.sample(range(2**28),rounds)
+        # Reserve the full 12-board draw even for short control arms so the
+        # first 16-game blocks match the 192-game continental arm.
+        boards=r.sample(range(2**28),max(12,rounds))[:rounds]
         for i,base in enumerate(boards):
             map_seed=base*4+i%4
             ai_seed=r.randrange(1,2**30)
+            if mode in REGIONAL_MODES:
+                players=int(mode[-1])
+                layouts=[SIDES[j:]+SIDES[:j] for j in range(4)]
+                if players==2:
+                    # Cover all six distinct rival pairs in both seat orders.
+                    layouts=[a+b+''.join(c for c in SIDES if c not in (a,b))
+                             for a,b in itertools.permutations(SIDES,2)]
+                for seats in layouts:
+                    for first in range(players):
+                        cases.append(dict(key=f"{mode}-{len(cases):06d}",mode='war',rep=i,topology=mode,
+                                          players=players,map_seed=map_seed,seats=seats,first=first,
+                                          seed=ai_seed,limit=cap))
+                continue
             for shift in range(4):
                 for first in range(4):
                     cases.append(dict(key=f"{mode}-{len(cases):06d}",mode='war',rep=i,topology=mode,
@@ -177,17 +193,19 @@ def case_list(mode,seed,rounds,cap):
     return cases
 
 
-def snapshot(work,preset):
+def snapshot(work,preset,source=None):
     # Each experiment copies only its simulator, data and batch entry point. Never load art.
     project=work/'sim'
-    files=[*sorted((GAME/'core').rglob('*.gd')),*sorted((GAME/'data/baseline').glob('*.json')),
-           *sorted((GAME/'data/maps').glob('*.json')),
-           *(GAME/'data'/name for name in ['units.json','battle.json','world.json','kings.json']),
-           GAME/'data/profiles'/f'{preset}.json',GAME/'data/profiles/original.json',
-           GAME/'tests/balance/runner.gd']
+    base=source or GAME
+    files=[*sorted((base/'core').rglob('*.gd')),*sorted((base/'data/baseline').glob('*.json')),
+           *sorted((base/'data/maps').glob('*.json')),
+           *sorted((base/'data').glob('neutrals.json')),
+           *(base/'data'/name for name in ['units.json','battle.json','world.json','kings.json']),
+           base/'data/profiles'/f'{preset}.json',base/'data/profiles/original.json',
+           base/'tests/balance/runner.gd']
     hashes={}
     for f in files:
-        asset=f.relative_to(GAME)
+        asset=f.relative_to(base)
         out=project/asset
         out.parent.mkdir(parents=True,exist_ok=True)
         data=f.read_bytes()
@@ -240,13 +258,15 @@ def tasks_partition(tasks,jobs,mode):
     return [tasks[j::jobs] for j in range(jobs)]
 
 
-def run(args):
+def run(args,case_override=None,source=None):
     if not args.name.replace('-','').replace('_','').isalnum(): raise ValueError('Use a simple run name')
     if not args.profile.isidentifier(): raise ValueError(args.profile)
     work=RUNS/args.name
     work.mkdir(exist_ok=True,parents=True)
-    project,hashes=snapshot(work,args.profile)
-    cases=case_list(args.mode,args.seed,args.rounds,args.cap)
+    project,hashes=snapshot(work,args.profile,source)
+    cases=case_list(args.mode,args.seed,args.rounds,args.cap,source) if case_override is None else case_override
+    if not cases or len(set(c['key'] for c in cases))!=len(cases):
+        raise ValueError('The case list must be non-empty with unique keys')
     inputs=''.join(encode(c)+'\n' for c in cases)
     meta={'mode':args.mode,'seed':args.seed,'rounds':args.rounds,'profile':args.profile,'cap':args.cap,
           'cases':len(cases),'hashes':hashes,'inputs_sha256':digest(inputs.encode())}
@@ -290,7 +310,7 @@ def main():
     parser.add_argument('--cap',type=int)
     parser.add_argument('--godot')
     args=parser.parse_args()
-    if args.cap is None: args.cap=100 if args.mode in MAP_MODES else 150
+    if args.cap is None: args.cap=100 if args.mode in MAP_MODES+REGIONAL_MODES else 150
     if not 1<=args.jobs<=12 or args.rounds<1 or not 1<=args.cap<=1000: parser.error('invalid limits')
     run(args)
 

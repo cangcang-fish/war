@@ -9,9 +9,16 @@ var manifest={}
 var idle_count=0
 var created=0
 var missing={}
+const BeastRig=preload('beast_rig.gd')
 
 func _ready():
 	manifest=JSON.parse_string(FileAccess.get_file_as_string("res://data/models.json"))
+	var additions=JSON.parse_string(FileAccess.get_file_as_string("res://data/neutrals.json"))
+	for u in additions.units:
+		if manifest.has(u.id): continue
+		var span=[0,0,.18,.20,.235,.57][int(u.tier)]
+		manifest[u.id]={name=u.name,source="procedural",height=0.7,scale=span,yaw=90.0,
+			hit=.375,seconds={Move=.84,Attack=1.0,Death=.84}}
 
 func clear():
 	for id in used.keys(): release(id)
@@ -32,6 +39,12 @@ func release(id):
 func prepare(code):
 	if templates.has(code): return true
 	if not manifest.has(code) or missing.has(code): return false
+	if manifest[code].get("source")=="procedural":
+		var beast=BeastRig.new().create(code,manifest[code])
+		if beast==null: return false
+		templates[code]=beast
+		available[code]=[]
+		return true
 	var path="res://models/"+code+".glb"
 	if not ResourceLoader.exists(path):
 		missing[code]=true
@@ -94,7 +107,7 @@ func pose(s,sim,after=0.0):
 		if time>=meta.seconds.Death:
 			if used.has(s.id): release(s.id)
 			return true
-	elif s.moving:
+	elif s.moving and not (code.begins_with("O8") and s.attack>=0 and (sim.tick-s.attack)*sim.dt+after<.28):
 		time=fmod(sim.tick*sim.dt+s.id*0.13,meta.seconds.Move)
 	else:
 		# A shot or melee hit is committed by the simulation, never by the rig.

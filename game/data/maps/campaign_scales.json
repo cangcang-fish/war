@@ -1,0 +1,111 @@
+{
+  "map_version": 2,
+  "mode": "pve",
+  "parcels": "cities + habitats + lairs",
+  "campaigns": [
+    {
+      "id": "small",
+      "name": "小型",
+      "players": 2,
+      "human": 1,
+      "ai": 1,
+      "parcels": 32,
+      "cities": 24,
+      "start_cities": 2,
+      "neutral_cities": 22,
+      "habitats": 8,
+      "lairs": 0,
+      "roads": 35,
+      "starting_levels": {
+        "1": 6,
+        "2": 10,
+        "3": 6,
+        "4": 2,
+        "5": 0
+      },
+      "allowed_neutrals": [
+        "N01",
+        "N02",
+        "N03",
+        "N04",
+        "N05",
+        "N06",
+        "N07",
+        "N08",
+        "N09",
+        "N10"
+      ],
+      "max_allies": 0
+    },
+    {
+      "id": "medium",
+      "name": "中型",
+      "players": 3,
+      "human": 1,
+      "ai": 2,
+      "parcels": 49,
+      "cities": 36,
+      "start_cities": 3,
+      "neutral_cities": 33,
+      "habitats": 12,
+      "lairs": 1,
+      "roads": 54,
+      "starting_levels": {
+        "1": 9,
+        "2": 15,
+        "3": 9,
+        "4": 3,
+        "5": 0
+      },
+      "allowed_neutrals": [
+        "N01",
+        "N02",
+        "N03",
+        "N04",
+        "N05",
+        "N06",
+        "N07",
+        "N08",
+        "N09",
+        "N10",
+        "N11"
+      ],
+      "max_allies": 1
+    },
+    {
+      "id": "large",
+      "name": "大型",
+      "players": 4,
+      "human": 1,
+      "ai": 3,
+      "parcels": 65,
+      "cities": 48,
+      "start_cities": 4,
+      "neutral_cities": 44,
+      "habitats": 16,
+      "lairs": 1,
+      "roads": 72,
+      "starting_levels": {
+        "1": 12,
+        "2": 20,
+        "3": 12,
+        "4": 4,
+        "5": 0
+      },
+      "allowed_neutrals": [
+        "N01",
+        "N02",
+        "N03",
+        "N04",
+        "N05",
+        "N06",
+        "N07",
+        "N08",
+        "N09",
+        "N10",
+        "N11"
+      ],
+      "max_allies": 1
+    }
+  ]
+}

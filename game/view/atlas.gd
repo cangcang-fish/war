@@ -2,6 +2,8 @@ extends Node
 # Uses actual battle models and clips. Opening the atlas never touches board or campaign state.
 signal closed
 const HUD=preload("hud.gd")
+const Catalog=preload("../core/catalog.gd")
+const World=preload("../core/world.gd")
 const GOLD=HUD.GOLD
 const PALE=HUD.PALE
 const MUTED=HUD.MUTED
@@ -15,7 +17,8 @@ const ACTIONS=["行进","攻击","阵亡"]
 var field
 var ui
 var db
-var original=preload("../core/catalog.gd").new("original")
+var original=Catalog.new("original")
+var show_sites=false
 var current="H11"
 var action=0
 var complete=false
@@ -31,18 +34,25 @@ var rotating=false
 func open(stage,hud,catalog):
 	field=stage
 	ui=hud
-	db=catalog
+	# The atlas can show continent-only recruits even in a legacy campaign.
+	# Keep both comparison catalogs private to avoid changing battle rosters.
+	db=Catalog.new(catalog.profile)
+	show_sites=db.enable_neutrals() and original.enable_neutrals()
+	if not show_sites and current.begins_with("N"): current="H11"
 	view_transform=field.camera.transform
 	view_size=field.camera.size
 	field.batches.ground.visible_instance_count=0
+	field.road.hide()
 	field.show()
 	field.models.clear()
 	field.camera.size=5.8
 	select(current)
 
 func close():
+	field.ox_wave.begin_frame()
 	field.models.clear()
 	field.batches.ground.visible_instance_count=field.batches.ground.get_meta("used")
+	field.road.show()
 	field.batches.units.visible_instance_count=0
 	field.camera.transform=view_transform
 	field.camera.size=view_size
@@ -50,6 +60,8 @@ func close():
 	closed.emit()
 
 func select(code):
+	if field.OX_EDGE.has(code)!=field.OX_EDGE.has(current):
+		heading=.04 if field.OX_EDGE.has(code) else -.45
 	current=code
 	clock=0.0
 	rotating=false
@@ -59,8 +71,9 @@ func select(code):
 	advance(0)
 
 func choose_race(index):
-	var prefix=SIDES[index]
-	select(prefix+"11")
+	if index==4:
+		if show_sites: select(db.site_defs[0].units[0])
+	else: select(SIDES[index]+"11")
 
 func choose_action(i):
 	action=i
@@ -78,21 +91,7 @@ func toggle_play():
 	make_ui()
 	advance(0)
 
-func make_ui():
-	ui.clean()
-	var u=db.units[current]
-	var code=current[0]
-	var idx=SIDES.find(code)
-	var meta=field.models.manifest.get(current,{})
-	ui.rect(0,0,1440,87,HUD.INK,EDGE,0)
-	ui.rect(0,86,384,814,DEEP,EDGE,0)
-	ui.rect(1056,86,384,814,DEEP,EDGE,0)
-	ui.label("军团图鉴",24,13,187,56,31,GOLD,0)
-	ui.label("四族军团   /   32 条路线   /   108 种形态",198,15,453,54,18,MUTED,0)
-	ui.label("当前数值  ·  "+db.profile_name,794,15,446,54,18,ICE,2)
-	ui.button("返 回",1265,16,148,52,close,ACTIVE,GOLD)
-	for i in 4:
-		ui.button(db.world.races[i],14+i*89,110,82,43,choose_race.bind(i),HUD.SHADES[i],GOLD if i==idx else PALE,17)
+func make_routes(code):
 	ui.label("晋升路线",20,171,108,34,16,MUTED,0)
 	for j in 5:
 		ui.label(["Ⅰ","Ⅱ","Ⅲ","Ⅳ","Ⅴ"][j],103+53*j,170,46,32,16,MUTED)
@@ -110,9 +109,65 @@ func make_ui():
 				btn.tooltip_text=db.units[key].name
 			else: ui.label("·",103+(j-1)*53,y+4,46,44,20,EDGE)
 	ui.label("点编号查看模型与属性",16,838,350,38,16,MUTED)
-	ui.label(meta.get("name",u.name),396,107,648,64,36,GOLD)
-	ui.label("%s    /    %s    /    第 %d 阶    /    %s"%[current,u.race,u.tier,u.role],394,176,652,32,18,PALE)
-	ui.label("按住模型左右拖动可旋转",393,657,654,31,15,MUTED)
+
+func make_sites():
+	# Reuse the same one-frame model portraits as hand cards and the map shop.
+	var portraits=get_parent().get("portraits")
+	for i in db.site_defs.size():
+		var site=db.site_defs[i]
+		var y=165+i*92
+		var active=current in site.units
+		var lair="N11" in site.units
+		var badge="中图和大图限定" if lair else ("核心城 · 全尺寸" if i==4 else "边境城 · 全尺寸")
+		var w=338 if lair else 166
+		ui.rect(13,y,356,87,Color("203b50") if active else Color("132b3e"))
+		ui.label(site.name,24,y,196,28,17,GOLD if active else PALE,0)
+		ui.label(badge,221,y,137,28,15,GOLD if lair else MUTED,2)
+		for j in site.units.size():
+			var key=site.units[j]
+			var unit=db.units[key]
+			var idle=Color("6d3637") if lair else Color("203c52")
+			var btn=ui.button(unit.name,22+j*172,y+28,w,34,select.bind(key),ACTIVE if current==key else idle,GOLD if current==key else PALE,16)
+			if portraits: portraits.attach(btn,key,field.models,83 if lair else 4,1,32)
+			btn.tooltip_text="%s  ·  %s\n%s\n%s"%[key,unit.role,unit.skill,unit.behavior]
+			ui.label("%d 阶    %d 只    %d 金"%[unit.tier,unit.count,unit.price],22+j*172,y+62,w,24,14,ICE if current==key else MUTED)
+	ui.rect(13,718,356,164,HUD.INK,EDGE)
+	var dragon=current=="N11"
+	ui.label("龙巢    /    每方限有一条" if dragon else "每区 12 城   ·   3 处边境地块和 1 处草原",26,726,334,31,17,GOLD,0)
+	var rules="每区有四种边境地块中的三种，全图齐备。\n夺城后，在「地块」页支付 %d 金占领。\n每处每轮限购一张，易主不重置名额。\n丢城后停止招募，手牌和已招兽群保留。"%World.site_cost
+	if dragon:
+		rules="中图、大图各有一座龙巢。国王在己方\n核心城花 2 点行动力占领，失城后解除。\n全图每隔 3 轮可售一张，易主不重置。\n手牌、随军和驻军中的古龙合计限一条。"
+	ui.label(rules,26,760,334,113,15,PALE,0)
+
+func make_ui():
+	ui.clean()
+	var u=db.units[current]
+	var code=current[0]
+	var idx=4 if code=="N" else SIDES.find(code)
+	var meta=field.models.manifest.get(current,{})
+	ui.rect(0,0,1440,87,HUD.INK,EDGE,0)
+	ui.rect(0,86,384,814,DEEP,EDGE,0)
+	ui.rect(1056,86,384,814,DEEP,EDGE,0)
+	ui.label("军团图鉴",24,13,187,56,31,GOLD,0)
+	var title="四族 32 条路线   /   108 种形态"
+	if idx==4: title="小图 2 方 32 块   /   中图 3 方 49 块   /   大图 4 方 65 块"
+	elif show_sites: title+="   /   中立野兽 11 种"
+	ui.label(title,198,15,540,54,18,MUTED,0)
+	ui.label("当前数值  ·  "+db.profile_name,794,15,446,54,18,ICE,2)
+	ui.button("返 回",1265,16,148,52,close,ACTIVE,GOLD)
+	var step=72 if show_sites else 89
+	for i in 4:
+		ui.button(db.world.races[i],14+i*step,110,step-6,43,choose_race.bind(i),HUD.SHADES[i],GOLD if i==idx else PALE,17)
+	if show_sites:
+		ui.button("中立",14+4*step,110,step-6,43,choose_race.bind(4),Color("715330"),GOLD if idx==4 else PALE,17)
+	if idx==4: make_sites()
+	else: make_routes(code)
+	ui.label(u.name if idx==4 else meta.get("name",u.name),396,107,648,64,36,GOLD)
+	var source=u.race+" · "+u.line if idx==4 else u.race
+	var tier="第 %d 阶"%u.tier
+	if idx==4: tier+=" · 不晋升"
+	ui.label("%s    /    %s    /    %s    /    %s"%[current,source,tier,u.role],394,176,652,32,18,PALE)
+	ui.label("按住模型左右拖动可旋转",393,674 if field.OX_EDGE.has(current) else 657,654,31,15,MUTED)
 	ui.rect(440,710,560,5,Color("25435b"))
 	marker=ui.rect(440,708,4,9,GOLD)
 	if action==1 and meta.has("seconds"):
@@ -122,7 +177,8 @@ func make_ui():
 	for i in 3:
 		ui.button(ACTIONS[i],415+i*121,783,112,55,choose_action.bind(i),ACTIVE if action==i else Color("203c54"),GOLD if action==i else PALE)
 	ui.button("暂停" if playing else "播放",778,783,112,55,toggle_play)
-	ui.button("单兵" if complete else "满编",899,783,121,55,toggle_count)
+	var single="单只" if idx==4 else "单兵"
+	ui.button(single if complete else "满编",899,783,121,55,toggle_count)
 	ui.label("兵种属性",1081,107,310,47,23,GOLD,0)
 	ui.label("当前",1226,166,86,36,16,ICE)
 	ui.label("原案",1332,166,80,36,16,MUTED)
@@ -144,16 +200,24 @@ func make_ui():
 
 func platform():
 	field.camera.rotation_degrees.x=-46 if complete else -30
-	field.camera.position=Vector3(0,0.38 if complete else 0.75,0)+field.camera.basis.z*12
+	var focus=0.38 if complete else 0.75
+	# The lifted axe adds almost a full body length to the minotaur's reach.
+	var center_x=0.0
+	if field.OX_EDGE.has(current):
+		focus=0.36 if complete else .71
+		center_x=.12 if complete else .26
+	field.camera.position=Vector3(center_x,focus,0)+field.camera.basis.z*12
 	field.batches.units.visible_instance_count=0
 	var size=3.12 if complete else 2.6
+	if field.OX_EDGE.has(current): size=3.52 if complete else 3.3
 	for i in 3:
-		var c=[Color("203949"),Color("8d7542"),Color("34545b")][i]
-		field.box("units",Vector3(0,-0.27+i*0.1,0),Vector3(size-i*0.11,0.12,size-i*0.11),c)
+		var c=[Color("1c202b"),Color("84613b"),Color("353641")][i]
+		field.box("units",Vector3(center_x,-0.27+i*0.1,0),Vector3(size-i*0.11,0.12,size-i*0.11),c)
 	if not field.models.manifest.has(current):
 		field.box("units",Vector3(0,.65,0),Vector3.ONE*1.3,ICE)
 
 func advance(delta):
+	field.ox_wave.begin_frame()
 	if not field.models.manifest.has(current): return
 	var meta=field.models.manifest[current]
 	var clip=CLIPS[action]
@@ -165,11 +229,18 @@ func advance(delta):
 	var rows=ceili(float(n)/width)
 	var gap=2.65/width
 	var size=gap/0.24 if complete else 9.7
+	if current.begins_with("N"):
+		size=4.3 if current=="N11" else (gap/0.25 if complete else 10.5)
+	if field.OX_EDGE.has(current):
+		size=gap/0.46 if complete else 5.65
 	for i in n:
 		var row=int(i/width)
 		var cols=mini(width,n-row*width)
 		var p=Vector3(i%width-(cols-1)*0.5,0,row-(rows-1)*0.5)*gap
 		field.models.draw_model(i,current,p,heading,clip,t,size)
+		if action==1 and field.show_effects and field.OX_EDGE.has(current):
+			var center=field.ox_center(current,p,heading,size)
+			field.ox_wave.impact(center,t-meta.hit,size*.204,i)
 	marker.position.x=440+556*t/length
 	time_label.text=("%.2f / %.2f 秒"%[t,length])+("      命中标记 %.2f 秒"%meta.hit if action==1 else "")
 

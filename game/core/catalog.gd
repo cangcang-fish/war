@@ -7,6 +7,7 @@ var world = {}
 var profile = ""
 var profile_name = ""
 var multiplier = 1.0
+var site_defs = []
 
 func read(file):
 	var json = JSON.new()
@@ -57,9 +58,60 @@ func select(preset:String)->bool:
 		if not economy.ai.has(key) or not spec.ai[key] is float: return false
 		economy.ai[key]=spec.ai[key]
 	units=defs
+	site_defs=[]
 	rules=read(prefix+"battle")
 	world=economy
 	profile=preset
 	profile_name=spec.name
 	multiplier=factor
+	return true
+
+# A tuned roster may move an entire price tier. Match the median change for
+# HP and attack separately, excluding kings, neutrals and the global damage factor.
+func _peer_scales():
+	var ratios={}
+	for ref in read("baseline/units"):
+		var peer=units[ref.id]
+		var key=int(ref.tier)*2+int(ref.range>=2)
+		if not ratios.has(key): ratios[key]={"hp":[],"atk":[]}
+		for stat in ["hp","atk"]:
+			ratios[key][stat].append(float(peer[stat])/ref[stat])
+	for key in ratios:
+		for stat in ["hp","atk"]:
+			var seq=ratios[key][stat]
+			seq.sort()
+			ratios[key][stat]=(seq[(seq.size()-1)>>1]+seq[seq.size()>>1])*0.5
+	return ratios
+
+# The frozen four-faction catalog remains the input for classic saves and balance runs.
+func enable_neutrals()->bool:
+	if not site_defs.is_empty(): return true
+	var expansion=read("neutrals")
+	if not expansion is Dictionary or not expansion.get("sites") is Array or not expansion.get("units") is Array: return false
+	if expansion.sites.size()!=6 or expansion.units.size()!=11: return false
+	var additions={}
+	var scales=_peer_scales()
+	for i in 11:
+		var u=expansion.units[i]
+		var site=expansion.sites[i>>1]
+		var id="N%02d"%(i+1)
+		var tier=5 if i==10 else (4 if i>=8 else 2+i%2)
+		if not u is Dictionary or not site is Dictionary or units.has(id) or u.get("id")!=id: return false
+		if not site.get("units") is Array or site.units.size()!=(1 if i==10 else 2) or site.units[i%2]!=id: return false
+		if u.get("line")!=site.get("name") or u.get("race")!="中立" or u.get("next")!="": return false
+		if u.get("tier")!=tier or u.get("price")!=[0,100,160,240,360,540][tier]: return false
+		for field in ["name","line","skill","behavior","role"]:
+			if not u.get(field) is String or u[field].is_empty(): return false
+		for field in ["count","hp","atk","armor","range","speed","interval"]:
+			if not u.get(field) is float or not is_finite(u[field]) or u[field]<=0: return false
+		if floor(u.hp)!=u.hp or floor(u.count)!=u.count: return false
+		var scale=scales[tier*2+int(u.range>=2)]
+		u.hp=maxi(1,roundi(u.hp*scale.hp))
+		u.atk=maxf(0.01,roundf(u.atk*scale.atk*100.0)/100.0)
+		u.route=id
+		u.damage=multiplier
+		additions[id]=u
+	units.merge(additions)
+	rules.splash["N08"]=[2,0.5,2,0.35]
+	site_defs=expansion.sites
 	return true

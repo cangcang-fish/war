@@ -6,6 +6,8 @@ func check():
 	var game=preload("../main.gd").new()
 	root.add_child(game)
 	game.set_process(false)
+	assert(game.mode=="menu")
+	game.exercise(false)
 	game.b.step()
 	var tick=game.b.tick
 	var cached=game.field.batches.ground.visible_instance_count
