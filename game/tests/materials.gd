@@ -7,7 +7,8 @@ func verify():
 	var errors=[]
 	var textures={}
 	for id in models.manifest:
-		if not models.manifest[id].source.contains("_v3/"): continue
+		var source=String(models.manifest[id].source)
+		if not (source.contains("_v3/") or source.contains("_v4/")): continue
 		models.preview(0,id,Vector2.ZERO,0)
 		var item=models.used[0]
 		for node in item.node.find_children("*","MeshInstance3D",true,false):
@@ -25,7 +26,8 @@ func verify():
 				if mat.texture_filter!=BaseMaterial3D.TEXTURE_FILTER_NEAREST: errors.append([id,"filter"])
 				if (node.mesh.surface_get_format(surface)&Mesh.ARRAY_FORMAT_COLOR)==0: errors.append([id,"color channel"])
 		models.clear()
-	print("v3 surfaces=",total," texture files=",textures.size()," issues=",errors.size()," ",errors.slice(0,3))
+	print("v3/v4 surfaces=",total," texture files=",textures.size()," issues=",errors.size()," ",errors.slice(0,3))
+	assert(total>0)
 	assert(errors.is_empty())
 	print("Material validation OK")
 	quit()

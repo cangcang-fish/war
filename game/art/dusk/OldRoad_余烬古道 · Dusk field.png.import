@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://dc7emftlrcn6f"
+path="res://.godot/imported/OldRoad_余烬古道 · Dusk field.png-4ae467b15bdaa195f5f85752e335396c.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "f7fc8eb26dbb1ff668fdb6d8d4130128"
+}
+
+[deps]
+
+source_file="res://art/dusk/OldRoad_余烬古道 · Dusk field.png"
+dest_files=["res://.godot/imported/OldRoad_余烬古道 · Dusk field.png-4ae467b15bdaa195f5f85752e335396c.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1
