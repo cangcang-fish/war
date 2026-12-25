@@ -1510,5 +1510,61 @@
     "height": 2.0682,
     "scale": 0.093,
     "yaw": 0
+  },
+  "HK": {
+    "source": "暮境四王_v6/HK_盾冠王/HK.glb",
+    "sha256": "ed468f15ca7dedb05323b129dfca249d016f8baa192e9176cf876c026c003da5",
+    "name": "盾冠王",
+    "hit": 0.645,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.5,
+      "Death": 1.3
+    },
+    "height": 2.13908,
+    "scale": 0.107,
+    "yaw": 0
+  },
+  "OK": {
+    "source": "暮境四王_v6/OK_赤牙王/OK.glb",
+    "sha256": "cb3d28ac2dc55356689c832167ccf8c7b7c89a5d77aef913bd6717eaa5e3a014",
+    "name": "赤牙王",
+    "hit": 0.688,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.6,
+      "Death": 1.3
+    },
+    "height": 2.15083,
+    "scale": 0.115,
+    "yaw": 0
+  },
+  "EK": {
+    "source": "暮境四王_v6/EK_星林女王/EK.glb",
+    "sha256": "730f3f1f0aae08f839a0dd8eba93173b6cc049d08aa2ddfa8842254cb5324e02",
+    "name": "星林女王",
+    "hit": 0.6235,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.45,
+      "Death": 1.3
+    },
+    "height": 2.55365,
+    "scale": 0.1,
+    "yaw": 0
+  },
+  "UK": {
+    "source": "暮境四王_v6/UK_灰冕王/UK.glb",
+    "sha256": "42f43ff16c0d6f7a5c96a7abca2981ede02c94c881cf69f5a79ad1f3abfa0de7",
+    "name": "灰冕王",
+    "hit": 0.774,
+    "seconds": {
+      "Move": 0.8,
+      "Attack": 1.8,
+      "Death": 1.3
+    },
+    "height": 2.373,
+    "scale": 0.107,
+    "yaw": 0
   }
 }

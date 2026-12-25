@@ -117,8 +117,8 @@ def main():
             digest=hashlib.sha256(data).hexdigest()
             rec={'source':source,'sha256':digest,'name':meta.get('displayName',u['name']),
                  'hit':round(hit,6),'seconds':clips,'height':meta.get('heightMetres',1.95),
-                 'scale':overrides.get(code,{}).get('scale',0.093),
-                 'yaw':overrides.get(code,{}).get('yaw',19 if code[:2]=='H8' else 0)}
+                 'scale':overrides.get(code,{}).get('scale',meta.get('scale',0.093)),
+                 'yaw':overrides.get(code,{}).get('yaw',meta.get('yaw',19 if code[:2]=='H8' else 0))}
             if not 0<rec['scale']<=100 or not 0<rec['height']<=1000 or not math.isfinite(rec['yaw']):
                 raise ValueError(f'{code}: invalid dimensions or orientation')
             manifest[code]=rec
