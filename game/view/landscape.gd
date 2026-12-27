@@ -371,6 +371,11 @@ func _ground(land,water):
 	water.quad(Vector3(-3000,SEA-.2,-3000),Vector3(4000,SEA-.2,-3000),
 		Vector3(4000,SEA-.2,4000),Vector3(-3000,SEA-.2,4000),Color("13538a"))
 	_heights.resize(GRID*GRID)
+	# Both triangles and adjacent cells use the same colour at a corner.
+	# Keep the faceted normals and the existing decoration RNG sequence.
+	var sea_points=PackedVector3Array()
+	var sea_colors=PackedColorArray()
+	var grass=PackedColorArray()
 	var previous=PackedVector3Array()
 	for j in GRID:
 		var row=PackedVector3Array()
@@ -386,14 +391,23 @@ func _ground(land,water):
 			_heights[k]=height
 			var v=Vector3(p.x,height,p.y)
 			row.append(v)
-			if i==0 or j==0: continue
+			sea_points.append(Vector3(p.x,SEA,p.y))
+			var depth=pow(clampf(1+d/39,0,1),3)
+			var tint=Color("13538a").lerp(Color("47c0ca"),depth)
+			if i==0 or j==0:
+				sea_colors.append(tint)
+				grass.append(GRASS[_region(p)])
+				continue
+			var nw=k-GRID-1
+			var ne=k-GRID
+			var sw=k-1
+			if d<13: tint*=_rng.randf_range(.978,1.01)
+			sea_colors.append(tint)
 			if d<13:
-				var depth=pow(clampf(1+d/39,0,1),3)
-				var tint=Color("13538a").lerp(Color("47c0ca"),depth)*_rng.randf_range(.978,1.01)
+				water.gradient(sea_points[nw],sea_points[ne],sea_points[k],sea_colors[nw],sea_colors[ne],tint)
+				water.gradient(sea_points[k],sea_points[sw],sea_points[nw],tint,sea_colors[sw],sea_colors[nw])
 				var corner=Vector3(corner2.x,SEA,corner2.y)
-				var right=Vector3.RIGHT*STEP
 				var down=Vector3.BACK*STEP
-				water.quad(corner-right-down,corner-down,corner,corner-right,tint)
 				if d<0 and _rng.randf()<.16:
 					var glint=corner-Vector3(_rng.randf()*STEP,-.18,_rng.randf()*STEP)
 					var streak=Vector3(_rng.randf_range(1.8,6.2),0,-.46)
@@ -401,26 +415,27 @@ func _ground(land,water):
 			var base=GRASS[_region(p)]
 			var strength=1+.23*_sample(p,34)+.1*_sample(p,17)+_rng.randf_range(-.05,.05)
 			var shade=Color(base.r*strength,base.g*strength,base.b*strength)
+			grass.append(shade)
 			var a=previous[i-1]
 			var b=previous[i]
 			var c=row[i-1]
 			if (i+j)%2:
-				_facet(land,a,b,v,shade)
-				_facet(land,v,c,a,shade)
+				_facet(land,a,b,v,grass[nw],grass[ne],shade)
+				_facet(land,v,c,a,shade,grass[sw],grass[nw])
 			else:
-				_facet(land,a,b,c,shade)
-				_facet(land,b,v,c,shade)
+				_facet(land,a,b,c,grass[nw],grass[ne],grass[sw])
+				_facet(land,b,v,c,grass[ne],shade,grass[sw])
 		previous=row
 
-func _facet(land,a:Vector3,b:Vector3,c:Vector3,tint:Color):
+func _facet(land,a:Vector3,b:Vector3,c:Vector3,ca:Color,cb:Color,cc:Color):
 	var high=maxf(a.y,maxf(b.y,c.y))
 	if high<SEA: return
 	var low=minf(a.y,minf(b.y,c.y))
 	var mean=(a.y+b.y+c.y)/3.0
-	if mean<SEA+2: tint=Color("f3d987")
-	elif mean<SEA+5: tint=Color("d2ab67")
-	elif mean<SEA+9 and high-low>4: tint=_pick(CLIFF)
-	land.triangle(a,b,c,tint)
+	if mean<SEA+2: land.triangle(a,b,c,Color("f3d987"))
+	elif mean<SEA+5: land.triangle(a,b,c,Color("d2ab67"))
+	elif mean<SEA+9 and high-low>4: land.triangle(a,b,c,_pick(CLIFF))
+	else: land.gradient(a,b,c,ca,cb,cc)
 
 func _ground_y(p:Vector2)->float:
 	var q=(p+Vector2.ONE*OFFSET)/STEP

@@ -18,7 +18,7 @@ float field(vec2 p,float s){
 		mix(sample_grid(a+ivec2(0,1)),sample_grid(a+ivec2(1,1)),f.x),f.y);
 }
 void fragment(){
-	vec2 p=floor(UV*vec2(800.,500.))*2.;
+	vec2 p=UV*vec2(1600.,1000.);
 	float n=.55*field(p,91.)+.27*field(p,38.)+.12*field(p+vec2(0.,354.),14.)+.06*field(p,4.);
 	float h=-9.;
 	int id=0;
@@ -43,7 +43,7 @@ void fragment(){
 			if(id==3) c=vec3(46.,131.,90.);
 			if(id==4) c=vec3(96.,69.,57.);
 			tone+=.3*(n-.5)+.25*(field(p,3.)-.5);
-			if(sample_grid(ivec2(p))<.055) tone+=.36;
+			tone+=.14*smoothstep(.74,.96,field(p,2.));
 		}
 		if(id==hot) c+=vec3(56.,41.,8.)*(1.4-smoothstep(.02,.16,h));
 	}
