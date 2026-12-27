@@ -67,10 +67,15 @@ func set_seats(layout):
 		for key in ["codes","guards","races"]:
 			cfg[key][i]=db.world[key][index]
 
+# Campaign rules apply across unit profiles, including existing Demo saves.
+# Keep the original map economy snapshot intact for seed validation.
+var turn_rules=db.read("profiles/campaign/turn")
+
 func install_map(snapshot):
 	map_snapshot=snapshot.duplicate(true)
 	set_seats(map_snapshot.seats)
-	economy=map_snapshot.economy
+	economy=map_snapshot.economy.duplicate(true)
+	economy.ap=int(turn_rules.ap)
 	cfg.start=[]
 	for id in map_snapshot.starts: cfg.start.append(int(id))
 	cfg.cities=[]
@@ -579,6 +584,9 @@ func finish():
 		note(c.name+" 守住了进攻")
 		if p.counter>=0: eliminate(turn)
 	attack={}
+	# The campaign UI hands off after an AI siege. A save made here must
+	# resume the hand-off, not grant an extra AI order after a reload.
+	if player>=0 and turn!=player: p.ap=0
 	check_end()
 	if ended>=0: record_round()
 	save()
@@ -759,7 +767,7 @@ func validate_state(state,library,snapshot):
 		var p=state.parties[i]
 		if not p is Dictionary or not p.has_all(["king","ally","counter","ap","gold","army","hand","out","invited"]): return false
 		if not integer_between(p.king,0,n-1) or not integer_between(p.ally,-1,side_count-1) or p.ally==i or not integer_between(p.gold,0): return false
-		if not integer_between(p.counter,-1,n-1) or not integer_between(p.ap,0,2) or not integer_between(p.get("king_slot",-1),-1,47): return false
+		if not integer_between(p.counter,-1,n-1) or not integer_between(p.ap,0,int(turn_rules.ap)) or not integer_between(p.get("king_slot",-1),-1,47): return false
 		if not p.out is bool or not p.invited is bool or not p.army is Array or not valid_inventory(p.hand,library): return false
 		# Last tax reflects the start of this side's turn, before conquests or losses.
 		if state.version==3 or p.has("tax_base") or p.has("tax_lands"):

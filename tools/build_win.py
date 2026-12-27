@@ -76,6 +76,7 @@ def stage(project,profile,demo_name=None,card_ids=None):
     # The dusk battlefield contains the stage GLB and its embedded texture import.
     if not (GAME/'art/dusk/OldRoad.glb').is_file(): raise ValueError('Missing battlefield')
     shutil.copytree(GAME/'art/dusk',project/'art/dusk')
+    shutil.copytree(GAME/'art/landmarks',project/'art/landmarks')
     shutil.copytree(GAME/'core',project/'core')
     # Pin delivered faces when the art directory is being updated concurrently.
     ignore=shutil.ignore_patterns('cards') if card_ids is not None else None
@@ -102,6 +103,7 @@ def stage(project,profile,demo_name=None,card_ids=None):
     preset.write_text(cfg+'\n',encoding='utf-8')
     data=project/'data'
     (data/'profiles').mkdir(parents=True)
+    shutil.copytree(GAME/'data/profiles/campaign',data/'profiles/campaign')
     (data/'baseline').mkdir()
     shutil.copytree(GAME/'data/maps',data/'maps')
     shutil.copy2(GAME/'data/neutrals.json',data/'neutrals.json')
@@ -211,7 +213,7 @@ def main():
     print('Staging',workspace,profile,flush=True)
     demo_name=folder.replace('_',' ') if opts.demo else None
     if folder=='军团征战_Demo01' and opts.demo: demo_name='军团征战 Demo'
-    if folder in ('军团征战_Demo05_动向版','军团征战_Demo05_前线版','军团征战_Demo05_总览版','军团征战_Demo05_军团版') and opts.demo: demo_name='军团征战 Demo05'
+    if folder in ('军团征战_Demo05_动向版','军团征战_Demo05_前线版','军团征战_Demo05_总览版','军团征战_Demo05_军团版','军团征战_Demo05_地标版') and opts.demo: demo_name='军团征战 Demo05'
     stage(project,profile,demo_name,opts.card_ids)
     out=workspace/RELEASE
     out.mkdir()

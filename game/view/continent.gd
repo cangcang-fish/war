@@ -15,7 +15,13 @@ const TIERS=["","Ⅰ","Ⅱ","Ⅲ","Ⅳ","Ⅴ"]
 const SLOTS="SABXYC"
 const EXTENT=Vector2(1000,650)
 const LAIR=EXTENT*.5
-const SITE_MARK=Vector2(-36,-11)
+const Landmark=preload("landmark.gd")
+const Insignia=preload("map_insignia.gd")
+var marks=Insignia.new()
+var wild_hot=-1
+var elapsed=0.
+var idle_time=0.
+var idle_tick=0.
 const PITCH=42.0
 const SLOPE=0.66913060636 # sin(42°), compression of the ground Z axis
 const BLANK=-1
@@ -85,6 +91,8 @@ static func faction_color(code:String)->Color:
 
 func bind_world(world,selected:int,state:Dictionary,watch=false):
 	font=get_theme_default_font()
+	if terrain.changing>=0: skip_transfer()
+	wild_hot=-1
 	observing=watch
 	mouse_filter=Control.MOUSE_FILTER_IGNORE if watch else Control.MOUSE_FILTER_STOP
 	camera=state
@@ -231,9 +239,7 @@ func _project_markers():
 		spires.append(_project(terrain.top(id)))
 		var radius=terrain.radius(id)*s
 		radii.append(radius)
-		if not w.site_at(id).is_empty():
-			var offset=maxf(radius+16,-SITE_MARK.x*s)
-			sites[id]=base+Vector2(-offset,SITE_MARK.y*s)
+		if terrain.habitats.has(id): sites[id]=_project(terrain.habitats[id].position)
 	var home=w.parties[w.player].king
 	if w.cities[home].owner==w.player:
 		var width=clampf(s*40.0,36.0,74.0)
@@ -246,7 +252,7 @@ func _project_markers():
 		var height=width*.91
 		royal=Rect2(bases[home].x-width*.5,spires[home].y-height-6,width,height)
 	if w.has_lair():
-		var side=clampf(65*s,42,85)
+		var side=wild_radius(DRAGON)*2.
 		dragon=Rect2(to_screen(LAIR)-Vector2.ONE*side*.5,Vector2.ONE*side)
 	# During the turn replay the moving army already carries its own pennant.
 	if not observing:
@@ -256,6 +262,7 @@ func _project_markers():
 			if side==w.player or party.out or party.counter>=0: continue
 			if id<0 or id>=bases.size() or w.cities[id].owner!=side: continue
 			rivals[id]=_pin_bounds(id,clampf(26*s,32,54))
+	terrain.set_detail(camera.get("detail",true) and s>=1.05)
 	_layout_tags()
 
 func enemy_seats()->Array:
@@ -320,33 +327,28 @@ func overview():
 	update_camera()
 
 func toggle_detail():
-	camera.detail=not terrain.detailed
-	terrain.set_detail(camera.detail)
+	camera.detail=not camera.get("detail",true)
+	terrain.set_detail(camera.detail and scale_factor()>=1.05)
+	if not camera.detail: skip_transfer()
 	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 
 func _layout_tags():
+	marks.arrange(self)
 	tags.clear()
-	var s=scale_factor()
-	if s<1.22: return
-	var size_factor=clampf(s/2.25,.76,1.0)
-	var view=Rect2(Vector2.ZERO,size)
-	var priority=[w.parties[w.player].king,focus_city,hot]
-	priority.append_array(rivals.keys())
-	for i in orders.size():
-		if orders[i].legal: priority.append(i)
-	for id in priority:
-		if id<0 or tags.has(id): continue
-		var width=maxf(118,56+18*w.cities[id].name.length())*size_factor
-		var height=31*size_factor
-		var pos=bases[id]+Vector2(-width*.5,city_radius(id)*SLOPE-height*.19)
-		var box=Rect2(pos.round(),Vector2(width,height))
-		if not view.encloses(box) or box.intersects(royal) or box.intersects(dragon) or over_rival(box): continue
-		var blocked=false
-		for other in tags.values():
-			if box.grow(2).intersects(other): blocked=true
-		for i in bases.size():
-			if i!=id and box.grow(5).has_point(bases[i]): blocked=true
-		if not blocked: tags[id]=box
+	for id in marks.labels:
+		if id>=0 and id<points.size(): tags[id]=marks.labels[id]
+
+func wild_point(id:int)->Vector2:
+	return dragon.get_center() if id==DRAGON else sites[id]
+
+func wild_radius(id:int)->float:
+	return terrain.habitats[id].scale.x*1.17*scale_factor()
+
+func _wild_hit(id:int,at:Vector2)->bool:
+	var d=at-wild_point(id)
+	var r=wild_radius(id)
+	var height=terrain.habitats[id].height
+	return Vector2(d.x,d.y/(maxf(.8,height*.76) if d.y<0 else SLOPE)).length()<r+2.
 
 func _site_size()->float:
 	return clampf(scale_factor()*6.2,10.5,15.0)
@@ -354,14 +356,13 @@ func _site_size()->float:
 func _pick(at:Vector2)->int:
 	if w==null or not Rect2(Vector2.ZERO,size).has_point(at): return BLANK
 	if royal.has_point(at): return w.parties[w.player].king
-	if over_lair(at): return DRAGON
-	for id in sites:
-		var delta=(at-sites[id]).abs()
-		if delta.x+delta.y<=_site_size()+3: return points.size()+id
 	for id in rivals:
 		if rivals[id].has_point(at): return id
-	for id in tags:
-		if tags[id].has_point(at): return id
+	for id in marks.badges:
+		if marks.badges[id].has_point(at) or (marks.labels.has(id) and marks.labels[id].has_point(at)): return id
+	if over_lair(at): return DRAGON
+	for id in sites:
+		if _wild_hit(id,at): return points.size()+id
 	var best=BLANK
 	var distance=INF
 	for id in bases.size():
@@ -383,38 +384,46 @@ func city_at(at:Vector2)->int:
 	return id%points.size() if id>=0 else -1
 
 func over_lair(at:Vector2)->bool:
-	return dragon.has_point(at) and Rect2(Vector2.ZERO,size).has_point(at)
+	return dragon.has_area() and _wild_hit(DRAGON,at) and Rect2(Vector2.ZERO,size).has_point(at)
 
 func exit_hover():
-	if not moving: set_hover(-1)
+	if not moving:
+		wild_hot=-1
+		set_hover(-1)
+		queue_redraw()
 
 func set_hover(id:int):
 	if hot==id: return
 	hot=id
 	mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND if hot>=0 else Control.CURSOR_ARROW
-	_layout_tags()
 	queue_redraw()
 	hover_changed.emit(hot)
 
 func _hover_at(at:Vector2):
 	var id=_pick(at)
+	var hit=id-points.size() if id>=points.size() else (DRAGON if id==DRAGON else -1)
+	if hit!=wild_hot:
+		wild_hot=hit
+		queue_redraw()
 	set_hover(id if id>=0 and id<points.size() else -1)
 	mouse_default_cursor_shape=Control.CURSOR_ARROW if id==BLANK else Control.CURSOR_POINTING_HAND
 
-func _get_tooltip(at:Vector2)->String:
-	if w==null or moving: return ""
-	var id=_pick(at)
+func wild_text(id:int)->String:
 	if id==DRAGON:
-		return "Ⅴ  龙巢  ·  烬天古龙\n"+("从任一己方核心城派国王占领" if w.lair_gate<0 else "争夺 "+w.cities[w.lair_gate].name+" 可切断招募")
+		var gate="国王驻己方核心城，消耗 2 点认领" if w.lair_gate<0 else "守城  "+w.cities[w.lair_gate].name
+		var delay=maxi(0,w.dragon_ready-w.cycle)
+		return "龙巢  ·  "+w.db.units[w.DRAGON].name+"\n"+gate+("\n冷却 %d 轮"%delay if delay>0 else "\n库存可用")
+	var site=w.site_at(id)
+	var status="先占领 "+w.cities[id].name if w.cities[id].owner!=w.player else ("已认领" if site.claimed else "待认领  %d 金"%w.site_cost)
+	if site.sold: status+="  ·  本轮已售"
+	return site.name+"  ·  "+w.cities[id].name+"\n"+w.db.units[site.units[0]].name+" / "+w.db.units[site.units[1]].name+"\n"+status
+
+func _get_tooltip(at:Vector2)->String:
+	if w==null or moving or not hover_changed.get_connections().is_empty(): return ""
+	var id=_pick(at)
+	if id==DRAGON: return wild_text(id)
 	if id<0: return ""
-	if id>=points.size():
-		id-=points.size()
-		var site=w.site_at(id)
-		var status="先占领"+w.cities[id].name if w.cities[id].owner!=w.player else ("已占领" if site.claimed else "占领 %d 金"%w.site_cost)
-		return site.name+"  ·  "+status+"\n"+w.db.units[site.units[0]].name+" / "+w.db.units[site.units[1]].name
-	# The main HUD supplies its own hover card. Standalone views retain a
-	# text tooltip without displaying a duplicate over the action popup.
-	if not hover_changed.get_connections().is_empty(): return ""
+	if id>=points.size(): return wild_text(id-points.size())
 	var c=w.cities[id]
 	var ruler=w.cfg.races[c.owner] if c.owner>=0 else "中立"
 	var order=orders[id]
@@ -425,6 +434,7 @@ func _get_tooltip(at:Vector2)->String:
 	return "%s  %s级  ·  %s\n驻军 %d 团   军力 %d     %s\n直达  %s"%[c.name,TIERS[c.level],ruler,w.defense(c).size(),roundi(w.power(w.defense(c))),hint,"、".join(adj)]
 
 func cancel_drag():
+	wild_hot=-1
 	moving=false
 	held_button=0
 	mouse_default_cursor_shape=Control.CURSOR_ARROW
@@ -436,6 +446,7 @@ func _gui_input(event):
 		if moving:
 			if event.position.distance_squared_to(pressed_at)>25: dragged=true
 			if dragged:
+				wild_hot=-1
 				set_hover(-1)
 				pan=anchor+event.position-pressed_at
 				update_camera()
@@ -472,38 +483,98 @@ func _gui_input(event):
 		else: city_pressed.emit(id)
 
 func _territory(owner:int)->Color:
-	if owner<0: return Marks.GOLD
-	if owner==w.player: return Marks.MARCH
-	return Landscape.FLAGS[posmod(owner-w.player,w.parties.size())].lightened(.35)
+	return Landmark.EDGES[Landmark.allegiance(w,owner)]
+
+func begin_transfer(id:int,old_owner:int):
+	if not camera.get("detail",true) or old_owner==w.cities[id].owner: return
+	if not Rect2(Vector2.ZERO,size).has_point(bases[id]): return
+	elapsed=0.
+	terrain.begin_transfer(w,id,old_owner)
+	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+	queue_redraw()
+
+func skip_transfer():
+	if terrain.changing<0: return
+	terrain.end_transfer()
+	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+	queue_redraw()
+
+func _process(delta):
+	if w==null or not is_visible_in_tree(): return
+	if terrain.changing>=0:
+		elapsed+=delta
+		if elapsed>=1.28 or not Rect2(Vector2.ZERO,size).has_point(bases[terrain.changing]):
+			skip_transfer()
+		else:
+			terrain.animate_transfer(elapsed)
+			viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+			queue_redraw()
+	elif terrain.detailed and not moving and not observing and scale_factor()>1.55:
+		idle_time+=delta
+		idle_tick+=delta
+		if idle_tick>.08:
+			idle_tick=0.
+			var span=Vector2(size.x,size.y/SLOPE)/scale_factor()
+			if terrain.idle(idle_time,Rect2(Vector2(lens.position.x,camera.center.y/SLOPE)-span*.5,span).grow(42)):
+				viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+
+func _wild_card():
+	var p=wild_point(wild_hot)
+	var r=wild_radius(wild_hot)
+	var extent=Vector2(262,95)
+	var x=p.x+r+13.
+	if x+extent.x>size.x-8: x=p.x-r-extent.x-13.
+	var y=clampf(p.y-extent.y*.6,8.,size.y-extent.y-8.)
+	var box=Rect2(Vector2(x,y).round(),extent)
+	var owner=w.lair_gate if wild_hot==DRAGON else wild_hot
+	if owner>=0 and box.grow(r).has_point(bases[owner]):
+		var alternate=p.x-r-extent.x-13. if x>p.x else p.x+r+13.
+		if alternate>=8 and alternate+extent.x<size.x-8: box.position.x=alternate
+	Marks.Art.plate(self,box,Color("192f46"),Color("0c1729"),Landmark.EDGES[4],6,2.)
+	var lines=wild_text(wild_hot).split("\n")
+	for i in lines.size():
+		draw_string(font,box.position+Vector2(0,26+26*i),lines[i],HORIZONTAL_ALIGNMENT_CENTER,extent.x,17 if i==0 else 15,Marks.CREAM if i==1 else Marks.GOLD)
+
+func _transfer_fx(id:int):
+	var k=clampf((elapsed-.26)/.8,0.,1.)
+	if k<=0. or k>=1.: return
+	var p=bases[id]
+	var r=radii[id]
+	var glow=Color("fff0b3",sin(k*PI))
+	Marks.ring(self,p,r*(.75+.65*k),SLOPE,glow,false)
+	for j in 15:
+		var a=j*2.4
+		var q=p+Vector2(cos(a)*r,sin(a)*r*SLOPE)*(.6+.56*k)
+		q.y-=r*(.55+.26*sin(3.*a))*sin(PI*k)
+		draw_circle(q,2.1,glow,true,-1,true)
 
 func _draw():
 	if bases.is_empty(): return
+	var home=w.parties[w.player].king
+	var view=Rect2(Vector2.ZERO,size)
+	if terrain.changing>=0: _transfer_fx(terrain.changing)
 	if observing:
 		if royal.has_area(): Marks.crown(self,royal)
 		return
-	var home=w.parties[w.player].king
-	var view=Rect2(Vector2.ZERO,size)
-	for id in bases.size():
-		var p=bases[id]
-		var radius=city_radius(id)
-		if not view.grow(radius*2).has_point(p): continue
-		var own=w.cities[id].owner==w.player
-		var station=id==home and own
-		var ink=Marks.MARCH if own else Marks.SIEGE
-		if id==focus_city or id==hot or station or (orders[id].legal and not tags.has(id)):
-			if id==focus_city and own: ink=Marks.GOLD
-			Marks.ring(self,p,radius,SLOPE,ink,id==focus_city or station)
-		if id in sites:
-			var site=w.site_at(id)
-			var edge=_territory(w.cities[id].owner) if site.claimed else Marks.GOLD
-			Marks.paw(self,sites[id],_site_size(),edge)
-	if dragon.has_area():
-		var owner=w.lair_owner()
-		Marks.lair(self,dragon,_territory(owner))
-	for id in tags:
-		var c=w.cities[id]
-		Marks.plate(self,font,tags[id],c.name,c.owner==w.player,orders[id].legal or id==home)
+	if wild_hot!=-1:
+		var city=w.lair_gate if wild_hot==DRAGON else wild_hot
+		if city>=0:
+			var a=wild_point(wild_hot)
+			var b=bases[city]
+			var dir=a.direction_to(b)
+			var foreshorten=Vector2(dir.x,dir.y/SLOPE).length()
+			marks.connector(self,a+dir*wild_radius(wild_hot)/foreshorten,b-dir*radii[city]/foreshorten,Landmark.EDGES[4])
+	for id in terrain.habitats:
+		var p=wild_point(id)
+		var r=wild_radius(id)
+		if view.grow(r+5).has_point(p): marks.border(self,p,r+2.,id==wild_hot)
+	for id in ([focus_city,hot] if hot!=focus_city else [focus_city]):
+		if id>=0:
+			Marks.ring(self,bases[id],city_radius(id),SLOPE,Marks.GOLD if id==focus_city else Marks.CREAM,id==focus_city)
+	marks.draw(self)
+	if wild_hot!=-1: _wild_card()
 	for id in rivals:
+		if id==terrain.changing and elapsed<.96: continue
 		var box=rivals[id]
 		if not view.intersects(box): continue
 		var ally=w.parties[w.player].ally==w.cities[id].owner
@@ -512,4 +583,4 @@ func _draw():
 			draw_line(spires[id],end,Marks.INK,5,true)
 			draw_line(spires[id],end,Marks.CREAM,2,true)
 		Marks.royal_pin(self,box,ally)
-	if royal.has_area() and view.intersects(royal): Marks.crown(self,royal)
+	if royal.has_area() and view.intersects(royal) and (home!=terrain.changing or elapsed>=.96): Marks.crown(self,royal)

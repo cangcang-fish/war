@@ -703,6 +703,10 @@ func _input(event):
 		return
 	if mode=="map" and event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode==KEY_HOME: map_view.overview()
+		elif event.keycode==KEY_SPACE and map_view.terrain.changing>=0:
+			map_view.skip_transfer()
+			get_viewport().set_input_as_handled()
+		elif event.keycode==KEY_L: toggle_legend()
 		elif event.keycode==KEY_K: locate_king()
 		elif event.keycode==KEY_J: locate_enemy()
 		elif event.keycode==KEY_ESCAPE: close_panel()
@@ -787,8 +791,9 @@ func _process(delta):
 			# Both the march and the siege must finish before changing flags.
 			if turn_watch.advance(delta) and b.winner>=0:
 				var city=w.attack.city
+				var previous=w.cities[city].owner
 				if w.finish():
-					turn_watch.outcome(w.cities[city].owner==w.turn)
+					turn_watch.outcome(w.cities[city].owner==w.turn,previous)
 					mode="ai"
 		elif b.winner>=0: finish()
 		return
@@ -851,9 +856,13 @@ func concede():
 	finish()
 
 func finish():
+	if w.attack.is_empty(): return
+	var id=w.attack.city
+	var previous=w.cities[id].owner
 	if not w.finish(): return
 	if w.turn!=w.player: w.next()
 	proceed()
+	if mode=="map" and is_instance_valid(map_view): map_view.begin_transfer(id,previous)
 
 func menu():
 	turn_watch=null
@@ -902,7 +911,7 @@ func menu():
 		ui.label(king.name,6,200,254,39,24,HUD.PALE,1,btn)
 		ui.label("率领 "+base.races[i]+" 军团",6,245,254,27,16,MUTED,1,btn)
 		btn.tooltip_text=king.skill+" · "+king.behavior+"\n开局随军为四种本族一级兵。"
-	ui.label("每回合有 2 点行动力。沿路行军消耗 1 点，攻城消耗 2 点。占领各族城池，就能招募当地兵种。",145,592,1150,46,17,MUTED)
+	ui.label("每回合有 4 点行动力。沿路行军消耗 1 点，攻城消耗 2 点。占领各族城池，就能招募当地兵种。",145,592,1150,46,17,MUTED)
 	ui.button("演武场",242,664,294,61,exercise.bind(false))
 	var resume_btn=ui.button("继续战役",562,664,316,61,resume,ACTIVE,GOLD,22)
 	resume_btn.disabled=not has_campaign()
@@ -1148,8 +1157,8 @@ func map_ui():
 	bars()
 	map_header(p)
 	map_footer(p)
-	hover_panel=ui.art("tag",0,0,304,81,GOLD)
-	map_status=ui.label("",8,3,288,75,15,HUD.PALE,1,hover_panel)
+	hover_panel=ui.art("tag",0,0,328,106,GOLD)
+	map_status=ui.label("",8,3,312,100,15,HUD.PALE,1,hover_panel)
 	hover_city(-1)
 	if menu_open: map_menu(p)
 	elif tab==4 and w.has_lair(): lair_panel(p)
@@ -1173,6 +1182,10 @@ func map_ui():
 			tween.tween_callback(banner.queue_free)
 	notice_text=""
 
+func toggle_legend():
+	map_camera.legend=not map_camera.get("legend",false)
+	map_ui()
+
 func map_header(p):
 	ui.icon("banner",43,33,1.05)
 	ui.text(REGION_NAMES[w.parties.size()][w.player],75,7,80,39,27,HUD.SUN,1,null,"title")
@@ -1191,12 +1204,14 @@ func map_header(p):
 	ui.icon("castle",704,36,.86)
 	ui.text(str(w.lands(w.player).size()),726,14,38,43,20,HUD.PALE,1,null,"number")
 	ui.label("/  %d"%w.cities.size(),772,14,49,43,18,MUTED)
-	ui.action("收支",871,15,104,41,show_ledger,"plain","coin",16)
-	ui.action("图鉴",986,15,104,41,open_atlas,"plain","book",16)
-	ui.action("菜单",1100,15,97,41,toggle_menu,"on" if menu_open else "plain")
+	ui.action("图例",835,15,78,41,toggle_legend,"on" if map_camera.get("legend",false) else "plain","",16).tooltip_text="L  展开图例与近景地名"
+	ui.action("收支",921,15,95,41,show_ledger,"plain","coin",16)
+	ui.action("图鉴",1024,15,95,41,open_atlas,"plain","book",16)
+	ui.action("菜单",1127,15,83,41,toggle_menu,"on" if menu_open else "plain","",16)
 	ui.action("结束回合" if p.counter<0 else "放弃反攻",1219,10,200,50,end_turn,"on" if p.counter<0 else "danger","flag",20)
 
 func map_footer(p):
+	if map_camera.get("legend",false): Continent.Insignia.legend(ui)
 	var king=w.cfg.codes[w.player]+"K"
 	ui.portrait(portraits,field.models,king,22,718,99,137)
 	ui.text("随军",140,716,58,41,20,HUD.SUN,0)
@@ -1268,7 +1283,7 @@ func map_menu(p):
 	ui.action("行军手册  F1",23,93,175,46,show_guide,"plain","book",16,box)
 	ui.action("上场战报",211,93,175,46,show_report,"plain","",16,box).disabled=w.last_report.is_empty()
 	ui.action("全图  Home",23,153,175,46,map_view.overview,"plain","",16,box)
-	terrain_button=ui.action("简化" if map_view.terrain.detailed else "地形",211,153,175,46,toggle_terrain,"plain","",16,box)
+	terrain_button=ui.action("简化" if map_view.camera.get("detail",true) else "地形",211,153,175,46,toggle_terrain,"plain","",16,box)
 	ui.text("外交",25,234,350,44,21,GOLD,0,box)
 	for i in w.parties.size():
 		var other=w.parties[i]
@@ -1293,7 +1308,7 @@ func map_menu(p):
 
 func toggle_terrain():
 	map_view.toggle_detail()
-	if is_instance_valid(terrain_button): terrain_button.text="简化" if map_view.terrain.detailed else "地形"
+	if is_instance_valid(terrain_button): terrain_button.text="简化" if map_view.camera.get("detail",true) else "地形"
 
 func hover_city(id:int):
 	if mode!="map" or not is_instance_valid(map_status): return
@@ -1304,7 +1319,9 @@ func hover_city(id:int):
 	var order=w.action_at(k)
 	var action=order.reason
 	if order.legal: action="行军 1 点" if order.cost==1 else ("反攻 2 点" if order.kind=="counter" else "攻城 2 点")
-	map_status.text="%s  %s    ·    %s\n守军 %d 团     军力 %d      %s"%[c.name,Continent.TIERS[c.level],ruler,w.defense(c).size(),roundi(w.power(w.defense(c))),action]
+	var affiliation=Continent.Landmark.allegiance(w,c.owner)
+	var owner=Continent.Insignia.LABELS[affiliation]+(" · "+ruler if c.owner>=0 else "")
+	map_status.text="%s  %s    ·    %s\n本地兵源  %s     守军 %d 团     军力 %d\n%s"%[c.name,Continent.TIERS[c.level],owner,w.cfg.races[c.local],w.defense(c).size(),roundi(w.power(w.defense(c))),action]
 	hover_panel.visible=id>=0 and (tab<0 or selected!=id)
 	if hover_panel.visible:
 		place_near(hover_panel,id,false)
@@ -1487,16 +1504,16 @@ func site_panel(site,own,p):
 	if site.is_empty(): return
 	var box=side_frame(site.name,"",false)
 	ui.label("所属城池    "+w.cities[selected].name,21,84,368,37,19,ICE,1,box)
-	var note="先占领所属城池"
+	var note="先占领 "+w.cities[selected].name+("  ·  本轮已售" if site.sold else "")
 	if own:
-		if site.claimed: note="下轮恢复招募" if site.sold else "已占领   ·   本轮可招募 1 团"
-		elif p.gold<w.site_cost: note="占领需 %d 金   ·   金币不足"%w.site_cost
-		else: note="占领 %d 金"%w.site_cost+("   ·   下轮起招募" if site.sold else "")
+		if site.claimed: note="本轮已售  ·  下轮恢复招募" if site.sold else "已认领   ·   本轮可招募 1 团"
+		elif p.gold<w.site_cost: note="认领需 %d 金  ·  金币不足"%w.site_cost+("  ·  本轮已售" if site.sold else "")
+		else: note="认领 %d 金"%w.site_cost+("   ·   本轮已售" if site.sold else "")
 	ui.action(note,23,136,364,45,claim_land,"on","",17,box).disabled=not own or site.claimed or p.gold<w.site_cost
 	if own:
 		for i in 2:
 			var u=w.db.units[site.units[i]]
-			var reason="请先占领地块"
+			var reason="请先认领栖息地"
 			if site.claimed: reason="本轮已售" if site.sold else ("金币不足" if p.gold<u.price else "")
 			offer(box,u,p,211+i*190,reason)
 	else:
@@ -1526,7 +1543,8 @@ func lair_panel(p):
 	var ruler=w.lair_owner()
 	var held=ruler==w.player
 	var status="尚未占领" if ruler<0 else w.cfg.races[ruler]+"控制   ·   守城 "+w.cities[w.lair_gate].name
-	ui.label(status,15,81,380,40,18,ICE,1,box)
+	if w.dragon_ready>w.cycle: status+="  ·  冷却 %d 轮"%(w.dragon_ready-w.cycle)
+	ui.label(status,15,81,380,40,16,ICE,1,box)
 	var u=w.db.units[w.DRAGON]
 	var core_ids=w.Sites.cores(w.map_snapshot)
 	if held:

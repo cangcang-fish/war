@@ -2,7 +2,7 @@ extends Node3D
 # Snapshot coordinates map directly to XZ. Terrain construction never touches
 # the simulation RNG. Only the changed fort meshes are replaced on rebinding.
 const Batch=preload("landscape_mesh.gd")
-const Fort=preload("landscape_fort.gd")
+const Landmark=preload("landmark.gd")
 const STEP=6
 # Leave room for headlands behind the first and last rows of castles. These
 # margins change the silhouette only, never a node or camera coordinate.
@@ -10,8 +10,6 @@ const GRID=209
 const OFFSET=124
 const SEA=-12.0
 const GRASS=[Color("80af46"),Color("c79a47"),Color("9195aa"),Color("5ea16c")]
-const TILE=[Color("4f587a"),Color("97462e"),Color("7e465c"),Color("3c7360")]
-const FLAGS=[Color("1495ef"),Color("ef4932"),Color("c671ff"),Color("35ca82")]
 const ROCKS=[Color("767767"),Color("8e8f78"),Color("7e8474")]
 const CLIFF=[Color("856850"),Color("91755c"),Color("705850")]
 const PATH=[Color("ebc981"),Color("dfb877"),Color("e2bf7b")]
@@ -33,8 +31,10 @@ var _sectors=1
 var _points=PackedVector2Array()
 var bridges={}
 var road_lines={}
-var _forts:Array[MeshInstance3D]=[]
-var _models={}
+var _forts=[]
+var habitats={}
+var previous
+var changing=-1
 var _decoration:MeshInstance3D
 var _clearance=PackedFloat32Array()
 var _under_bridge=PackedByteArray()
@@ -45,10 +45,10 @@ func point(id:int)->Vector3:
 
 func top(id:int)->Vector3:
 	var fort=_forts[id]
-	return fort.transform*Vector3(0,fort.get_meta("tip"),-15)
+	return fort.transform*Vector3(0,fort.height,-.08)
 
 func radius(id:int)->float:
-	return _forts[id].scale.x*81
+	return _forts[id].scale.x*1.17
 
 func set_detail(enabled:bool):
 	detailed=enabled
@@ -62,7 +62,9 @@ func build(w,detail:bool=true):
 	bridges.clear()
 	road_lines.clear()
 	_forts.clear()
-	_models.clear()
+	habitats.clear()
+	changing=-1
+	previous=null
 	var snapshot=w.map_snapshot
 	_sectors=w.parties.size() if snapshot.map_version>0 else 1
 	_rng.seed=int(snapshot.map_seed)*1000003+8173
@@ -79,19 +81,20 @@ func build(w,detail:bool=true):
 		var p=Vector2(node.x,node.y)
 		_points.append(p)
 		_protect(p,33)
-		var fort=MeshInstance3D.new()
-		add_child(fort)
-		_forts.append(fort)
+		_forts.append(null)
 	sync_cities(w)
 	var land=Batch.new()
 	var water=Batch.new()
 	_roads(snapshot,land)
+	_place_sites(w)
 	_ground(land,water)
 	if w.has_lair(): _crater(land)
 	_layer(land,_land,"Terrain")
 	_layer(water,_sea,"Ocean").cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var plants=Batch.new()
-	_grow(plants)
+	var peaks=Batch.new()
+	_grow(plants,peaks)
+	_layer(peaks,_land,"Peaks")
 	_decoration=_layer(plants,_land,"Forest")
 	set_detail(detail)
 	_clearance.clear()
@@ -105,29 +108,112 @@ func _layer(batch,material:Material,title:String)->MeshInstance3D:
 	add_child(instance)
 	return instance
 
+func _city(w,id:int,owner:int):
+	var fort=Landmark.new()
+	fort.build(w.cfg.codes[owner] if owner>=0 else "C",Landmark.allegiance(w,owner))
+	add_child(fort)
+	fort.position=point(id)
+	fort.rotation.y=-.23 if id%2 else .16
+	var r=[0,24,27,29,31,33][int(w.cities[id].level)]
+	fort.scale=Vector3.ONE*r*(1.22 if _sectors==2 else 1.0)/1.17
+	return fort
+
 func sync_cities(w):
 	for i in _points.size():
 		var c=w.cities[i]
-		var royal=c.owner==w.player and i==w.parties[w.player].king
-		var flag=Color.TRANSPARENT
-		var tiles=TILE["HOUE".find(w.seats[c.local])]
-		if c.owner>=0:
-			var team=posmod(c.owner-w.player,w.parties.size())
-			flag=FLAGS[team]
-			tiles=Color("1667b0") if team==0 else flag.darkened(.36)
-		var key=[int(c.level),royal,tiles,flag]
-		if not _models.has(key):
-			var shape=Fort.new()
-			shape.build(c.level,royal,tiles,flag)
-			_models[key]=shape.commit(_land)
 		var fort=_forts[i]
-		if fort.mesh==_models[key]: continue
-		fort.mesh=_models[key]
-		fort.position=point(i)
-		fort.rotation.y=-.32 if royal else (.26 if i%2 else -.14)
-		var base=32.0 if royal else [0,22,27,29,31,32][c.level]
-		fort.scale=Vector3.ONE*base*(1.22 if _sectors==2 else 1.0)/81.0
-		fort.set_meta("tip",162 if flag.a>0 else 135)
+		var code=w.cfg.codes[c.owner] if c.owner>=0 else "C"
+		if fort and fort.code==code and fort.get_meta("level")==c.level:
+			fort.paint(Landmark.allegiance(w,c.owner))
+			continue
+		if fort:
+			if changing==i: end_transfer()
+			fort.hide()
+			fort.queue_free()
+		_forts[i]=_city(w,i,c.owner)
+		_forts[i].set_meta("level",c.level)
+
+func _place_sites(w):
+	# Sample the same graded clearance field as the forest. No change to
+	# snapshot coordinates, map edges or the campaign random stream.
+	if w.has_lair():
+		_habitat(-2,"N11",Vector2(500,500),34)
+	for id in _points.size():
+		var site=w.site_at(id)
+		if site.is_empty(): continue
+		var best=-INF
+		var center=Vector2.ZERO
+		var radius=23. if _sectors==2 else 19.
+		for dist in [63.,73.,84.]:
+			for j in 32:
+				var dir=Vector2.from_angle(j*TAU/32)
+				var p=_points[id]+dir*dist
+				if _region(p)!=_region(_points[id]): continue
+				var space=minf(_clearance[_index(p)],_shore(p)-4.)
+				var score=minf(space,radius+5.)*4.-dist*.25-absf(dir.y)*17.
+				# Reserve space for projected roofs, crowns and nameplates.
+				for q in _points:
+					var gap=((p-q)*Vector2(1,.60)).length()
+					score-=maxf(0.,60.-gap)*3.
+				for h in habitats.values():
+					var gap=((p-Vector2(h.position.x,h.position.z))*Vector2(1,.6)).length()
+					score-=maxf(0.,52.-gap)*3.
+				if score>best:
+					best=score
+					center=p
+		radius=clampf(_clearance[_index(center)]-1.,14.,radius)
+		_habitat(id,site.units[0],center,radius)
+
+func _habitat(id:int,code:String,p:Vector2,r:float):
+	var node=Landmark.new()
+	add_child(node)
+	node.build(code,4)
+	node.position=Vector3(p.x,0,p.y)
+	node.scale=Vector3.ONE*r/1.17
+	habitats[id]=node
+	if id>=0: _protect(p,r+1.)
+
+func begin_transfer(w,id:int,old_owner:int):
+	end_transfer()
+	changing=id
+	previous=_city(w,id,old_owner)
+	animate_transfer(0.)
+
+func animate_transfer(t:float):
+	var next=_forts[changing]
+	previous.visible=t<.56
+	next.visible=t>=.56
+	if previous.visible:
+		previous.pose(1.-smoothstep(.26,.56,t),1.-smoothstep(0.,.26,t))
+	else:
+		var k=smoothstep(.56,.96,t)
+		match next.code:
+			"H": k=smoothstep(0.,.9,k)
+			"O": k+=.11*sin(PI*k)*sin(PI*2.*k)
+			"E": k=sqrt(k)
+			"U": k=1.-pow(1.-k,3.)
+		next.pose(k,smoothstep(.96,1.28,t))
+
+func end_transfer():
+	if changing<0: return
+	previous.hide()
+	previous.queue_free()
+	previous=null
+	_forts[changing].show()
+	_forts[changing].pose(1.,1.)
+	changing=-1
+
+func idle(time:float,frame:Rect2):
+	var changed=false
+	for node in habitats.values():
+		if frame.has_point(Vector2(node.position.x,node.position.z)):
+			node.idle(time)
+			changed=true
+	for fort in _forts:
+		if fort.code=="C" and frame.has_point(Vector2(fort.position.x,fort.position.z)):
+			fort.idle(time)
+			changed=true
+	return changed
 
 func _lighting():
 	# The prototype uses a warm, faceted key from the upper left and cooler
@@ -328,7 +414,7 @@ func _ground_y(p:Vector2)->float:
 	var far_y=lerpf(_heights[k+GRID],_heights[k+GRID+1],f.x)
 	return lerpf(near_y,far_y,f.y)
 
-func _grow(plants):
+func _grow(plants,peaks):
 	# Independent of detail setting, so toggling detail never changes placement.
 	for i in 640:
 		var p=Vector2(_rng.randf_range(-8,1008),_rng.randf_range(-53,1053))
@@ -337,7 +423,7 @@ func _grow(plants):
 		if _clearance[_index(p)]<r+5 or _shore(p)<r*.8: continue
 		if _clearance[_index(p-Vector2(0,h*.6))]<r*.78+5: continue
 		if _clearance[_index(p-Vector2(0,h))]<10: continue
-		_peak(plants,p,r,h)
+		_peak(peaks,p,r,h)
 		_protect(p,r*.45)
 	for i in 38600:
 		var p=Vector2(_rng.randf_range(-28,1028),_rng.randf_range(-78,1078))
@@ -393,9 +479,15 @@ func _pine(plants,p:Vector2,y:float,h:float):
 
 func _crater(land):
 	var p=Vector2(500,500)
-	land.cone(p,SEA-1,37,26,14,Color("4b3c47"),10)
-	land.cone(p,1,26,19,4,Color("7f4240"),10)
-	land.cone(p,5,15,14,1,Color("ff913b"),10)
-	for i in 9:
-		var v=p+Vector2.from_angle(TAU*i/9)*20
-		land.cone(v,1,7,3,_rng.randf_range(6,14),Color("593d49"),6,i)
+	land.cone(p,SEA-1,41,33,13,Color("4b3c47"),14)
+	# A broken basalt shore under the eggs keeps the rim above water.
+	for i in 31:
+		var a=TAU*i/31
+		var dir=Vector2.from_angle(a)
+		var rock=p+dir*(35.+1.5*cos(7.*a))
+		var h=7.+4.*sin(9.*a)
+		land.cone(rock,SEA-1.,6.5,4.,h+1.,Color("59404a") if i%3 else Color("382d44"),5,a)
+		if i%3==0:
+			land.cone(rock-dir*2.,SEA+h,3.8,3.4,.45,Color("ff8335"),5,a)
+		if i%2==0:
+			land.box(p+dir*44.,SEA+.1,1.2,5.+sin(a*7.),.15,Color("68d0d5"),a)

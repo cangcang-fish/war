@@ -55,7 +55,7 @@ func project_route():
 			if j>0 or i==1: trail.add_point(path[j]+map.position)
 	queue_redraw()
 
-func outcome(captured:bool):
+func outcome(captured:bool,previous:int=-1):
 	settled=true
 	returning=not captured and route.size()>1
 	duration=.85
@@ -65,10 +65,14 @@ func outcome(captured:bool):
 	emblem.queue_redraw()
 	map.terrain.sync_cities(map.w)
 	map.update_camera(false)
+	if captured and not skipped:
+		map.begin_transfer(route.back(),previous)
+		if map.terrain.changing>=0: duration=1.28
 	queue_redraw()
 
 func skip():
 	skipped=true
+	if map: map.skip_transfer()
 
 func advance(delta:float)->bool:
 	clock+=delta
