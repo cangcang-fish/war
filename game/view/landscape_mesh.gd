@@ -6,6 +6,9 @@ var normals=PackedVector3Array()
 var colors=PackedColorArray()
 
 func triangle(a:Vector3,b:Vector3,c:Vector3,tint:Color):
+	gradient(a,b,c,tint,tint,tint)
+
+func gradient(a:Vector3,b:Vector3,c:Vector3,ca:Color,cb:Color,cc:Color):
 	var n=(c-a).cross(b-a)
 	if n.length_squared()<.000001: return
 	n=n.normalized()
@@ -15,9 +18,9 @@ func triangle(a:Vector3,b:Vector3,c:Vector3,tint:Color):
 	normals.append(n)
 	normals.append(n)
 	normals.append(n)
-	colors.append(tint)
-	colors.append(tint)
-	colors.append(tint)
+	colors.append(ca)
+	colors.append(cb)
+	colors.append(cc)
 
 func quad(a:Vector3,b:Vector3,c:Vector3,d:Vector3,tint:Color):
 	triangle(a,b,c,tint)

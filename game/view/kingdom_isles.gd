@@ -7,6 +7,7 @@ const Art=preload("regalia.gd")
 const CODES=["H","O","U","E","N11"]
 const PLOTS=[Vector4(756,307,259,176),Vector4(1270,305,246,174),Vector4(1280,718,266,182),Vector4(750,717,242,193),Vector4(1015,512,91,83)]
 const SLOPE=.6691306
+const DESIGN=Vector2i(1600,1000)
 var lair:Node3D
 var coast=ShaderMaterial.new()
 var routes=Node2D.new()
@@ -31,7 +32,6 @@ static func _noise(p:Vector2,s:float)->float:
 	return lerpf(lerpf(_sample(i,j),_sample(i+1,j),a),lerpf(_sample(i,j+1),_sample(i+1,j+1),a),b)
 
 func plot(p:Vector2)->Vector2:
-	p=(p*.5).floor()*2.
 	var n=.55*_noise(p,91)+.27*_noise(p,38)+.12*_noise(p+Vector2(0,354),14)+.06*_noise(p,4)
 	var best=Vector2(-9,-1)
 	for i in (5 if central else 4):
@@ -72,19 +72,34 @@ func _build_cover():
 	cover.mesh=batch.commit(mat)
 	add_child(cover)
 
+func fit_window():
+	if not is_inside_tree(): return
+	# This node is itself a viewport. Use the root window's stretch.
+	var win=get_window()
+	var ratio=win.size.y/maxf(1.,win.get_visible_rect().size.y)
+	var pixels=Vector2i((Vector2(DESIGN)*clampf(.9*ratio,1.,2.16)).round())
+	if size==pixels: return
+	size=pixels
+	terrain.size=pixels
+	terrain.render_target_update_mode=UPDATE_ONCE
+	render_target_update_mode=UPDATE_ONCE
+
 func build():
-	# Repaint only on a change to the hovered kingdom or the central lair.
-	size=Vector2i(1600,1000)
+	size=DESIGN
 	transparent_bg=true
 	world_3d=World3D.new()
 	msaa_3d=Viewport.MSAA_4X
 	render_target_update_mode=UPDATE_ONCE
-	terrain.size=size
+	terrain.size=DESIGN
+	terrain.size_2d_override=DESIGN
+	terrain.size_2d_override_stretch=true
 	terrain.disable_3d=true
 	terrain.render_target_update_mode=UPDATE_ONCE
 	add_child(terrain)
 	var sea=ColorRect.new()
-	sea.size=size
+	sea.size=DESIGN
+	get_window().size_changed.connect(fit_window)
+	fit_window()
 	coast.shader=preload("kingdom_coast.gdshader")
 	coast.set_shader_parameter("plots",PackedVector4Array(PLOTS))
 	sea.material=coast

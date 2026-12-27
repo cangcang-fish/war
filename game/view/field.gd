@@ -288,7 +288,8 @@ func terrain():
 		for mesh in stage.find_children("*","MeshInstance3D",true,false):
 			var surface=mesh.get_active_material(0)
 			if not surface is BaseMaterial3D: continue
-			surface.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			# Filter the receding road, leaving unit pixel-art materials intact.
+			surface.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 			surface.metallic_specular=0.04
 			if mesh.name=="Causeway":
 				road_surface=surface.albedo_texture

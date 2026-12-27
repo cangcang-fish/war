@@ -41,13 +41,15 @@ func _action(id,rect,callback,tip=""):
 func build(game):
 	app=game
 	ui=app.ui
-	size=Vector2(1600,1000)
+	size=Isles.DESIGN
 	scale=Vector2.ONE*.9
 	add_child(stage)
 	stage.build()
 	for layer in [stage.terrain,stage]:
 		var view=TextureRect.new()
 		view.mouse_filter=MOUSE_FILTER_IGNORE
+		view.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+		view.size=size
 		view.texture=layer.get_texture()
 		view.show_behind_parent=true
 		add_child(view)

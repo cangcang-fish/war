@@ -1,0 +1,31 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>军团征战 · 视野对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;width:min(94%,1380px);padding:3vh 0 8vh;background:#091523;color:#eff5f6;font:16px/1.65 "Microsoft YaHei",sans-serif}h1{font-size:clamp(26px,3vw,38px);margin:0;color:#ffe1a1}p{color:#b0c7d7;margin:8px 0 18px}button,select{color:inherit;background:#152c41;border:1px solid #47647a;border-radius:5px;padding:.52em 1em;font:inherit;cursor:pointer}button[aria-pressed=true]{background:#f3cf89;color:#102032;border-color:#f3cf89}nav{display:flex;gap:10px;flex-wrap:wrap;align-items:center}img{width:100%;display:block}a{color:#8ddbf5;text-decoration:none}figure{margin:0;min-width:0}figcaption{display:flex;justify-content:space-between;margin-bottom:.5em}main{display:grid;grid-template-columns:1fr 1fr;gap:18px}.both{position:relative;max-width:1100px;margin:auto}.both img:last-of-type{position:absolute;inset:0;clip-path:inset(0 0 0 var(--pos))}.both:after{content:"";position:absolute;left:var(--pos);height:100%;top:0;border-left:2px solid #ffe1a1;pointer-events:none}input{width:100%;accent-color:#f3cf89;cursor:ew-resize}section{max-width:1100px;margin:auto}footer{border-top:1px solid #2b4359;margin-top:24px;padding-top:14px;color:#91adbf;font-size:14px}[hidden]{display:none}@media(max-width:850px){main{grid-template-columns:1fr}}
+</style>
+<h1>军团征战 · 视野对照</h1>
+<p>Demo05　九图视野版　 /　Godot 4.4.1 实机静态画面</p>
+<nav><button id="river">河岸色块</button><button id="home">开局视野</button><select id="map" aria-label="地图"><option value="">九张新地图</option><option value="S1" data-a="10" data-b="15">S1　双岬潮门</option><option value="S2" data-a="7" data-b="20">S2　落日斜岭</option><option value="S3" data-a="9" data-b="12">S3　长弓湾</option><option value="M1" data-a="13" data-b="23">M1　三叶河口</option><option value="M2" data-a="11" data-b="16">M2　星月半岛</option><option value="M3" data-a="13" data-b="28">M3　飞燕群岛</option><option value="L1" data-a="14" data-b="27">L1　四海归心</option><option value="L2" data-a="13" data-b="24">L2　回风海峡</option><option value="L3" data-a="14" data-b="31">L3　碎脊大陆</option></select></nav>
+<p id="note"></p>
+<section><figcaption><a href="old-river.png">修复前 ↗</a><a href="river.png">修复后 ↗</a></figcaption><div class="both" style="--pos:50%"><img alt="旧地图同机位修复前" src="old-river.png"><img alt="旧地图同机位修复后" src="river.png"></div><input aria-label="左右移动分隔线" type="range" value="50" min="0" max="100"></section>
+<main hidden><figure><figcaption></figcaption><a><img></a></figure><figure><figcaption></figcaption><a><img></a></figure></main>
+<footer>城心按落在画面内的投影点计数，边缘的城池可能只显示一部分。实际视野随起点、布局和手动缩放变化。点击链接或并排截图可看原图。</footer>
+<script>
+const q=s=>document.querySelector(s), select=q('select');
+function show(mode){
+  const river=mode==='river',home=mode==='home';
+  if(river||home)select.value='';
+  q('#river').setAttribute('aria-pressed',river);q('#home').setAttribute('aria-pressed',home);
+  q('section').hidden=!river;q('main').hidden=river;
+  q('#note').textContent=river?'拖动下方滑块，对比中央河道和桥下的水色。两侧均为 1600 × 1000，镜头位置和倍率相同。':home?'同一张旧地图，分辨率均为 1920 × 1080。新镜头向内陆取景，能看到第三排城池和更多跨河道路。':'同一布局与起点。两张截图按相同宽度展示，比较分辨率变化时的视野。';
+  if(river)return;
+  const opt=select.selectedOptions[0];
+  document.querySelectorAll('figure').forEach((f,i)=>{
+    const title=(home?['行军版 · 8 个城心','九图视野版 · 18 个城心']:['1280 × 720 · '+opt.dataset.a+' 个城心','2560 × 1440 · '+opt.dataset.b+' 个城心'])[i];
+    const url=(home?['old-home1920','home1920'][i]:opt.value+['-1280','-2560'][i])+'.png';
+    f.querySelector('figcaption').textContent=title;f.querySelector('a').href=url;f.querySelector('img').alt=title;f.querySelector('img').src=url;
+  });
+}
+q('input').oninput=e=>q('.both').style.setProperty('--pos',e.target.value+'%');
+q('#river').onclick=()=>show('river');q('#home').onclick=()=>show('home');select.onchange=()=>show(select.value||'home');show('home');
+</script></html>

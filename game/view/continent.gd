@@ -86,6 +86,8 @@ func _ready():
 	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_exited.connect(exit_hover)
 	resized.connect(_resize)
+	# A 720p -> 1440p switch leaves this Control's logical size unchanged.
+	get_viewport().size_changed.connect(_resize)
 	get_window().focus_exited.connect(cancel_drag)
 
 static func faction_color(code:String)->Color:
@@ -120,8 +122,7 @@ func bind_world(world,selected:int,state:Dictionary,watch=false):
 	if not camera.has("center"):
 		_frame_home(home)
 	else:
-		zoom=camera.zoom
-		pan=size*.5-camera.center*scale_factor()
+		_restore_view()
 		var next_pos=pan+_ground(home)*scale_factor()
 		if home!=camera.get("king",home) and zoom>1:
 			var overhead=_tower_height(home)*scale_factor()+80.0
@@ -131,6 +132,7 @@ func bind_world(world,selected:int,state:Dictionary,watch=false):
 	update_camera(false)
 
 func frame_route(route:Array):
+	camera.focus=-1
 	var bounds=Rect2(_ground(route[0]),Vector2.ZERO)
 	for id in route: bounds=bounds.expand(_ground(id))
 	var density=minf(3.25,minf((size.x-390)/maxf(1,bounds.size.x),(size.y-445)/maxf(1,bounds.size.y)))
@@ -148,9 +150,36 @@ func road_line(a:int,b:int)->PackedVector2Array:
 	if reverse: result.reverse()
 	return result
 
-func _resize():
-	if w==null or not camera.has("center") or size.x<2 or size.y<2: return
+func _pixel_ratio()->float:
+	# CanvasLayer's screen transform omits the root canvas_items stretch.
+	var canvas=get_viewport().get_visible_rect().size
+	return get_window().size.y/maxf(1.,canvas.y)
+
+func _view_factor()->float:
+	# At 720p a level II city is about 102 physical px wide. Let detail
+	# grow more slowly than the screen, spending the rest on nearby roads.
+	return clampf(sqrt(.8/maxf(.01,_pixel_ratio())),.56,1.09)
+
+func _restore_view():
+	var focus=camera.get("focus",-1)
+	var resized_view=camera.get("rect")!=size or camera.get("pixels")!=_pixel_ratio()
+	if resized_view and focus>=0 and focus<points.size() and not observing:
+		_frame_home(focus)
+		return
+	# Manual zoom is relative to the screen, with fixed overview and close-up
+	# endpoints. The inverse ratio restores the same view on a round trip.
+	zoom=camera.zoom
+	if resized_view and not observing:
+		var limit=maxf(2.5,5./_base_scale())
+		var relative=clampf((zoom-1.)/(limit-1.),0.,1.)
+		var ratio=_view_factor()/camera.get("view_factor",_view_factor())
+		zoom=lerpf(1.,limit,relative*ratio/(1.-relative+relative*ratio))
 	pan=size*.5-camera.center*scale_factor()
+
+func _resize():
+	if not is_inside_tree() or w==null or not camera.has("center") or size.x<2 or size.y<2: return
+	if camera.get("rect")==size and camera.get("pixels")==_pixel_ratio(): return
+	_restore_view()
 	update_camera()
 
 func _ground(id:int)->Vector2:
@@ -184,12 +213,22 @@ func _frame_home(id:int):
 		# Keep the longer, diagonal opening routes clear of the side panel.
 		density=minf(density,size.x*.42/reach)
 		density=minf(density,(size.y-90.)/(high-low))
+	camera.focus=id
+	# Long routes on the atlas can already force a wider view at 720p.
+	var responsive=minf(density,2.35)*_view_factor()
+	density=minf(density,maxf(1.25,responsive))
 	zoom=maxf(1.0,density/_base_scale())
 	var s=scale_factor()
-	# Leave the right-hand recruitment column clear on an eastern start too.
-	var x=size.x*(.25 if origin.x<500 else .60)
+	# Bias the view inland. Only a friendly town needs the recruitment column.
+	var x=clampf((origin.x+58.)*s,120.,size.x*.25)
+	if origin.x>=500:
+		x=size.x-clampf((1058.-origin.x)*s,120.,size.x*.25)
+		if w.cities[id].owner==w.player: x=size.x*.60
 	var minimum=maxf(84+tip*s,12-low*s)
-	var y=clampf(size.y*(.42 if origin.y<500*SLOPE else .64),minimum,maxf(minimum,size.y-36-high*s))
+	var target=minf(size.y*.36,(origin.y+30.)*s)
+	if origin.y>=500*SLOPE:
+		target=maxf(size.y*.64,size.y-(1000.*SLOPE-origin.y+42.)*s)
+	var y=clampf(target,minimum,maxf(minimum,size.y-36-high*s))
 	if terrain.atlas: y=clampf(y,maxf(25.-low*s,minimum),maxf(minimum,size.y-58.-high*s))
 	pan=Vector2(x,y)-origin*s
 
@@ -225,9 +264,11 @@ func update_camera(notify:bool=true):
 	camera.zoom=zoom
 	camera.center=center
 	camera.pan=pan
-	# One logical canvas maps onto the entire offscreen texture. Supersample
-	# only on large windows, preserving the projection at every resolution.
-	var pixels=clampf(get_screen_transform().get_scale().x,1.0,2.0)
+	camera.rect=size
+	camera.pixels=_pixel_ratio()
+	camera.view_factor=_view_factor()
+	# Keep sub-HD antialiasing and render up to native 4K. Preserve aspect.
+	var pixels=clampf(camera.pixels,1.,maxf(1.,4096./size.x))
 	viewport.size=Vector2i((size*pixels).round())
 	lens.size=size.y/s
 	lens.position=Vector3(center.x,0,center.y/SLOPE)+lens.basis.z*1350.0
@@ -330,6 +371,7 @@ func crown_rect()->Rect2:
 	return royal
 
 func change_zoom(factor:float,at:Vector2):
+	camera.focus=-1
 	var before=to_map(at)
 	zoom=clampf(zoom*factor,1.0,maxf(2.5,5.0/_base_scale()))
 	pan=at-Vector2(before.x,before.y*SLOPE/.65)*scale_factor()
@@ -342,6 +384,7 @@ func center_on(id:int):
 	update_camera()
 
 func overview():
+	camera.focus=-1
 	cancel_drag()
 	zoom=1.0
 	update_camera()
@@ -476,6 +519,7 @@ func _gui_input(event):
 			if dragged:
 				wild_hot=-1
 				set_hover(-1)
+				camera.focus=-1
 				pan=anchor+event.position-pressed_at
 				update_camera()
 				mouse_default_cursor_shape=Control.CURSOR_DRAG
