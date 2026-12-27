@@ -107,6 +107,12 @@ func draw(n):
 				fade=1.-smoothstep(0.,.26,n.elapsed)
 			else: fade=smoothstep(.96,1.28,n.elapsed)
 		var ink=Landmark.EDGES[symbol]
+		var q=n.motion.weight(id)
+		if q>0.:
+			var pivot=badge.merge(labels[id]).get_center() if labels.has(id) else badge.get_center()
+			n.motion.glow(n,pivot,d*1.32,Color(Color("ffcf58"),q*.8))
+			var factor=1.+q*.065
+			n.draw_set_transform(pivot*(1.-factor),0.,Vector2.ONE*factor)
 		if labels.has(id) and fade>.01:
 			var box=labels[id]
 			var title=("龙巢" if k==-2 else n.w.site_at(k).name) if wild else n.w.cities[k].name
@@ -117,6 +123,7 @@ func draw(n):
 		elif not labels.has(id) and absf(badge.get_center().x-p.x)>2.:
 			connector(n,p+Vector2(0,r*n.SLOPE),badge.get_center(),ink)
 		n.draw_texture_rect(ICONS[symbol],badge,false,Color(1,1,1,fade))
+		if q>0.: n.draw_set_transform(Vector2.ZERO)
 		if wild and owner>=0 and (k==-2 or n.w.site_at(k).claimed):
 			var small=Vector2.ONE*clampf(d*.67,15.,26.)
 			n.draw_texture_rect(ICONS[Landmark.allegiance(n.w,owner)],Rect2(p+Vector2(.77,.4)*r-small*.5,small),false)

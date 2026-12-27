@@ -36,6 +36,8 @@ func order(team):
 
 func setup(left,right,cards):
 	reset()
+	# All playable boards start with the same ranks, including instant settlements.
+	soft_ranks=true
 	groups.clear()
 	slots.clear()
 	queues = [[],[]]

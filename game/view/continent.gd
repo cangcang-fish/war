@@ -18,6 +18,7 @@ const LAIR=EXTENT*.5
 const Landmark=preload("landmark.gd")
 const Insignia=preload("map_insignia.gd")
 var marks=Insignia.new()
+var motion=preload("map_motion.gd").new()
 var wild_hot=-1
 var elapsed=0.
 var idle_time=0.
@@ -90,6 +91,7 @@ static func faction_color(code:String)->Color:
 	return FLAGS["HOUE".find(code)] if code in ["H","O","U","E"] else Color("c0beaa")
 
 func bind_world(world,selected:int,state:Dictionary,watch=false):
+	if motion.active: motion.reset(self)
 	font=get_theme_default_font()
 	if terrain.changing>=0: skip_transfer()
 	wild_hot=-1
@@ -263,6 +265,7 @@ func _project_markers():
 			if id<0 or id>=bases.size() or w.cities[id].owner!=side: continue
 			rivals[id]=_pin_bounds(id,clampf(26*s,32,54))
 	terrain.set_detail(camera.get("detail",true) and s>=1.05)
+	if not terrain.detailed: stop_motion()
 	_layout_tags()
 
 func enemy_seats()->Array:
@@ -326,10 +329,18 @@ func overview():
 	zoom=1.0
 	update_camera()
 
+func stop_motion():
+	if not motion.active: return
+	motion.reset(self)
+	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+	queue_redraw()
+
 func toggle_detail():
 	camera.detail=not camera.get("detail",true)
 	terrain.set_detail(camera.detail and scale_factor()>=1.05)
-	if not camera.detail: skip_transfer()
+	if not camera.detail:
+		stop_motion()
+		skip_transfer()
 	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 
 func _layout_tags():
@@ -488,6 +499,7 @@ func _territory(owner:int)->Color:
 func begin_transfer(id:int,old_owner:int):
 	if not camera.get("detail",true) or old_owner==w.cities[id].owner: return
 	if not Rect2(Vector2.ZERO,size).has_point(bases[id]): return
+	stop_motion()
 	elapsed=0.
 	terrain.begin_transfer(w,id,old_owner)
 	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
@@ -509,27 +521,45 @@ func _process(delta):
 			terrain.animate_transfer(elapsed)
 			viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 			queue_redraw()
-	elif terrain.detailed and not moving and not observing and scale_factor()>1.55:
+	elif terrain.detailed and not moving and not observing and camera.get("motion",true):
 		idle_time+=delta
 		idle_tick+=delta
-		if idle_tick>.08:
-			idle_tick=0.
+		if idle_tick>=1./30.:
 			var span=Vector2(size.x,size.y/SLOPE)/scale_factor()
-			if terrain.idle(idle_time,Rect2(Vector2(lens.position.x,camera.center.y/SLOPE)-span*.5,span).grow(42)):
-				viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+			terrain.idle(idle_time,Rect2(Vector2(lens.position.x,camera.center.y/SLOPE)-span*.5,span).grow(48))
+			motion.advance(self,idle_time,idle_tick)
+			idle_tick=0.
+			viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+			queue_redraw()
+	elif moving and dragged: stop_motion()
 
 func _wild_card():
 	var p=wild_point(wild_hot)
 	var r=wild_radius(wild_hot)
 	var extent=Vector2(262,95)
-	var x=p.x+r+13.
-	if x+extent.x>size.x-8: x=p.x-r-extent.x-13.
-	var y=clampf(p.y-extent.y*.6,8.,size.y-extent.y-8.)
-	var box=Rect2(Vector2(x,y).round(),extent)
+	# Prefer the side away from the parent city, then try above and below.
+	# At the coast a side-only popup can hide both the link and its endpoint.
 	var owner=w.lair_gate if wild_hot==DRAGON else wild_hot
-	if owner>=0 and box.grow(r).has_point(bases[owner]):
-		var alternate=p.x-r-extent.x-13. if x>p.x else p.x+r+13.
-		if alternate>=8 and alternate+extent.x<size.x-8: box.position.x=alternate
+	var link=Rect2(p,Vector2.ZERO)
+	if owner>=0: link=link.expand(bases[owner]).grow(radii[owner]*.8)
+	var candidates=[
+		p+Vector2(r+18.,-extent.y*.6),p-Vector2(r+18.+extent.x,extent.y*.6),
+		p-Vector2(extent.x*.5,r*1.34+extent.y+14.),p+Vector2(-extent.x*.5,r*.7+54.)]
+	var box=Rect2()
+	var best=INF
+	for pos in candidates:
+		var safe=pos.clamp(Vector2(8,8),size-extent-Vector2(8,15))
+		var rect=Rect2(safe.round(),extent)
+		var score=safe.distance_to(pos)
+		if rect.grow(r).has_point(p): score+=5000.
+		if rect.intersects(link): score+=1000.
+		if rect.intersects(royal) or over_rival(rect): score+=2000.
+		if score<best:
+			box=rect
+			best=score
+	if motion.active:
+		var key=wild_hot if wild_hot==DRAGON else points.size()+wild_hot
+		box.position.y+=7.*(1.-motion.weight(key))
 	Marks.Art.plate(self,box,Color("192f46"),Color("0c1729"),Landmark.EDGES[4],6,2.)
 	var lines=wild_text(wild_hot).split("\n")
 	for i in lines.size():
@@ -556,7 +586,8 @@ func _draw():
 	if observing:
 		if royal.has_area(): Marks.crown(self,royal)
 		return
-	if wild_hot!=-1:
+	if motion.active: motion.draw(self)
+	elif wild_hot!=-1:
 		var city=w.lair_gate if wild_hot==DRAGON else wild_hot
 		if city>=0:
 			var a=wild_point(wild_hot)
@@ -568,7 +599,7 @@ func _draw():
 		var p=wild_point(id)
 		var r=wild_radius(id)
 		if view.grow(r+5).has_point(p): marks.border(self,p,r+2.,id==wild_hot)
-	for id in ([focus_city,hot] if hot!=focus_city else [focus_city]):
+	for id in ([focus_city,hot] if hot!=focus_city and not motion.active else [focus_city]):
 		if id>=0:
 			Marks.ring(self,bases[id],city_radius(id),SLOPE,Marks.GOLD if id==focus_city else Marks.CREAM,id==focus_city)
 	marks.draw(self)
@@ -583,4 +614,4 @@ func _draw():
 			draw_line(spires[id],end,Marks.INK,5,true)
 			draw_line(spires[id],end,Marks.CREAM,2,true)
 		Marks.royal_pin(self,box,ally)
-	if royal.has_area() and view.intersects(royal) and (home!=terrain.changing or elapsed>=.96): Marks.crown(self,royal)
+	if royal.has_area() and view.intersects(royal) and (home!=terrain.changing or elapsed>=.96): motion.crown(self,royal)

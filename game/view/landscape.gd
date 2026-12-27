@@ -26,7 +26,7 @@ var detailed=true
 var _rng=RandomNumberGenerator.new()
 var _noise=FastNoiseLite.new()
 var _land=ShaderMaterial.new()
-var _sea=StandardMaterial3D.new()
+var _sea=ShaderMaterial.new()
 var _sectors=1
 var _points=PackedVector2Array()
 var bridges={}
@@ -112,6 +112,15 @@ func _city(w,id:int,owner:int):
 	var fort=Landmark.new()
 	fort.build(w.cfg.codes[owner] if owner>=0 else "C",Landmark.allegiance(w,owner))
 	add_child(fort)
+	# Campaign banners have their own material. Never mutate the shared GLB
+	# or the presentation of the same castle on the kingdom selector.
+	if fort.banner:
+		for j in fort.banner.mesh.get_surface_count():
+			var mat=fort.banner.get_surface_override_material(j)
+			mat.shader=preload("map_banner.gdshader")
+			mat.set_shader_parameter("pole",.26 if fort.code=="U" else 0.)
+			mat.set_shader_parameter("colored",fort.banner.mesh.surface_get_material(j).resource_name=="Relation")
+			mat.set_shader_parameter("dye",Landmark.FLAGS[fort.relation])
 	fort.position=point(id)
 	fort.rotation.y=-.23 if id%2 else .16
 	var r=[0,24,27,29,31,33][int(w.cities[id].level)]
@@ -203,17 +212,26 @@ func end_transfer():
 	_forts[changing].pose(1.,1.)
 	changing=-1
 
+func landmark(key:int):
+	if key<0 or key>=_forts.size(): return habitats[key if key<0 else key-_forts.size()]
+	return _forts[key]
+
 func idle(time:float,frame:Rect2):
-	var changed=false
+	var phase=time*TAU/7.92
+	_sea.set_shader_parameter("phase",phase)
+	_sea.set_shader_parameter("strength",1.)
 	for node in habitats.values():
-		if frame.has_point(Vector2(node.position.x,node.position.z)):
-			node.idle(time)
-			changed=true
+		if frame.has_point(Vector2(node.position.x,node.position.z)): node.idle(time)
 	for fort in _forts:
-		if fort.code=="C" and frame.has_point(Vector2(fort.position.x,fort.position.z)):
-			fort.idle(time)
-			changed=true
-	return changed
+		if not frame.has_point(Vector2(fort.position.x,fort.position.z)): continue
+		if fort.banner:
+			var wind=phase*6.+fmod(fort.position.x*.031+fort.position.z*.017,TAU)
+			for j in fort.banner.mesh.get_surface_count():
+				fort.banner.get_surface_override_material(j).set_shader_parameter("wind",wind)
+		else: fort.idle(phase/.46)
+
+func still():
+	_sea.set_shader_parameter("strength",0.)
 
 func _lighting():
 	# The prototype uses a warm, faceted key from the upper left and cooler
@@ -238,9 +256,7 @@ void light() {
 	DIFFUSE_LIGHT += vec3(ATTENUATION);
 }
 """
-	_sea.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	_sea.vertex_color_use_as_albedo=true
-	_sea.vertex_color_is_srgb=true
+	_sea.shader=preload("map_water.gdshader")
 	var sun=DirectionalLight3D.new()
 	add_child(sun)
 	sun.transform=Transform3D(Basis.looking_at(Vector3(.77,-1,.48)),Vector3.ZERO)

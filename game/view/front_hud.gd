@@ -70,8 +70,7 @@ func build(app):
 	extra=ui.label("",15,121,274,37,15,ui.ICE,1,actions)
 	ui.action("血条  H",19,167,127,43,game.toggle_vitals,"plain","",15,actions)
 	ui.action("特效  F",156,167,127,43,game.toggle_effects,"plain","",15,actions)
-	ui.action("方块" if game.field.detailed else "模型",19,220,127,42,game.toggle_model,"plain","",15,actions)
-	ui.action("收起",156,220,127,42,_menu,"on","",15,actions)
+	ui.action("收起",19,220,264,42,_menu,"on","",15,actions)
 	if game.training:
 		ui.action("布阵",19,272,75,40,game.exercise.bind(false,true),"plain","",14,actions)
 		ui.action("百人" if game.stress else "五百人",102,272,84,40,game.exercise.bind(not game.stress),"plain","",14,actions)

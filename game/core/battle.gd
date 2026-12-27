@@ -5,7 +5,7 @@ extends RefCounted
 enum Route { NONE,H1,H2,H3,H4,H5,H6,H7,H8,O1,O2,O3,O4,O5,O6,O7,O8,E1,E2,E3,E4,E5,E6,E7,E8,U1,U2,U3,U4,U5,U6,U7,U8,N01,N02,N03,N04,N05,N06,N07,N08,N09,N10,N11 }
 const Pool = preload("pool.gd")
 const Ranks = preload("soft_ranks.gd")
-# Opt-in per encounter, never stored on a campaign legion.
+# Board.setup enables ranks for both sides. Raw simulations keep the baseline.
 var soft_ranks=false
 # Internal cut points: 0 legacy, 1 files, 2 approaches, 3 replacements.
 var rank_stage=3

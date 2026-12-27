@@ -35,7 +35,8 @@ var menu_message
 var campaign_players=4
 var campaign_scales=[]
 const REGION_NAMES={2:["西境","东境"],3:["西北","东北","南境"],4:["西北","东北","东南","西南"]}
-var terrain_button
+const DisplaySettings=preload("view/display_settings.gd")
+var options
 var field=preload("view/field.gd").new()
 var ui=HUD.new()
 var portraits=preload("view/portraits.gd").new()
@@ -86,6 +87,7 @@ var after=0.0
 
 
 func _ready():
+	DisplaySettings.restore(get_window())
 	get_window().focus_exited.connect(release_pointer)
 	campaign_scales=w.db.read("maps/campaign_scales").campaigns
 	add_child(field)
@@ -321,13 +323,12 @@ func battle_header():
 	ui.art("tag",588,10,264,49,Color("a07b47"))
 	info=ui.text("",591,10,131,49,24,HUD.SUN,1,null,"title")
 	clock_label=ui.text("",720,10,124,49,20,HUD.PALE,1,null,"number")
-	var x=856 if training else 916
+	var x=941 if training else 1008
 	pause_btn=ui.action("暂停",x,16,79,40,toggle_pause,"plain","",15)
 	speeds=[]
 	for i in 3:
 		var value=[.5,1,2][i]
 		speeds.append(ui.action(["0.5×","1×","2×"][i],x+87+i*57,16,51,40,set_speed.bind(value),"plain","",15))
-	ui.action("方块" if field.detailed else "模型",x+263,16,90,40,toggle_model)
 	if training:
 		ui.action("布阵",1217,16,69,40,exercise.bind(false,true))
 		ui.action("百人" if stress else "五百人",1294,16,127,40,exercise.bind(not stress))
@@ -401,11 +402,9 @@ func battle_footer():
 	subhint=ui.label("",700,844,264,39,14,MUTED,0)
 	ui.action("行军手册  F1",970,706,187,43,show_guide,"plain","book",16)
 	ui.action("兵种图鉴",970,759,187,43,open_atlas)
-	hp_btn=ui.action("血条 "+field.BAR_NAMES[field.bar_mode],970,812,91,43,toggle_vitals,"plain","",14)
+	hp_btn=ui.action("血条 "+field.BAR_NAMES[field.bar_mode],970,812,187,43,toggle_vitals,"plain","",14)
 	hp_btn.tooltip_text="H  切换军团血条显示方式"
 	if not b.running:
-		var ranks=ui.action("阵型 "+("开" if b.soft_ranks else "关"),1066,812,91,43,toggle_ranks,"on" if b.soft_ranks else "plain","",14)
-		ranks.tooltip_text="仅本场双方生效。盾兵、枪兵列队推进，接敌时错开落位，前排阵亡后由同团后排补缺。可能影响战果。"
 		ui.action("开 战",1189,706,224,83,begin,"gold","swords",24)
 		if not training:
 			if not w.attack.reverse: ui.action("返回整备",1189,804,224,51,cancel_orders)
@@ -686,6 +685,17 @@ func release_pointer():
 func _input(event):
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 		left_held=event.pressed
+	var key=event is InputEventKey and event.pressed and not event.echo
+	var tools=key and event.keycode==KEY_F12 and event.ctrl_pressed and event.shift_pressed
+	if options:
+		if event is InputEventKey:
+			get_viewport().set_input_as_handled()
+			if key and (event.keycode==KEY_ESCAPE or tools): options.close()
+		return
+	if tools and mode in ["map","battle"] and not left_held:
+		open_options(true)
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(turn_watch) and event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_SPACE:
 		turn_watch.skip()
 		get_viewport().set_input_as_handled()
@@ -778,6 +788,7 @@ func window_changed():
 		update_drag_hint()
 
 func _process(delta):
+	if options: return
 	if mode=="atlas":
 		atlas.advance(delta)
 		return
@@ -1245,7 +1256,7 @@ func map_menu(p):
 	ui.action("行军手册  F1",23,93,175,46,show_guide,"plain","book",16,box)
 	ui.action("上场战报",211,93,175,46,show_report,"plain","",16,box).disabled=w.last_report.is_empty()
 	ui.action("全图  Home",23,153,175,46,map_view.overview,"plain","",16,box)
-	terrain_button=ui.action("简化" if map_view.camera.get("detail",true) else "地形",211,153,175,46,toggle_terrain,"plain","",16,box)
+	ui.action("分辨率",211,153,175,46,open_options,"plain","",16,box)
 	ui.text("外交",25,234,350,44,21,GOLD,0,box)
 	for i in w.parties.size():
 		var other=w.parties[i]
@@ -1270,7 +1281,13 @@ func map_menu(p):
 
 func toggle_terrain():
 	map_view.toggle_detail()
-	if is_instance_valid(terrain_button): terrain_button.text="简化" if map_view.camera.get("detail",true) else "地形"
+
+func open_options(developer=false):
+	if options or mode not in ["map","battle"]: return
+	if mode=="map" and map_view.moving: return
+	if mode=="battle" and (b.dragging or b.winner>=0): return
+	options=DisplaySettings.new()
+	options.open(self,developer)
 
 func hover_city(id:int):
 	if mode!="map" or not is_instance_valid(map_status): return
@@ -1307,6 +1324,9 @@ func place_near(box,id,pointer,flip=false):
 	var y=clampf(p.y-box.size.y*.45,bounds.position.y,bounds.end.y-box.size.y)
 	var side=1 if p.x+r+box.size.x+24<bounds.end.x else -1
 	var best=INF
+	var preview=PackedVector2Array()
+	if not pointer and map_view.orders[id].legal:
+		preview=map_view.road_line(w.parties[w.player].king,id)
 	for d in [side,-side]:
 		var x=p.x+r+24 if d>0 else p.x-r-24-box.size.x
 		var left=clampf(x,bounds.position.x,bounds.end.x-box.size.x)
@@ -1316,6 +1336,10 @@ func place_near(box,id,pointer,flip=false):
 			if crown.has_area() and rect.grow(6).intersects(crown): score+=4000
 			if map_view.over_rival(Rect2(rect.position-map_view.position,rect.size).grow(5)): score+=3500
 			if rect.intersects(visible_area): score+=8000
+			for sample in preview:
+				if rect.has_point(sample+map_view.position):
+					score+=1500
+					break
 			if flip and rect.intersects(map_panel.get_rect()): score+=6000
 			if score<best:
 				best=score
