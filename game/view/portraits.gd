@@ -37,7 +37,8 @@ func texture(code,models):
 	viewport.add_child(sun)
 	var model=models.templates[code].instantiate()
 	viewport.add_child(model)
-	model.rotation_degrees.y=-69+meta.yaw
+	# Keep both axe faces visible at the selector's shallow angle.
+	model.rotation_degrees.y=(-19 if code=="OK" else -69)+meta.yaw
 	var animator=model.find_child("AnimationPlayer",true,false)
 	if animator:
 		animator.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL

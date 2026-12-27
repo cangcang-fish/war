@@ -504,8 +504,8 @@
     "yaw": 0
   },
   "O31": {
-    "source": "全兵种_v4/兽人/O31_短斧兵/O31.glb",
-    "sha256": "72d1101b2087d5c6e8ab8e8f42bff7446552855cccc0d4e7be0ff72ebc5aaadd",
+    "source": "兽人双斧_v7/O31_短斧兵/O31.glb",
+    "sha256": "a8c91010154b6ec281ab632ece31e5e8a810c16f7b812ac5f6cf73273a666203",
     "name": "短斧兵",
     "hit": 0.5375,
     "seconds": {
@@ -518,8 +518,8 @@
     "yaw": 0
   },
   "O32": {
-    "source": "全兵种_v4/兽人/O32_双斧斗士/O32.glb",
-    "sha256": "6362dc6c57836417331df7a02cde25dda99d712797f4b4ab12df9c140060d9e7",
+    "source": "兽人双斧_v7/O32_双斧斗士/O32.glb",
+    "sha256": "76ca01b877642ef741ae7d744f4c8ec68bd211641f3e2c32cd77c8e028adc7ae",
     "name": "双斧斗士",
     "hit": 0.5375,
     "seconds": {
@@ -532,8 +532,8 @@
     "yaw": 0
   },
   "O33": {
-    "source": "全兵种_v4/兽人/O33_破阵狂斧/O33.glb",
-    "sha256": "06932d4513ebd300233c046e24a2f28056dd4a6420174a814cba2a5426116c46",
+    "source": "兽人双斧_v7/O33_破阵狂斧/O33.glb",
+    "sha256": "3ab92bfbc9f9bb720d33d2f8a2830927148702ae314eab9ed66d8a8f43a7b0d6",
     "name": "破阵狂斧",
     "hit": 0.5375,
     "seconds": {
@@ -1526,8 +1526,8 @@
     "yaw": 0
   },
   "OK": {
-    "source": "暮境四王_v6/OK_赤牙王/OK.glb",
-    "sha256": "cb3d28ac2dc55356689c832167ccf8c7b7c89a5d77aef913bd6717eaa5e3a014",
+    "source": "兽人双斧_v7/OK_赤牙王/OK.glb",
+    "sha256": "cdddc7beb9e24d935bf6de2815b4bd2c16b244543e9f98c9bd8024a9f1c7c153",
     "name": "赤牙王",
     "hit": 0.688,
     "seconds": {
