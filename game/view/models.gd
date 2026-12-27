@@ -2,6 +2,10 @@ extends Node3D
 # One pool per rig. Skeleton state never crosses unit ids.
 const MAX_IDLE=144
 const PER_CODE=18
+const Walk=preload("walk_cycle.gd")
+var walkers:Array[Walk]=[]
+var alpha=0.
+var pose_interval=1./60.
 var available={}
 var used={}
 var templates={}
@@ -38,11 +42,14 @@ func _ready():
 	RoyalGuard.add_manifest(manifest)
 
 func clear():
+	walkers.clear()
+	alpha=0.
 	for id in used.keys(): release(id)
 
 func release(id):
 	tint(id,-1)
 	var item=used[id]
+	item.walk=null
 	used.erase(id)
 	var cache=available[item.code]
 	if idle_count>=MAX_IDLE or cache.size()>=PER_CODE:
@@ -104,7 +111,7 @@ func borrow(code):
 			if material is BaseMaterial3D:
 				material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	player.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	return {node=model,player=player,code=code,meta=manifest[code],meshes=meshes,tone=-1}
+	return {node=model,player=player,code=code,meta=manifest[code],meshes=meshes,tone=-1,walk=null}
 
 func tint(id,index):
 	var item=used.get(id)
@@ -112,13 +119,18 @@ func tint(id,index):
 	for mesh in item.meshes: mesh.material_overlay=tints[index] if index>=0 else null
 	item.tone=index
 
-func draw_model(id,code,position_3d,heading,clip,time,scale_factor=1.0):
+func _claim(id,code):
 	if used.has(id) and used[id].code!=code: release(id)
 	if not used.has(id):
 		var fresh=borrow(code)
-		if fresh==null: return false
+		if fresh==null: return null
 		used[id]=fresh
-	var item=used[id]
+		fresh.node.show()
+	return used[id]
+
+func draw_model(id,code,position_3d,heading,clip,time,scale_factor=1.0):
+	var item=_claim(id,code)
+	if item==null: return false
 	item.node.show()
 	item.node.position=position_3d
 	item.node.scale=Vector3.ONE*item.meta.scale*scale_factor
@@ -128,19 +140,55 @@ func draw_model(id,code,position_3d,heading,clip,time,scale_factor=1.0):
 	player.seek(time,true)
 	return true
 
-func pose(s,sim,after=0.0):
+func begin_sample(count:int):
+	walkers.clear()
+	pose_interval=1./(30. if count>180 else 60.)
+
+func between_steps(contacts:MultiMesh):
+	for walk in walkers:
+		walk.present(alpha,pose_interval)
+		walk.move_contact(contacts)
+
+func displayed(s)->Vector2:
+	var item=used.get(s.id)
+	return item.walk.shown if item and item.walk and item.walk.walking else s.pos
+
+func pose(s,sim,after=0.0,live_view=false):
 	var code=s.u.id
 	if not manifest.has(code): return false
 	var meta=manifest[code]
 	var clip="Move"
 	var time=0.0
+	var march=s.moving and s.hp>0 and not (code.begins_with("O8") and s.attack>=0 and (sim.tick-s.attack)*sim.dt+after<.28)
+	if live_view and s.hp>0:
+		var item=_claim(s.id,code)
+		if item==null: return false
+		if item.walk==null:
+			item.walk=Walk.new(item)
+			item.node.scale=Vector3.ONE*meta.scale
+		var walk:Walk=item.walk
+		# A tiny separation correction near the reach boundary shouldn't
+		# replace an attack already in progress with a single walking pose.
+		if march and item.player.current_animation=="Attack" and s.cooldown>=0. and s.target>=0:
+			var enemy=sim.soldiers[s.target]
+			var windup=s.u.interval*meta.hit/meta.seconds.Attack
+			var committed=s.attack>=0 and (sim.tick-s.attack)*sim.dt<=s.u.interval-windup
+			var winding=s.cooldown<=windup
+			if (committed or winding) and enemy.hp>0 and s.pos.distance_to(enemy.pos)<s.reach+.018:
+				march=false
+		walk.observe(s,sim.tick,sim.dt,march)
+		if march:
+			if item.player.current_animation!="Move": item.player.play("Move")
+			walk.present(alpha,pose_interval)
+			walkers.append(walk)
+			return true
 	if s.hp<=0:
 		clip="Death"
 		time=(sim.tick-s.death)*sim.dt+after
 		if time>=meta.seconds.Death:
 			if used.has(s.id): release(s.id)
 			return true
-	elif s.moving and not (code.begins_with("O8") and s.attack>=0 and (sim.tick-s.attack)*sim.dt+after<.28):
+	elif march:
 		time=fmod(sim.tick*sim.dt+s.id*0.13,meta.seconds.Move)
 	else:
 		# A shot or melee hit is committed by the simulation, never by the rig.

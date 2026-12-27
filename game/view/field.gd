@@ -155,6 +155,11 @@ func set_view(sim,watch:bool,choice:int):
 		front_fx.clear()
 	_layout()
 
+func present_walk(sim,fraction:float,new_sample:bool):
+	if not front or not detailed or gallery or not sim.running or sim.winner>=0: return
+	models.alpha=clampf(fraction,0.,1.)
+	if not new_sample: scenery.between_steps(models)
+
 func follow(sim,delta):
 	if not front or gallery or sim.winner>=0: return
 	if watch_mode==0: lens.apply(camera,sim,delta)
@@ -466,6 +471,7 @@ func ox_strike(s,sim,after):
 	if show_effects: ox_wave.impact(hit.center,age,OX_RADIUS,s.id)
 
 func sync(sim,after=0.0):
+	models.begin_sample(sim.alive.size())
 	ox_wave.begin_frame()
 	overlay.track(sim,show_effects)
 	var close_fx = front and watch_mode!=0 and sim.running and show_effects
@@ -520,7 +526,7 @@ func sync(sim,after=0.0):
 				var pt = s.pos+Vector2.RIGHT.rotated(i*TAU/3+s.id)*age*0.6
 				box("units",world(pt,0.12+age*0.62),Vector3.ONE*0.028,Color("fff299"))
 		if not front and s.attack>=0 and OX_EDGE.has(s.u.id): ox_strike(s,sim,after)
-		if detailed and models.pose(s,sim,after):
+		if detailed and models.pose(s,sim,after,front and not gallery and sim.winner<0):
 			var tone=(2 if tracked else 3) if highlight>=0 else s.team
 			models.tint(s.id,tone if front and s.hp>0 else -1)
 			if s.hp>0 and not front: insignia(s.pos,s.team)

@@ -31,7 +31,8 @@ func build(app):
 
 func _collect(sim):
 	last_tick=sim.tick
-	squads.clear()
+	var previous=squads
+	squads={}
 	var lanes=[Vector2.ZERO,Vector2.ZERO,Vector2.ZERO]
 	var danger=""
 	var priority=0
@@ -59,12 +60,18 @@ func _collect(sim):
 	for q in squads.values():
 		var mid=q.sum/q.units.size()
 		# Use the member nearest the centroid, not empty space between stragglers.
+		# Even ranks can have several equally central soldiers. Keep the
+		# current anchor until another member is meaningfully closer.
+		var old=previous.get(q.g.id)
+		var prior=old.leader if old else null
 		var nearest=INF
 		for s in q.units:
 			var distance=s.pos.distance_squared_to(mid)
+			if s==prior: distance-=.008
 			if distance<nearest:
 				nearest=distance
 				q.anchor=s.pos
+				q.leader=s
 		if q.g.team==0 and q.g.kind!="king" and not q.g.removed and q.g.slot>=0 and priority<3 and q.hp<=q.cap*.18:
 			for s in q.units:
 				if s.last_hit>=0 and (sim.tick-s.last_hit)*sim.dt<1.1:
@@ -127,7 +134,8 @@ func sync():
 	if sim.tick!=last_tick: _collect(sim)
 	var field=game.field
 	var at=get_local_mouse_position()
-	var key=[sim.tick,field.bar_mode,field.camera.transform,field.stage.size,focus]
+	var phase=field.models.alpha if not field.models.walkers.is_empty() else 0.
+	var key=[sim.tick,phase,field.bar_mode,field.camera.transform,field.stage.size,focus]
 	if key!=layout_key:
 		_layout_marks(field,sim)
 		layout_key=key
@@ -148,10 +156,10 @@ func _layout_marks(field,sim):
 	if warning!="": occupied.append(Rect2(567,77,306,38))
 	for id in squads:
 		var q=squads[id]
-		q.at=field.project_ground(q.anchor)
+		q.at=field.project_ground(field.models.displayed(q.leader))
 		q.head=q.at-Vector2(0,clampf(380./field.lens.distance,32,76))
 		for s in q.units:
-			var body=field.project_ground(s.pos)-Vector2(0,10)
+			var body=field.project_ground(field.models.displayed(s))-Vector2(0,10)
 			points.append(body)
 			owners.append(id)
 			q.head.y=minf(q.head.y,maxf(q.at.y-66,body.y-16))

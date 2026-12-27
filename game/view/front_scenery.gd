@@ -109,6 +109,9 @@ func _foot(index:int,point:Vector2,radius:float,tint:Color):
 	_contacts.set_instance_transform(index,Transform3D(size,Vector3(point.x,.003,point.y)))
 	_contacts.set_instance_color(index,tint)
 
+func between_steps(models):
+	models.between_steps(_contacts)
+
 func sync(field,sim,after:float=0.0):
 	var front = field.front and sim.running and not field.gallery
 	_fill.visible = front
@@ -127,7 +130,14 @@ func sync(field,sim,after:float=0.0):
 			# model magnifications, without touching unit scale or collision.
 			var radius = .082 if s.u.tier>=4 or s.u.tier==0 else .075
 			if s.u.id=="N11": radius = .15
-			_foot(n,s.pos,radius,ink)
+			var item=field.models.used.get(s.id) if front and field.detailed and sim.winner<0 else null
+			if item and item.walk and item.walk.walking:
+				var walk=item.walk
+				walk.foot=n
+				walk.contact.basis=Basis.from_scale(Vector3(radius,1.,radius))
+				walk.move_contact(_contacts)
+				_contacts.set_instance_color(n,ink)
+			else: _foot(n,s.pos,radius,ink)
 			n+=1
 	else:
 		for slot in sim.slots:

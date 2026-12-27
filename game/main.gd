@@ -836,6 +836,8 @@ func _process(delta):
 			accumulator=maxf(0.0,accumulator-b.dt)
 			b.step()
 	if field.front:
+		if rate>0.:
+			field.present_walk(b,accumulator/b.dt,processed!=b.tick)
 		field.follow(b,delta)
 		if processed==b.tick:
 			if not b.paused: front_hud.radar.sync(field,b)
