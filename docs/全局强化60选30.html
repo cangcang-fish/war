@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>军团征战 · 全局强化 60 选 30</title>
+<style>
+*{box-sizing:border-box}
+:root{--gold:#eeca80;--ink:#f3efe3;--soft:#afbec5;--line:#34444b;--panel:#18252c;--bg:#10191f}
+body{margin:0;background:radial-gradient(ellipse at 76% 0,#203942 0,transparent 42rem),var(--bg);color:var(--ink);font:15px/1.68 "Microsoft YaHei UI","PingFang SC",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button,select,summary{cursor:pointer}button,input,select{background:#18252d;border:1px solid var(--line);border-radius:7px;padding:8px 15px}
+button:hover,select:hover,input:hover{border-color:#9aa9ae}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+button:disabled{opacity:.55;cursor:default}
+.wrap{width:min(1180px,92%);margin:auto}
+header{padding:38px 0 20px;display:flex;align-items:end;gap:30px;justify-content:space-between}
+.mark{color:var(--gold);letter-spacing:.2em;font-size:13px;font-weight:700;display:flex;gap:11px;align-items:center}
+.mark svg{height:24px;width:24px}h1,h2,p{margin:0}h1{margin:10px 0;font:700 clamp(32px,4vw,46px)/1.35 "SimSun","Songti SC",serif;letter-spacing:.06em}h1 span{font-size:.55em;color:var(--gold);letter-spacing:.04em;white-space:nowrap}
+p{color:var(--soft)}.intro p{max-width:660px}
+details{margin-bottom:20px;color:var(--soft);border-top:1px solid var(--line);padding-top:12px}
+summary{font-size:14px;color:var(--gold);width:fit-content}
+.guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(275px,1fr));gap:18px 28px;padding:18px 0 2px}
+.guide b{color:var(--ink)}.guide p{font-size:14px;margin-top:6px}
+.bar{position:sticky;top:0;z-index:3;background:#101a20f7;box-shadow:0 6px 20px #0b121657;border-block:1px solid #3e5057}
+.tray,.row,.actions,nav{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.tray{justify-content:space-between;padding:14px 0;gap:5px 18px}
+.total{display:flex;align-items:baseline;gap:4px;font-size:14px;color:#d4dedd}
+#number{font-size:25px;color:var(--gold);font-weight:700;margin-left:5px;line-height:1.1}
+.meter{height:5px;overflow:hidden;display:flex;background:#34444b;border-radius:8px;width:clamp(60px,15vw,190px)}
+.A{--accent:#ff9d85;--tint:#432f2c}.B{--accent:#edca7e;--tint:#403828}.C{--accent:#74d2c8;--tint:#173c3b}
+.meter i{width:0;background:var(--accent);transition:width .15s}
+.bycat{display:flex;gap:17px;font-size:14px;flex-wrap:wrap}
+.bycat span{color:var(--accent);white-space:nowrap}
+.bycat b{margin-left:5px}
+.primary{background:var(--gold);border:1px solid var(--gold);color:#20232a;font-weight:bold}
+.primary:hover{background:#f7d992}
+.row{justify-content:space-between;gap:12px;padding:24px 0 12px}
+nav button{padding:7px 16px;color:#c4cfd5;background:transparent}
+nav button[aria-pressed="true"]{background:#dce8e4;color:#142027;border-color:#dce8e4;font-weight:bold}
+input{width:215px}input::placeholder{color:#98aab2}
+select{font-size:14px;max-width:100%}
+#hint{font-size:14px;color:#b0c1c8;margin:2px 0 16px}
+#hint.scene{font-size:16px;color:var(--gold);padding:10px 0 6px}
+#deck{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.card{display:flex;flex-direction:column;align-items:stretch;text-align:left;padding:18px 21px 22px;min-height:202px;background:linear-gradient(125deg,#1b2a32,#17232a);border-radius:10px;border:1px solid #374950;border-top:2px solid var(--accent);box-shadow:0 4px 10px #060e141c;transition:background .15s,border-color .15s}
+[hidden]{display:none!important}
+.card:hover{border-color:var(--accent);background:#21313a}
+.card[aria-pressed=true]{border-color:var(--accent);background:linear-gradient(145deg,var(--tint),#16232b);box-shadow:inset 0 0 0 1px var(--accent)}
+.line{display:flex;align-items:center;gap:11px;font-size:13px;font-weight:600;color:var(--accent);letter-spacing:.03em}
+.id{font:700 14px/1.3 Consolas,monospace;color:var(--accent);border-right:1px solid #647176;padding-right:11px}
+.tick{margin-left:auto;width:23px;height:23px;border-radius:50%;border:1px solid #71818a;display:grid;place-items:center}
+.tick:before{content:"+";font:19px/1 Arial;color:#a4b7c0}
+[aria-pressed=true] .tick{background:var(--accent);border-color:var(--accent)}
+[aria-pressed=true] .tick:before{content:"✓";font-size:16px;color:#162328;font-weight:700}
+.card strong{font-size:21px;font-weight:700;letter-spacing:.035em;margin:9px 0 5px}
+.desc{font-size:15px;line-height:1.78;color:#d1dce0}
+#empty{padding:60px 0;text-align:center}
+footer{border-top:1px solid var(--line);padding:22px 0 54px;display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:26px;flex-wrap:wrap}
+small{color:var(--soft);font-size:13px}
+a{color:var(--gold);text-underline-offset:4px}
+dialog{width:min(90vw,720px);background:#17242b;color:var(--ink);padding:23px;border:1px solid #61737a;border-radius:12px}
+dialog::backdrop{background:#080e13cf}
+dialog h2{font-size:22px}
+dialog p{font-size:14px;margin:6px 0 14px}
+textarea{display:block;width:100%;resize:vertical;height:41vh;background:var(--bg);border:1px solid #415159;border-radius:6px;padding:14px;margin-bottom:15px}
+#notice{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);z-index:5;background:#fae5b4;color:#292412;padding:10px 18px;border-radius:7px;box-shadow:0 6px 24px #091218a8;width:max-content;max-width:88%}
+@media(max-width:940px){#deck{grid-template-columns:repeat(2,minmax(0,1fr))}.meter{display:none}.card{min-height:190px}.bycat{gap:11px}header{padding-top:26px}.actions{gap:6px}.tray{gap:10px}}
+@media(max-width:670px){#deck{grid-template-columns:1fr;gap:12px}.card{min-height:0;padding:16px 18px}.tray{display:grid;grid-template-columns:1fr auto;padding:10px 0;gap:5px}.tray .actions{grid-column:2;grid-row:1/3}.bycat{grid-row:2;font-size:12px;gap:9px}.bycat b{margin-left:3px}.total{font-size:13px}#number{font-size:21px}.row{padding-top:16px}.row .actions{width:100%}nav{width:100%;gap:5px}nav button{flex:1;padding:7px 5px;font-size:14px;white-space:nowrap}.actions button{font-size:13px;padding:8px 10px}input,select{font-size:14px;padding:7px;min-width:0}input{flex:1;width:120px}h1{font-size:32px}header{padding-top:20px}.mark{font-size:12px}.desc{line-height:1.7}.intro p{font-size:14px}}
+@media(max-width:390px){.tray .actions{flex-direction:column}.tray .actions button{padding:3px 11px;width:100%}}
+@media print{body{background:white;color:#101010}.bar,.row,details,footer,.tick,#notice{display:none}.card,.card[aria-pressed=true]{background:white;color:#121212;box-shadow:none;break-inside:avoid;border:1px solid #bbb;min-height:auto}.desc,.id,.line,p,#hint,.mark,h1 span{color:#202020}#deck{display:block}.card{margin-bottom:10px;width:100%;padding:10px}.wrap{width:100%}}
+</style>
+</head>
+<body>
+<header class="wrap">
+<div class="intro">
+<div class="mark"><svg aria-hidden="true" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 5l5 5 6-7 6 7 5-5-2 13H5zM5 22h18M10 25h8"/><path d="M14 10l2 3-2 3-2-3z" fill="currentColor"/></svg>军团征战　/　战役策划</div>
+<h1>全局强化 <span>60 选 30</span></h1>
+<p>点卡片保留，再点取消。三类各 20 项，入选比例由你决定。这里筛选的是整局战役可抽到的强化池，每次游戏内三选一只获得一项。</p>
+</div>
+</header>
+<main>
+<details class="wrap"><summary>查看建议的触发轮次、占城限制与结算规则</summary><div class="guide"><div><b>出现时间</b><p>建议小图第 1、4、8 轮，中图第 1、5、10 轮，大图第 1、6、12 轮。轮到自己时，领完税、行动前选择。每局最多获得 3 项。</p></div><div><b>三选一</b><p>每次各给 1 个战斗、经济、辅助选项，选中后只影响己方，持续至本局结束或耗尽次数。选过的强化不重复。无合法目标、已无解锁价值或地图不支持时，同类换一项。</p></div><div><b>入选与分配</b><p>60 选 30 是策划筛选，可自由分配。要保证每次有三类备选，定稿时建议先看每类是否有 8～12 项，并为小地图保留足够的通用选项。</p></div><div><b>战斗判定</b><p>布阵效果看开战时的站位，最前一列是靠近过渡区的那一列，行号从上往下数。射程达到 2 格算远程。秒数按战斗时间结算，暂停不计时。每场重新触发，护盾不带出战场。</p></div><div><b>军团与国王</b><p>士兵各自结算生命和伤害。国王不计入军团数，无法代替军团存活。被替换的残兵继续参战，战后消失。除特别列出的效果外，仍须城内补给或晋升才能恢复兵力。</p></div><div><b>资源结算</b><p>一轮含各势力各行动一次。“每轮”按己方全势力合计，“每回合”指己方行动期间。领税类收益自下次领税起生效。没城不领税，末城反攻期间不开放额外地图行动。</p></div><div><b>费用与名额</b><p>同一次付款只享受一项减免，取最优惠的一项，最低付 0 金。免费赠牌不计购买次数。跨城招募仍需付原价。除明确新增的独立渠道外，五级兵、栖息地与龙巢沿用原限购。</p></div><div><b>免战占城</b><p>C07～C09 仅限中立普通城，排除起始主城、核心城、敌城和盟城。按原等级接管，附属栖息地另行认领，下次领税时计入。不结算战斗、经验、战利品或连战奖励。</p></div><div><b>龙巢</b><p>小图不出现 C20。其他强化不能直接赠送或提前解锁古龙。中、大图必须控制龙巢，每方最多持有一只古龙，售出后全图仍等待 3 轮。</p></div></div></details>
+<div class="bar"><div class="wrap tray">
+<div class="total" aria-live="polite">已选 <span id="number">0</span> / 30</div>
+<div class="meter" aria-hidden="true"><i class="A"></i><i class="B"></i><i class="C"></i></div>
+<div class="bycat"><span class="A">战斗<b id="nA">0</b></span><span class="B">经济<b id="nB">0</b></span><span class="C">辅助<b id="nC">0</b></span></div>
+<div class="actions"><button id="copy" disabled>复制编号</button><button id="export" class="primary" disabled>导出清单</button></div>
+</div></div>
+<section class="wrap" aria-label="候选强化">
+<div class="row">
+<nav aria-label="类别筛选"><button data-kind="all" aria-pressed="true">全部</button><button data-kind="A" aria-pressed="false">战斗</button><button data-kind="B" aria-pressed="false">经济</button><button data-kind="C" aria-pressed="false">辅助</button><button data-kind="kept" aria-pressed="false">已选</button></nav>
+<div class="actions"><select id="scene" aria-label="查看三选一示例"><option value="">三选一示例</option><option value="A01,B01,C07" data-hint="手里有 530 金，国王旁边正好有一座一级中立城。是保住第一批兵、多招几团，还是直接拿城？">开局缺兵</option><option value="A09,B15,C12" data-hint="主力刚打完一仗，边城又遭到威胁。让残兵断后、给主力补满，还是把国王调回去？">前线吃紧</option><option value="A13,B12,C20" data-hint="中、大图进入核心区。对手准备招巨兽，你能选择反制巨兽、降低精锐成本，或抢先控制龙巢。">争夺龙巢</option></select><input id="search" type="search" placeholder="搜索编号、名称、效果" aria-label="搜索编号、名称、效果"></div>
+</div>
+<p id="hint">共 60 项 · 数值为候选初值，尚未测试。</p>
+<noscript><p>当前浏览器未启用脚本，以下 60 项可直接阅读，请手动记录编号。</p></noscript>
+<div id="deck"><button type="button" class="card A" data-code="A01" data-name="盾墙" aria-pressed="false">
+<span class="line"><span class="id">A01</span><span>战斗 · 布阵</span><span class="tick" aria-hidden="true"></span></span>
+<strong>盾墙</strong><span class="desc">在最前一列连续部署至少 3 个近战团。开战后 8 秒内，这些军团受到的远程伤害降低 40%。</span></button>
+<button type="button" class="card A" data-code="A02" data-name="掩护射击" aria-pressed="false">
+<span class="line"><span class="id">A02</span><span>战斗 · 布阵</span><span class="tick" aria-hidden="true"></span></span>
+<strong>掩护射击</strong><span class="desc">远程团正前方相邻的近战团首次受到近战攻击时，后方全团对射程内的敌人额外齐射一轮。每团一次。</span></button>
+<button type="button" class="card A" data-code="A03" data-name="让开中路" aria-pressed="false">
+<span class="line"><span class="id">A03</span><span>战斗 · 布阵</span><span class="tick" aria-hidden="true"></span></span>
+<strong>让开中路</strong><span class="desc">开战时若最前一列的第 3、4 格都留空，就在这两格埋下陷阱。每格首次有敌兵踏入时，格内敌兵定身 2 秒。</span></button>
+<button type="button" class="card A" data-code="A04" data-name="两翼包抄" aria-pressed="false">
+<span class="line"><span class="id">A04</span><span>战斗 · 布阵</span><span class="tick" aria-hidden="true"></span></span>
+<strong>两翼包抄</strong><span class="desc">开战时最上排和最下排各选最靠前的一个近战团。它们首次接敌前移速提高 40%，每名士兵首击造成双倍伤害。</span></button>
+<button type="button" class="card A" data-code="A05" data-name="一夫当关" aria-pressed="false">
+<span class="line"><span class="id">A05</span><span>战斗 · 布阵</span><span class="tick" aria-hidden="true"></span></span>
+<strong>一夫当关</strong><span class="desc">若开战时最前一列只放了一个军团，该团每名士兵获得相当于自身最大生命 50% 的护盾，持续 10 秒。</span></button>
+<button type="button" class="card A" data-code="A06" data-name="王旗之下" aria-pressed="false">
+<span class="line"><span class="id">A06</span><span>战斗 · 国王</span><span class="tick" aria-hidden="true"></span></span>
+<strong>王旗之下</strong><span class="desc">开战时与国王上下左右相邻的军团获得鼓舞。每名士兵的前 3 次普攻间隔缩短 30%。</span></button>
+<button type="button" class="card A" data-code="A07" data-name="养精蓄锐" aria-pressed="false">
+<span class="line"><span class="id">A07</span><span>战斗 · 备战</span><span class="tick" aria-hidden="true"></span></span>
+<strong>养精蓄锐</strong><span class="desc">在备战区等待满 6 秒的军团，入场时全员获得最大生命 25% 的护盾，并在 5 秒内免疫减速。</span></button>
+<button type="button" class="card A" data-code="A08" data-name="雷霆援军" aria-pressed="false">
+<span class="line"><span class="id">A08</span><span>战斗 · 增援</span><span class="tick" aria-hidden="true"></span></span>
+<strong>雷霆援军</strong><span class="desc">开战后，前 2 次从手牌直接召唤到战场时，落点周围 1 格内的敌兵眩晕 1.5 秒。打进备战区时不消耗次数。</span></button>
+<button type="button" class="card A" data-code="A09" data-name="断后" aria-pressed="false">
+<span class="line"><span class="id">A09</span><span>战斗 · 替换</span><span class="tick" aria-hidden="true"></span></span>
+<strong>断后</strong><span class="desc">主动替换剩余人数不超过满编三成的军团时，旧团残兵在接下来的 4 秒内生命最低为 1。每战一次，战后仍离队。</span></button>
+<button type="button" class="card A" data-code="A10" data-name="接棒" aria-pressed="false">
+<span class="line"><span class="id">A10</span><span>战斗 · 替换</span><span class="tick" aria-hidden="true"></span></span>
+<strong>接棒</strong><span class="desc">每战首次主动替换时，新军团继承旧团剩余生命总量作为护盾，按每名新兵的最大生命比例分配，上限为各自最大生命的 40%。</span></button>
+<button type="button" class="card A" data-code="A11" data-name="最后一人" aria-pressed="false">
+<span class="line"><span class="id">A11</span><span>战斗 · 残兵</span><span class="tick" aria-hidden="true"></span></span>
+<strong>最后一人</strong><span class="desc">满编至少 6 人的军团在战斗中只剩 1 人时，最后一名士兵立刻获得两倍自身最大生命的护盾，攻击力翻倍直到战斗结束。</span></button>
+<button type="button" class="card A" data-code="A12" data-name="集中火力" aria-pressed="false">
+<span class="line"><span class="id">A12</span><span>战斗 · 集火</span><span class="tick" aria-hidden="true"></span></span>
+<strong>集中火力</strong><span class="desc">同一敌团在 2 秒内被我方 3 个不同军团命中，全团接下来 5 秒受到的伤害提高 25%。每个敌团触发一次。</span></button>
+<button type="button" class="card A" data-code="A13" data-name="猎巨兽" aria-pressed="false">
+<span class="line"><span class="id">A13</span><span>战斗 · 克制</span><span class="tick" aria-hidden="true"></span></span>
+<strong>猎巨兽</strong><span class="desc">攻击满编不超过 3 人的敌团时，每名士兵连续命中同一目标 3 次，额外造成目标最大生命 6% 的伤害。国王除外。</span></button>
+<button type="button" class="card A" data-code="A14" data-name="反冲锋" aria-pressed="false">
+<span class="line"><span class="id">A14</span><span>战斗 · 克制</span><span class="tick" aria-hidden="true"></span></span>
+<strong>反冲锋</strong><span class="desc">每个近战团首次遭到移速高于自己的敌兵近身攻击时，抵消这一击，并将攻击者及周围半格内的敌兵击退 0.6 格。</span></button>
+<button type="button" class="card A" data-code="A15" data-name="为王复仇" aria-pressed="false">
+<span class="line"><span class="id">A15</span><span>战斗 · 国王</span><span class="tick" aria-hidden="true"></span></span>
+<strong>为王复仇</strong><span class="desc">我方国王倒下后，在场友军的普攻间隔缩短 35%，持续 5 秒。期间首次消灭敌方军团可将效果延长 3 秒。</span></button>
+<button type="button" class="card A" data-code="A16" data-name="擒王" aria-pressed="false">
+<span class="line"><span class="id">A16</span><span>战斗 · 国王</span><span class="tick" aria-hidden="true"></span></span>
+<strong>擒王</strong><span class="desc">敌方国王倒下时，距离他最近的 3 个敌团停止移动和攻击 2 秒。击杀国王仍不直接结束战斗。</span></button>
+<button type="button" class="card A" data-code="A17" data-name="混编军团" aria-pressed="false">
+<span class="line"><span class="id">A17</span><span>战斗 · 混编</span><span class="tick" aria-hidden="true"></span></span>
+<strong>混编军团</strong><span class="desc">开战时四族兵种中每有一个种族参战，全军伤害提高 5%。集齐四族时，另使全军受到的伤害降低 10%。</span></button>
+<button type="button" class="card A" data-code="A18" data-name="兽群" aria-pressed="false">
+<span class="line"><span class="id">A18</span><span>战斗 · 中立生物</span><span class="tick" aria-hidden="true"></span></span>
+<strong>兽群</strong><span class="desc">开战时我方每有一种中立生物上阵，己方生物攻速提高 10%，最多提高 30%。凑齐 3 种时再获得 20% 移速。</span></button>
+<button type="button" class="card A" data-code="A19" data-name="守城弩炮" aria-pressed="false">
+<span class="line"><span class="id">A19</span><span>战斗 · 守城</span><span class="tick" aria-hidden="true"></span></span>
+<strong>守城弩炮</strong><span class="desc">守城时，第 4、10、16 秒各向敌兵最多的一格发射一枚弩炮弹，格内每名敌兵受到自身最大生命 15% 的伤害。</span></button>
+<button type="button" class="card A" data-code="A20" data-name="背水一战" aria-pressed="false">
+<span class="line"><span class="id">A20</span><span>战斗 · 逆转</span><span class="tick" aria-hidden="true"></span></span>
+<strong>背水一战</strong><span class="desc">我方从多团减员到仅剩一团，且没有待入场的援军时，最后一团获得最大生命 60% 的护盾，并免疫控制 5 秒。每战一次，残兵也算一团。</span></button>
+<button type="button" class="card B" data-code="B01" data-name="一箱金币" aria-pressed="false">
+<span class="line"><span class="id">B01</span><span>经济 · 现款</span><span class="tick" aria-hidden="true"></span></span>
+<strong>一箱金币</strong><span class="desc">立即获得 500 金。可以马上升级城池、招兵或补给。</span></button>
+<button type="button" class="card B" data-code="B02" data-name="预支军饷" aria-pressed="false">
+<span class="line"><span class="id">B02</span><span>经济 · 借款</span><span class="tick" aria-hidden="true"></span></span>
+<strong>预支军饷</strong><span class="desc">立即获得 900 金。之后 5 次领税时各扣 150 金，合计扣回 750 金。</span></button>
+<button type="button" class="card B" data-code="B03" data-name="埋下宝藏" aria-pressed="false">
+<span class="line"><span class="id">B03</span><span>经济 · 投资</span><span class="tick" aria-hidden="true"></span></span>
+<strong>埋下宝藏</strong><span class="desc">选一座己城埋下宝藏。连续守住 3 轮后获得 1,300 金。期间失城则宝藏消失，即使夺回也不补发。</span></button>
+<button type="button" class="card B" data-code="B04" data-name="钱庄" aria-pressed="false">
+<span class="line"><span class="id">B04</span><span>经济 · 储蓄</span><span class="tick" aria-hidden="true"></span></span>
+<strong>钱庄</strong><span class="desc">每次领税前，每存有 200 金就获得 25 金利息，每次最多 150 金。</span></button>
+<button type="button" class="card B" data-code="B05" data-name="休养生息" aria-pressed="false">
+<span class="line"><span class="id">B05</span><span>经济 · 行动力</span><span class="tick" aria-hidden="true"></span></span>
+<strong>休养生息</strong><span class="desc">结束回合时，每剩 1 点行动力换取 100 金，每回合最多结算 2 点。</span></button>
+<button type="button" class="card B" data-code="B06" data-name="边境贸易" aria-pressed="false">
+<span class="line"><span class="id">B06</span><span>经济 · 税收</span><span class="tick" aria-hidden="true"></span></span>
+<strong>边境贸易</strong><span class="desc">领税时，每座与敌对势力城池直接相邻的己城额外产出 45 金，最多计 4 座。中立城和盟城不算。</span></button>
+<button type="button" class="card B" data-code="B07" data-name="四方商会" aria-pressed="false">
+<span class="line"><span class="id">B07</span><span>经济 · 税收</span><span class="tick" aria-hidden="true"></span></span>
+<strong>四方商会</strong><span class="desc">领税时，按己城覆盖的种族数领取商税。拥有 1、2、3、4 族城池时，分别额外获得 20、70、140、240 金。</span></button>
+<button type="button" class="card B" data-code="B08" data-name="王都" aria-pressed="false">
+<span class="line"><span class="id">B08</span><span>经济 · 建设</span><span class="tick" aria-hidden="true"></span></span>
+<strong>王都</strong><span class="desc">指定一座己城为王都，每次领税额外获得该城等级 × 45 金。王都失守后停产，夺回后恢复。</span></button>
+<button type="button" class="card B" data-code="B09" data-name="包工队" aria-pressed="false">
+<span class="line"><span class="id">B09</span><span>经济 · 建设</span><span class="tick" aria-hidden="true"></span></span>
+<strong>包工队</strong><span class="desc">每轮第一次升级城池只付原价的 60%，单次最多省 240 金。每座城每轮升级次数不变。</span></button>
+<button type="button" class="card B" data-code="B10" data-name="新城拨款" aria-pressed="false">
+<span class="line"><span class="id">B10</span><span>经济 · 建设</span><span class="tick" aria-hidden="true"></span></span>
+<strong>新城拨款</strong><span class="desc">每轮可免费将一座本轮新占领的一级城升至二级。同一座城反复易主也只能享受一次。</span></button>
+<button type="button" class="card B" data-code="B11" data-name="批量招募" aria-pressed="false">
+<span class="line"><span class="id">B11</span><span>经济 · 招兵</span><span class="tick" aria-hidden="true"></span></span>
+<strong>批量招募</strong><span class="desc">同一回合按原价购买两张相同的一至三级四族兵牌，额外获得一张同牌。每回合一次。</span></button>
+<button type="button" class="card B" data-code="B12" data-name="精锐军饷" aria-pressed="false">
+<span class="line"><span class="id">B12</span><span>经济 · 招兵</span><span class="tick" aria-hidden="true"></span></span>
+<strong>精锐军饷</strong><span class="desc">每轮购买的第一张四级或五级四族兵牌立减 160 金。五级兵购买次数照常消耗。</span></button>
+<button type="button" class="card B" data-code="B13" data-name="马戏团" aria-pressed="false">
+<span class="line"><span class="id">B13</span><span>经济 · 栖息地</span><span class="tick" aria-hidden="true"></span></span>
+<strong>马戏团</strong><span class="desc">每轮结束时，每处已认领且本轮没有卖出生物的普通栖息地提供 70 金演出收入，最多计 3 处。</span></button>
+<button type="button" class="card B" data-code="B14" data-name="猎场生意" aria-pressed="false">
+<span class="line"><span class="id">B14</span><span>经济 · 栖息地</span><span class="tick" aria-hidden="true"></span></span>
+<strong>猎场生意</strong><span class="desc">每轮在普通栖息地购买的前 2 张生物牌各便宜 100 金。每处栖息地仍只能购买一张。</span></button>
+<button type="button" class="card B" data-code="B15" data-name="军医随行" aria-pressed="false">
+<span class="line"><span class="id">B15</span><span>经济 · 补给</span><span class="tick" aria-hidden="true"></span></span>
+<strong>军医随行</strong><span class="desc">每轮可在己城指定一个受损的随军军团，报销本次补给费，最多报销 200 金。仍需手动补给。</span></button>
+<button type="button" class="card B" data-code="B16" data-name="抚恤金" aria-pressed="false">
+<span class="line"><span class="id">B16</span><span>经济 · 战损</span><span class="tick" aria-hidden="true"></span></span>
+<strong>抚恤金</strong><span class="desc">战后，每个全灭的随军或额外驻防军团返还其当前兵牌原价的 50%，每轮最多 300 金。固定守军和被替换的旧团除外。</span></button>
+<button type="button" class="card B" data-code="B17" data-name="论功行赏" aria-pressed="false">
+<span class="line"><span class="id">B17</span><span>经济 · 晋升</span><span class="tick" aria-hidden="true"></span></span>
+<strong>论功行赏</strong><span class="desc">随军或额外驻防军团自然晋升时，按新等级每级奖励 50 金。每轮只奖励前 2 个晋升的军团。</span></button>
+<button type="button" class="card B" data-code="B18" data-name="战利品" aria-pressed="false">
+<span class="line"><span class="id">B18</span><span>经济 · 攻城</span><span class="tick" aria-hidden="true"></span></span>
+<strong>战利品</strong><span class="desc">每轮首次打下敌对势力的城池，获得该城等级 × 80 金。同一座城在本局只能提供一次战利品。</span></button>
+<button type="button" class="card B" data-code="B19" data-name="守城赏金" aria-pressed="false">
+<span class="line"><span class="id">B19</span><span>经济 · 守城</span><span class="tick" aria-hidden="true"></span></span>
+<strong>守城赏金</strong><span class="desc">每轮第一次守城成功时获得 180 金。若本战没有任何己方军团全灭，再获得 100 金。</span></button>
+<button type="button" class="card B" data-code="B20" data-name="重建基金" aria-pressed="false">
+<span class="line"><span class="id">B20</span><span>经济 · 翻盘</span><span class="tick" aria-hidden="true"></span></span>
+<strong>重建基金</strong><span class="desc">选中后每次丢失城池获得 1 枚重建凭证，最多存 2 枚。在己城招募四族兵牌时可用一枚抵扣 200 金，同城只发一次。</span></button>
+<button type="button" class="card C" data-code="C01" data-name="破格招募" aria-pressed="false">
+<span class="line"><span class="id">C01</span><span>辅助 · 提前解锁</span><span class="tick" aria-hidden="true"></span></span>
+<strong>破格招募</strong><span class="desc">选一条四族兵种路线。该族所有己城都能提前一级购买这条路线的兵牌，最高开放至四级，仍按原价购买。</span></button>
+<button type="button" class="card C" data-code="C02" data-name="王室订单" aria-pressed="false">
+<span class="line"><span class="id">C02</span><span>辅助 · 提前解锁</span><span class="tick" aria-hidden="true"></span></span>
+<strong>王室订单</strong><span class="desc">立即指定一种本族五级兵。可在国王驻扎的任意己城花 540 金提前购买一张，全局一次。与当地对应兵种的当轮限额共用。</span></button>
+<button type="button" class="card C" data-code="C03" data-name="异乡雇佣兵" aria-pressed="false">
+<span class="line"><span class="id">C03</span><span>辅助 · 跨族</span><span class="tick" aria-hidden="true"></span></span>
+<strong>异乡雇佣兵</strong><span class="desc">选一个尚未拥有城池的种族。此后每轮可在国王驻城按原价购买该族任意一张一至三级兵牌，不受城级限制。</span></button>
+<button type="button" class="card C" data-code="C04" data-name="老兵带新兵" aria-pressed="false">
+<span class="line"><span class="id">C04</span><span>辅助 · 提前解锁</span><span class="tick" aria-hidden="true"></span></span>
+<strong>老兵带新兵</strong><span class="desc">记录己方四族军团本局自然晋升得到的兵种，最高至四级。每轮可在任意己城按原价购买一张已记录的兵牌，无视城级和种族。</span></button>
+<button type="button" class="card C" data-code="C05" data-name="驯兽师" aria-pressed="false">
+<span class="line"><span class="id">C05</span><span>辅助 · 生物招募</span><span class="tick" aria-hidden="true"></span></span>
+<strong>驯兽师</strong><span class="desc">从海滩、峡谷、森林、火山口中选一种。立即获得一次购买资格，此后每隔 2 轮可在国王驻城原价购买该地一种生物，资格不累积。</span></button>
+<button type="button" class="card C" data-code="C06" data-name="草原援军" aria-pressed="false">
+<span class="line"><span class="id">C06</span><span>辅助 · 生物招募</span><span class="tick" aria-hidden="true"></span></span>
+<strong>草原援军</strong><span class="desc">立即从雷脊巨象和陨甲巨犀中选一张加入手牌。此后每隔 4 轮，可在国王驻城原价再买一张所选生物牌。</span></button>
+<button type="button" class="card C" data-code="C07" data-name="劝降" aria-pressed="false">
+<span class="line"><span class="id">C07</span><span>辅助 · 直接占城</span><span class="tick" aria-hidden="true"></span></span>
+<strong>劝降</strong><span class="desc">获得一次劝降机会。花 1 点行动力，直接接管与国王驻城相邻的一座一至二级中立城。国王随军进城。</span></button>
+<button type="button" class="card C" data-code="C08" data-name="孤城归附" aria-pressed="false">
+<span class="line"><span class="id">C08</span><span>辅助 · 直接占城</span><span class="tick" aria-hidden="true"></span></span>
+<strong>孤城归附</strong><span class="desc">己方回合开始时，若一座三级及以下中立城的所有邻城都属于我方，可直接接管它。每回合最多一座，全局最多两座，国王原地不动。</span></button>
+<button type="button" class="card C" data-code="C09" data-name="开拓团" aria-pressed="false">
+<span class="line"><span class="id">C09</span><span>辅助 · 直接占城</span><span class="tick" aria-hidden="true"></span></span>
+<strong>开拓团</strong><span class="desc">选定一座与任意己城相邻的一级中立城。若到下个己方回合它仍为中立且仍与己城相邻，便免费归我方。失败可另选，成功一次后用尽。</span></button>
+<button type="button" class="card C" data-code="C10" data-name="圈地" aria-pressed="false">
+<span class="line"><span class="id">C10</span><span>辅助 · 占领地块</span><span class="tick" aria-hidden="true"></span></span>
+<strong>圈地</strong><span class="desc">通过战斗夺取附带普通栖息地的城池时，同时免费认领该地块。可直接使用剩余招募名额，已售出的名额不刷新。</span></button>
+<button type="button" class="card C" data-code="C11" data-name="急行军" aria-pressed="false">
+<span class="line"><span class="id">C11</span><span>辅助 · 行军</span><span class="tick" aria-hidden="true"></span></span>
+<strong>急行军</strong><span class="desc">每回合沿己方道路行军的前两段不消耗行动力。攻城费用不变。</span></button>
+<button type="button" class="card C" data-code="C12" data-name="千里回援" aria-pressed="false">
+<span class="line"><span class="id">C12</span><span>辅助 · 行军</span><span class="tick" aria-hidden="true"></span></span>
+<strong>千里回援</strong><span class="desc">花 1 点行动力，将国王和随军直接调往任意一座与敌城相邻的己城，须有己方道路连通。使用后间隔 3 轮可再用。</span></button>
+<button type="button" class="card C" data-code="C13" data-name="乘胜追击" aria-pressed="false">
+<span class="line"><span class="id">C13</span><span>辅助 · 连战</span><span class="tick" aria-hidden="true"></span></span>
+<strong>乘胜追击</strong><span class="desc">每回合首次攻下城池后，下一次从该城直接攻打相邻城只需 1 点行动力。若国王先行军离开，机会失效。</span></button>
+<button type="button" class="card C" data-code="C14" data-name="留一手" aria-pressed="false">
+<span class="line"><span class="id">C14</span><span>辅助 · 行动力</span><span class="tick" aria-hidden="true"></span></span>
+<strong>留一手</strong><span class="desc">每回合结束时可把 1 点剩余行动力留到下回合，使下回合最多有 5 点。只能存 1 点，存下的点数不能同时兑换金币。</span></button>
+<button type="button" class="card C" data-code="C15" data-name="连夜施工" aria-pressed="false">
+<span class="line"><span class="id">C15</span><span>辅助 · 建设</span><span class="tick" aria-hidden="true"></span></span>
+<strong>连夜施工</strong><span class="desc">每轮可指定一座本轮已经升级的己城，再按原价升一级。最高五级，固定守军仍按正常时间刷新。</span></button>
+<button type="button" class="card C" data-code="C16" data-name="前线调兵" aria-pressed="false">
+<span class="line"><span class="id">C16</span><span>辅助 · 驻防</span><span class="tick" aria-hidden="true"></span></span>
+<strong>前线调兵</strong><span class="desc">每回合可将最多两个额外驻防军团，从同一座己城调到道路连通的另一座己城。无需国王到场，保留原有兵力和经验。</span></button>
+<button type="button" class="card C" data-code="C17" data-name="民兵集结" aria-pressed="false">
+<span class="line"><span class="id">C17</span><span>辅助 · 驻防</span><span class="tick" aria-hidden="true"></span></span>
+<strong>民兵集结</strong><span class="desc">每轮第一座遭到攻击的己城，临时增派两个该城种族的一级近战团。战后解散，不能调走，也不产生抚恤金。</span></button>
+<button type="button" class="card C" data-code="C18" data-name="战地教官" aria-pressed="false">
+<span class="line"><span class="id">C18</span><span>辅助 · 晋升</span><span class="tick" aria-hidden="true"></span></span>
+<strong>战地教官</strong><span class="desc">每轮可在国王驻城指定一个仍能晋升的随军军团。该团下一次存活并获得战斗经验时，额外获得 1 点经验，标记不可叠加。</span></button>
+<button type="button" class="card C" data-code="C19" data-name="逃出生天" aria-pressed="false">
+<span class="line"><span class="id">C19</span><span>辅助 · 保全军团</span><span class="tick" aria-hidden="true"></span></span>
+<strong>逃出生天</strong><span class="desc">每轮随军中首个全灭的四族军团，若战后我方仍有城，便保留 1 名满血士兵及原经验。被替换的旧团除外，不影响当场胜负。</span></button>
+<button type="button" class="card C" data-code="C20" data-name="龙巢向导" aria-pressed="false">
+<span class="line"><span class="id">C20</span><span>辅助 · 龙巢</span><span class="tick" aria-hidden="true"></span></span>
+<strong>龙巢向导</strong><span class="desc">仅中、大地图。国王在己方核心城时，每次认领龙巢只需 1 点行动力。首次成功认领后，本局第一次购买古龙另减 180 金。</span></button></div>
+<p id="empty" hidden>这里暂时没有卡片。<button id="showall">查看全部</button></p>
+</section>
+</main>
+<footer class="wrap"><div><small id="storage">在同一浏览器中尽量保留选择，换设备前请导出清单。</small><br><small>仅为策划候选，数值尚未经过平衡测试。　<a href="全局强化60选30.md">查看文字版</a></small></div><button id="reset">清空选择</button></footer>
+<dialog id="dialog" aria-labelledby="dialogTitle"><h2 id="dialogTitle">入选清单</h2><p id="help"></p><textarea id="result" readonly aria-label="已选强化文本"></textarea><div class="actions"><button id="save" class="primary">保存为文本</button><button id="copyFull">复制全文</button><button id="close">关闭</button></div></dialog>
+<div role="status" id="notice" hidden></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const cards=Array.from(document.querySelectorAll('.card')),tabs=Array.from(document.querySelectorAll('nav button'));
+const storageKey='jtzj.augments.pool60.v1',chosen=new Set(),kinds={A:'战斗',B:'经济',C:'辅助'};
+let kind='all',timer;
+function noStorage(){$('storage').textContent='浏览器不支持本地保存，请在关闭页面前复制或导出。'}
+try{
+ const saved=JSON.parse(localStorage.getItem(storageKey)||'[]');
+ if(Array.isArray(saved))cards.forEach(c=>{if(saved.includes(c.dataset.code)&&chosen.size<30)chosen.add(c.dataset.code)});
+}catch(e){noStorage()}
+function flash(t){clearTimeout(timer);$('notice').textContent=t;$('notice').hidden=false;timer=setTimeout(()=>$('notice').hidden=true,3000)}
+function ordered(){return cards.filter(c=>chosen.has(c.dataset.code))}
+function ids(){return ordered().map(c=>c.dataset.code).join('、')}
+function display(){
+ const value=$('scene').value,group=value.split(','),q=$('search').value.trim().toLowerCase();
+ let n=0;
+ tabs.forEach(t=>t.setAttribute('aria-pressed',String(!value&&t.dataset.kind===kind)));
+ cards.forEach(c=>{
+   const code=c.dataset.code,active=chosen.has(code);
+   c.setAttribute('aria-pressed',String(active));
+   const typeOk=kind==='all'||code.startsWith(kind)||(kind==='kept'&&active);
+   c.hidden=value?!group.includes(code):!(typeOk&&c.textContent.toLowerCase().includes(q));
+   if(!c.hidden)n++;
+ });
+ $('number').textContent=chosen.size;
+ Object.keys(kinds).forEach(k=>{
+   const count=Array.from(chosen).filter(code=>code[0]===k).length;
+   $('n'+k).textContent=count;
+   document.querySelector('.meter .'+k).style.width=(count*100/30)+'%';
+ });
+ $('export').disabled=$('copy').disabled=$('reset').disabled=!chosen.size;
+ $('empty').hidden=n!==0;
+ $('hint').classList.toggle('scene',!!value);
+ $('hint').textContent=value?$('scene').selectedOptions[0].dataset.hint+'（示例仅供比较，勾选仍加入候选池。）':
+ '显示 '+n+' 项　·　'+(chosen.size===30?'已选满 30 项，可导出或先取消一项再换。':'还可选 '+(30-chosen.size)+' 项。');
+}
+function saveState(){try{localStorage.setItem(storageKey,JSON.stringify(Array.from(chosen)))}catch(e){noStorage()}display()}
+cards.forEach(c=>c.addEventListener('click',()=>{
+ const code=c.dataset.code;
+ if(chosen.has(code))chosen.delete(code);
+ else if(chosen.size>=30){flash('已满 30 项，请先在“已选”里取消一项。');return}
+ else chosen.add(code);
+ saveState();
+ if(chosen.size===30)flash('已选满 30 项，可复制编号或导出完整清单。');
+}));
+function switchTo(k){kind=k;$('scene').value='';$('search').value='';display()}
+tabs.forEach(t=>t.addEventListener('click',()=>switchTo(t.dataset.kind)));
+$('showall').onclick=()=>switchTo('all');
+$('scene').onchange=()=>{kind='all';$('search').value='';display()};
+$('search').oninput=()=>{if($('scene').value){$('scene').value='';kind='all'}display()};
+$('reset').onclick=()=>{if(chosen.size&&confirm('清空已选择的 '+chosen.size+' 项强化？')){chosen.clear();saveState();switchTo('all')}};
+function fullText(){
+ const rows=['军团征战 · 全局强化入选清单（'+chosen.size+'/30）',ids()];
+ for(const k in kinds){
+   const group=ordered().filter(c=>c.dataset.code[0]===k);
+   if(!group.length)continue;
+   rows.push('','【'+kinds[k]+' · '+group.length+'】');
+   group.forEach(c=>rows.push(c.dataset.code+' '+c.dataset.name+'　'+c.querySelector('.desc').textContent));
+ }
+ rows.push('','候选数值尚未测试。占城与限购规则见《全局强化60选30》。');
+ return rows.join('\r\n');
+}
+function openText(content,isIds){
+ $('dialogTitle').textContent=isIds?'入选编号':'入选清单 · '+chosen.size+' 项';
+ $('help').textContent=isIds?'请按 Ctrl+C 复制编号，或直接保存文本。':'可复制到聊天或保存到本机。文件含编号、名称和具体效果。';
+ $('result').value=content;
+ if(!$('dialog').open)$('dialog').showModal();
+ $('result').focus();$('result').select();
+}
+$('export').onclick=()=>openText(fullText(),false);
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(ids());flash('已复制 '+chosen.size+' 个编号。')}catch(e){openText(ids(),true)}};
+$('copyFull').onclick=async()=>{try{await navigator.clipboard.writeText($('result').value);$('help').textContent='已复制。'}catch(e){$('result').focus();$('result').select();$('help').textContent='文本已选中，请按 Ctrl+C 或使用系统复制。'}};
+$('close').onclick=()=>$('dialog').close();
+$('save').onclick=()=>{
+ const url=URL.createObjectURL(new Blob(['\ufeff',$('result').value],{type:'text/plain;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download='全局强化-已选'+chosen.size+'项.txt';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+display();
+</script>
+</body></html>
