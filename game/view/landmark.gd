@@ -49,6 +49,9 @@ func paint(side:int):
 	for entry in _cloth:
 		entry[0].set_shader_parameter("dye",EDGES[side] if entry[1] else FLAGS[side])
 
+func set_highlight(on:bool):
+	for mat in _building: mat.set_shader_parameter("glow",.55 if on else 0.)
+
 func idle(time:float):
 	_paint.set_shader_parameter("clock",time)
 

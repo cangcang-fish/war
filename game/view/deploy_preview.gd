@@ -5,10 +5,15 @@ extends "models.gd"
 var unit_code = ""
 var unit_count = 0
 var use_models = false
+var rank_mode=-1
+var side=-1
 var cubes = []
 var tinted = {}
 
-func offset_for(code: String,index: int,count: int) -> Vector2:
+func offset_for(code: String,index: int,count: int,board=null,team:int=0) -> Vector2:
+	if board and board.soft_ranks:
+		var ideal=board.rank_offset(code,index,count,team)
+		if ideal!=Vector2.INF: return ideal
 	var width = ceili(sqrt(count))
 	var row = floori(float(index)/width)
 	var cols = mini(width,count-row*width)
@@ -53,10 +58,13 @@ func _block(point: Vector2,index: int):
 	cubes[index].show()
 	cubes[index].position = Vector3(point.x,.07,point.y)
 
-func place(code: String,count: int,corner: Vector2,detailed: bool):
+func place(code: String,count: int,corner: Vector2,detailed: bool,board=null,team:int=0):
 	position = Vector3(corner.x,0,corner.y)
 	show()
-	if unit_code == code and unit_count == count and use_models == detailed: return
+	var mode=board.rank_stage if board and board.soft_ranks else -1
+	if unit_code==code and unit_count==count and use_models==detailed and mode==rank_mode and side==team: return
+	rank_mode=mode
+	side=team
 	clear()
 	for block in cubes: block.hide()
 	unit_code = code
@@ -64,8 +72,8 @@ func place(code: String,count: int,corner: Vector2,detailed: bool):
 	use_models = detailed
 	var block_count = 0
 	for i in count:
-		var point = offset_for(code,i,count)
-		if detailed and pose_at(self,i,code,point,0,i):
+		var point = offset_for(code,i,count,board,team)
+		if detailed and pose_at(self,i,code,point,team,i):
 			_tint(used[i].node)
 		else:
 			_block(point,block_count)

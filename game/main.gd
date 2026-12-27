@@ -10,7 +10,7 @@ const TurnWatch=preload("view/turn_watch.gd")
 const Deploy=preload("view/deploy.gd")
 const HandStrip=preload("view/hand_strip.gd")
 const FrontHUD=preload("view/front_hud.gd")
-const Terrain=preload("view/terrain.gd")
+const KingdomMenu=preload("view/kingdom_menu.gd")
 const INK=HUD.INK
 const GOLD=HUD.GOLD
 const ICE=HUD.ICE
@@ -30,6 +30,7 @@ var map_view
 var turn_watch
 var map_camera={}
 var map_status
+var kingdom_menu
 var menu_message
 var campaign_players=4
 var campaign_scales=[]
@@ -221,6 +222,9 @@ func exercise(large,formation=false):
 	enter_battle()
 
 func enter_battle():
+	field.battle_fx.reset()
+	field.aftermath.reset()
+	after=0.
 	view_mode=0
 	field.lens.reset()
 	field.director.reset()
@@ -237,7 +241,7 @@ func battle_ui():
 	raised=null
 	b.dragging=false
 	processed=-1
-	after=0.0
+	if b.winner<0: after=0.0
 	field.show()
 	field.set_view(b,false,view_mode)
 	field.models.clear()
@@ -401,7 +405,7 @@ func battle_footer():
 	hp_btn.tooltip_text="H  切换军团血条显示方式"
 	if not b.running:
 		var ranks=ui.action("阵型 "+("开" if b.soft_ranks else "关"),1066,812,91,43,toggle_ranks,"on" if b.soft_ranks else "plain","",14)
-		ranks.tooltip_text="试用软阵型 · 仅限本场，双方生效。改变拦截、队列及侧翼走位，可能影响战果。"
+		ranks.tooltip_text="仅本场双方生效。盾兵、枪兵列队推进，接敌时错开落位，前排阵亡后由同团后排补缺。可能影响战果。"
 		ui.action("开 战",1189,706,224,83,begin,"gold","swords",24)
 		if not training:
 			if not w.attack.reverse: ui.action("返回整备",1189,804,224,51,cancel_orders)
@@ -546,7 +550,7 @@ func update_tag(k,g,plan):
 func refresh_battle():
 	sync_battle_grid()
 	update_observation()
-	field.sync(b)
+	field.sync(b,after)
 	update_info()
 	var plan={} if b.running else b.reserve_plan()
 	if not field.front:
@@ -801,7 +805,7 @@ func _process(delta):
 	# Hover remains interactive while the battle clock is paused.
 	sync_battle_grid()
 	if b.winner>=0 and processed==b.tick:
-		if after<1.5:
+		if after<1.7:
 			after+=delta
 			field.sync(b,after)
 		return
@@ -839,8 +843,8 @@ func resolving():
 	mode="resolving"
 	if turn_watch: return
 	if field.overlay: field.set_grid_visible(false)
+	field.battle_fx.reset()
 	if field.front:
-		field.battle_fx.reset()
 		field.front_fx.clear()
 		field.director.reset()
 	ui.clean()
@@ -871,58 +875,16 @@ func menu():
 	mode="menu"
 	ui.clean()
 	ui.rect(0,0,1440,900,INK)
-	# A decorative chart, independent of the next campaign's map and AI stream.
-	var backdrop=Terrain.new()
-	backdrop.scale=Vector2(1.44,1.44)
-	backdrop.position=Vector2(0,-18)
-	ui.panel.add_child(backdrop)
-	backdrop.configure({edges=[],map_version=1,map_seed=131},PackedVector2Array(),true)
-	ui.rect(0,0,1440,900,Color("071728cd"),Color.TRANSPARENT,0)
-	ui.rect(98,59,1244,782,Color("0d1f2fdb"),Color("867754"),12)
-	ui.label("军  团  征  战",120,69,1200,80,48,GOLD)
-	ui.button("行军手册    F1",1100,87,176,43,show_guide,Color("213d50"),GOLD,17).name="OpenGuide"
-	var chosen=campaign_scales[campaign_players-2]
-	for j in campaign_scales.size():
-		var entry=campaign_scales[j]
-		var on=entry.players==campaign_players
-		var line="%s    %d 方   ·   %d 城"%[entry.name,entry.players,entry.cities]
-		var option=ui.button(line,158+j*382,160,360,56,select_scale.bind(int(entry.players)),ACTIVE if on else Color("1e3443"),GOLD if on else HUD.PALE,20)
-		option.name="Scale%d"%entry.players
-		if on:
-			ui.rect(16,51,328,3,GOLD,Color.TRANSPARENT,0,option)
-		option.tooltip_text=["双线争夺，双方直接敌对，不开放龙巢。","三座核心城互通，最多可与一方结盟。","四座核心城围成内环，可形成两对盟友。"][j]
-	var lair="共用 1 座龙巢" if chosen.lairs else "无龙巢，双方直接敌对"
-	ui.label("选择国王开始征战    ·    %d 座城    /    %d 处栖息地    /    %s"%[chosen.cities,chosen.habitats,lair],120,227,1200,44,18,HUD.PALE)
-	var base=w.db.world
-	for i in 4:
-		var race=base.codes[i]
-		var king=w.db.units[race+"K"]
-		var color=Continent.faction_color(race)
-		var bg=HUD.SHADES[i].darkened(.38)
-		var btn=ui.button("",158+i*286,285,266,290,choose_side.bind(i),bg)
-		ui.rect(9,9,248,3,color,Color.TRANSPARENT,0,btn)
-		ui.label(base.races[i],6,24,254,37,22,color,1,btn)
-		for j in 3:
-			var index=[1,4,2][j]
-			var width=116 if j==1 else 72
-			var px=[12,75,182][j]
-			if j==1 and portraits.attach(btn,king.id,field.models,px,76,width): continue
-			portraits.attach(btn,base.guards[i][index],field.models,px,76 if j==1 else 113,width)
-		ui.label(king.name,6,200,254,39,24,HUD.PALE,1,btn)
-		ui.label("率领 "+base.races[i]+" 军团",6,245,254,27,16,MUTED,1,btn)
-		btn.tooltip_text=king.skill+" · "+king.behavior+"\n开局随军为四种本族一级兵。"
-	ui.label("每回合有 4 点行动力。沿路行军消耗 1 点，攻城消耗 2 点。占领各族城池，就能招募当地兵种。",145,592,1150,46,17,MUTED)
-	ui.button("演武场",242,664,294,61,exercise.bind(false))
-	var resume_btn=ui.button("继续战役",562,664,316,61,resume,ACTIVE,GOLD,22)
-	resume_btn.disabled=not has_campaign()
-	ui.button("军团图鉴",904,664,294,61,open_atlas)
-	menu_message=ui.label("战役在出征前和战后自动保存。继续战役会沿用原地图与兵力。" if has_campaign() else "还没有战役存档。选择上方任一国王出征，或进入演武场练习。",159,749,1122,56,16,MUTED)
+	kingdom_menu=KingdomMenu.new()
+	ui.panel.add_child(kingdom_menu)
+	kingdom_menu.build(self)
+	menu_message=ui.label("",45,613,314,56,16,MUTED)
 	menu_message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
 func select_scale(players:int):
 	if mode!="menu" or players<2 or players>4 or campaign_players==players: return
 	campaign_players=players
-	menu()
+	kingdom_menu.select_scale(players)
 
 func has_campaign():
 	return FileAccess.file_exists("user://"+w.save_name+".json") or FileAccess.file_exists("user://"+w.save_name+".bak")

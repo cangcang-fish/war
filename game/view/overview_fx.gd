@@ -38,6 +38,9 @@ func reset():
 	if sim and sim.on_contact==record: sim.on_contact=Callable()
 	sim=null
 	last_tick=-1
+	clear_flashes()
+
+func clear_flashes():
 	free.append_array(events)
 	events.clear()
 	traces.clear()
@@ -56,10 +59,20 @@ func record(tick,actor,sequence,route,origin,direction,target,point,primary):
 		target=target,point=point,extra=[]})
 	events.append(e)
 
-func sync(board,after):
+func collect(board):
 	if sim!=board or board.tick<last_tick: reset()
 	sim=board
 	sim.on_contact=record
+	for e in events:
+		if e.has("collected"): continue
+		e.collected=true
+		var a=sim.soldiers[e.actor]
+		if field.OX_EDGE.has(a.u.id):
+			e.ground=field.ox_center(a.u.id,field.world(e.origin,.004),-atan2(e.dir.y,e.dir.x))
+		field.aftermath.contact(e,a.u,board.dt)
+
+func sync(board,after):
+	if sim!=board: collect(board)
 	show()
 	elapsed=after
 	while not events.is_empty() and (sim.tick-events[0].tick)*sim.dt+after>.48:
@@ -80,8 +93,6 @@ func sync(board,after):
 						e.space.origin+=field.world(e.origin-a.pos,0)
 			elif e.route=="O1":
 				e.origin=field.world(e.origin,.16).lerp(e.at,.055)
-			if field.OX_EDGE.has(a.u.id):
-				e.ground=field.ox_center(a.u.id,field.world(e.origin,.004),-atan2(e.dir.y,e.dir.x))
 		if e.has("ground"):
 			var age=(sim.tick-e.tick)*sim.dt+after
 			var key=(e.point*2.4).floor()

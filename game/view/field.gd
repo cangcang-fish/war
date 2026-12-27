@@ -39,6 +39,8 @@ var director = preload("front_camera.gd").new()
 var scenery = preload("front_scenery.gd").new()
 var front_fx = preload("front_effects.gd").new()
 var battle_fx=preload("overview_fx.gd").new()
+var aftermath=preload("aftermath.gd").new()
+var road_surface:Texture2D
 var grading = ShaderMaterial.new()
 
 func _ready():
@@ -76,6 +78,8 @@ func _ready():
 	build("units",2048)
 	stage.add_child(road)
 	terrain()
+	stage.add_child(aftermath)
+	aftermath.setup(models,road_surface)
 	ramparts()
 	stage.add_child(scenery)
 	scenery.setup(self)
@@ -128,7 +132,10 @@ func _sync_visibility():
 	if not overlay.visible:
 		battle_fx.reset()
 		front_fx.clear()
-		if not gallery: director.reset()
+		aftermath.hide()
+		if not gallery:
+			director.reset()
+			aftermath.reset()
 		preview.hide()
 		overlay.stop()
 
@@ -169,6 +176,7 @@ func zoom_overview(sim,amount):
 func set_grid_visible(enabled: bool):
 	if overlay.show_grid == enabled: return
 	overlay.show_grid = enabled
+	aftermath.set_dim(enabled)
 	grid_lines.visible = overlay.visible and enabled and not front
 	overlay.queue_redraw()
 
@@ -232,7 +240,7 @@ func set_preview(board,code: String,slot: int):
 	if code == "" or not board.legal(slot) or board.owner(slot)>=0:
 		preview.hide()
 		return
-	preview.place(code,int(board.db.units[code].count),_origin(slot),detailed)
+	preview.place(code,int(board.db.units[code].count),_origin(slot),detailed,board,0)
 
 func summon(slot: int):
 	if show_effects: overlay.flash(_origin(slot)+Vector2(.5,.5))
@@ -275,6 +283,7 @@ func terrain():
 			surface.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
 			surface.metallic_specular=0.04
 			if mesh.name=="Causeway":
+				road_surface=surface.albedo_texture
 				surface.albedo_color=Color(0.55,0.61,0.71)
 			else:
 				surface.vertex_color_use_as_albedo=true
@@ -461,7 +470,14 @@ func sync(sim,after=0.0):
 	overlay.track(sim,show_effects)
 	var close_fx = front and watch_mode!=0 and sim.running and show_effects
 	var overview_fx=front and watch_mode==0 and sim.running and show_effects and not gallery and sim.winner<0
-	if not overview_fx: battle_fx.reset()
+	if sim.running and not gallery:
+		if sim.tick<aftermath.last_tick: aftermath.reset()
+		battle_fx.collect(sim)
+		aftermath.visible=show_effects
+		if not overview_fx: battle_fx.clear_flashes()
+	else:
+		if not gallery and aftermath.last_tick>=0: aftermath.reset()
+		battle_fx.reset()
 	if not close_fx: front_fx.clear()
 	batches.units.visible_instance_count = 0
 	if not sim.running:
@@ -471,7 +487,7 @@ func sync(sim,after=0.0):
 			var group = sim.slots[k]
 			var n = group.hp.size()
 			for i in n:
-				var point = _origin(k)+preview.offset_for(group.code,i,n)
+				var point = _origin(k)+preview.offset_for(group.code,i,n,sim,group.team)
 				preview_id-=1
 				if detailed and preview.pose_at(models,preview_id,group.code,point,group.team,i):
 					insignia(point,group.team)
@@ -482,6 +498,7 @@ func sync(sim,after=0.0):
 		return
 	var banners={}
 	for s in sim.soldiers:
+		if s.hp<=0 and not gallery: aftermath.death(s,sim,models,detailed)
 		var c = BLUE if s.team==0 else RED
 		var tracked=highlight>=0 and s.group.get("id")==highlight
 		if not front and s.hp>0 and tracked: show_vitals(s,true)
@@ -518,6 +535,7 @@ func sync(sim,after=0.0):
 		if front and highlight>=0: c=GOLD if tracked else c.darkened(.58)
 		box("units",world(s.pos,h/2),Vector3.ONE*h,c,atan2(s.facing.x,s.facing.y))
 		box("units",world(s.pos+s.facing*0.077,0.09),Vector3(0.06,0.065,0.04),Color("ffdf8b"),atan2(s.facing.x,s.facing.y))
+	if not gallery: aftermath.finish_frame(sim,after,overlay.show_grid or sim.dragging)
 	scenery.sync(self,sim,after)
 	if overview_fx:
 		battle_fx.sync(sim,after)

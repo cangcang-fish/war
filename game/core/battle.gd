@@ -4,12 +4,17 @@ extends RefCounted
 # Integer route codes are internal only. Saved data always uses template strings.
 enum Route { NONE,H1,H2,H3,H4,H5,H6,H7,H8,O1,O2,O3,O4,O5,O6,O7,O8,E1,E2,E3,E4,E5,E6,E7,E8,U1,U2,U3,U4,U5,U6,U7,U8,N01,N02,N03,N04,N05,N06,N07,N08,N09,N10,N11 }
 const Pool = preload("pool.gd")
+const Ranks = preload("soft_ranks.gd")
 # Opt-in per encounter, never stored on a campaign legion.
 var soft_ranks=false
+# Internal cut points: 0 legacy, 1 files, 2 approaches, 3 replacements.
+var rank_stage=3
+var rank_plan:Ranks
 var on_contact=Callable()
 enum Style { FREE, LINE, PIKE, WING, REAR }
 
 class Formation:
+	var line:Ranks.Line
 	var shape=Style.FREE
 	var total=Vector2.ZERO
 	var count=0
@@ -18,6 +23,7 @@ class Formation:
 
 class Soldier:
 	var formation:Formation
+	var station:Ranks.Station
 	var offset=Vector2.ZERO
 	var file_y=0.
 	var gap=0.
@@ -62,6 +68,7 @@ class Soldier:
 	var slowed_until:int = 0
 	func clear():
 		formation=null
+		station=null
 		offset=Vector2.ZERO
 		file_y=0.
 		gap=0.
@@ -190,6 +197,7 @@ func _init():
 
 func reset():
 	soft_ranks=false
+	rank_plan=null
 	on_contact=Callable()
 	for index in crowd_grids:
 		if index: index.clear()
@@ -242,22 +250,39 @@ func find_space(point:Vector2,center:Vector2):
 			if available(candidate): return candidate
 	return point
 
+static func rank_style(u:Dictionary)->int:
+	match u.route:
+		"H1","H7","O6","E8","U1","N01","N09": return Style.LINE
+		"H3","E5","U7","N05": return Style.PIKE
+		"H2","E2": return Style.WING
+	return Style.REAR if u.range>=2. else Style.FREE
+
+func _coordinated(u:Dictionary,n:int,shape:int)->bool:
+	return soft_ranks and rank_stage>=1 and n>1 and u.tier>0 and u.range<2. and shape in [Style.LINE,Style.PIKE]
+
+# Relative to the deployment cell corner. INF delegates to the existing
+# preview layout, including for uncoordinated units and the off path.
+func rank_offset(code:String,index:int,count:int,team:int)->Vector2:
+	if not soft_ranks or rank_stage<1: return Vector2.INF
+	var u:Dictionary=db.units[code]
+	if not _coordinated(u,count,rank_style(u)): return Vector2.INF
+	return Vector2(.5,.5)+Ranks.offset(index,count,team,db.rules.diameter,Ranks.gap(u.route))
+
 func spawn(team,code,center,group={}):
 	var reinforcement = not alive.is_empty() and (tick>0 or group.get("late",false))
 	if reinforcement: rebuild()
 	var u = db.units[code]
 	var n = group.hp.size() if group.has("hp") else int(u.count)
+	if n<=0: return
 	var width = ceili(sqrt(n))
 	var rows = ceili(float(n)/width)
 	var formation=null
 	if soft_ranks:
 		formation=Formation.new()
-		match u.route:
-			"H1","H7","O6","E8","U1","N01","N09": formation.shape=Style.LINE
-			"H3","E5","U7","N05": formation.shape=Style.PIKE
-			"H2","E2": formation.shape=Style.WING
-			_:
-				if u.range>=2.: formation.shape=Style.REAR
+		formation.shape=rank_style(u)
+		if _coordinated(u,n,formation.shape) and group.get("kind")!="king" and not group.get("removed",false):
+			if not rank_plan: rank_plan=Ranks.new()
+			formation.line=Ranks.Line.new(soldiers.size(),n,int(u.count),team,center,rank_stage)
 	for i in n:
 		var s = pool.acquire()
 		s.id = soldiers.size()
@@ -274,8 +299,14 @@ func spawn(team,code,center,group={}):
 		if s.route==Route.E3: s.mobility*=1.25
 		s.group = group
 		s.hp = group.hp[i] if group.has("hp") else u.hp
-		var cols = mini(width,n-floori(float(i)/width)*width)
-		s.pos = center + Vector2(i%width-(cols-1)*0.5,floori(float(i)/width)-(rows-1)*0.5)*minf(0.19,0.86/width)
+		if formation and formation.line:
+			var ideal=Ranks.offset(i,n,team,db.rules.diameter,Ranks.gap(u.route))
+			formation.line.offsets.append(ideal)
+			s.station=Ranks.Station.new(i)
+			s.pos=center+ideal
+		else:
+			var cols = mini(width,n-floori(float(i)/width)*width)
+			s.pos = center + Vector2(i%width-(cols-1)*0.5,floori(float(i)/width)-(rows-1)*0.5)*minf(0.19,0.86/width)
 		if reinforcement:
 			s.pos=find_space(s.pos,center)
 			put_in_grid(s)
@@ -284,7 +315,7 @@ func spawn(team,code,center,group={}):
 			s.formation=formation
 			s.offset=s.pos-center
 			s.file_y=s.pos.y
-			s.gap=.066 if u.route in ["N09","N10","N11"] else (.028 if u.route in ["O8","E8","O2"] else 0.)
+			s.gap=Ranks.gap(u.route)
 		s.facing = Vector2.RIGHT if team==0 else Vector2.LEFT
 		soldiers.append(s)
 		alive.append(s)
@@ -502,8 +533,38 @@ func choose(s:Soldier):
 	if s.bitten>=0 and choice!=s.bitten: release_bite(s)
 	s.target=choice
 
+func effective_speed(s:Soldier,dist:float)->float:
+	var speed:float = s.mobility if dist>1 else s.u.speed
+	if tick<s.slowed_until: speed*=0.70
+	if aura[s.team]=="EK" and s.u.tier>0: speed*=1.06
+	return speed
+
 func steer(s:Soldier,b:Soldier,dist:float):
 	var dir:Vector2 = s.facing
+	var speed=effective_speed(s,dist)
+	var limit=dist-s.reach
+	# Choose one movement intent before local avoidance. Facing continues
+	# to describe the actual target, independent of the walking direction.
+	if s.station and tick>=s.bypass:
+		var line=s.formation.line
+		var job=s.station
+		if job.task!=Ranks.Task.NONE:
+			var delta=job.point-s.pos
+			if delta.length_squared()>.0000000001:
+				dir=delta.normalized()
+				limit=minf(limit,delta.length())
+			else:
+				rank_plan.release(s,tick,&"passed")
+		elif line.live>1 and not s.group.get("removed",false) and job.released!=tick and job.retargeted!=tick and dir.x*line.forward>0.:
+			var k=smoothstep(.08,.90,limit)*line.cohesion
+			var ideal=line.center+line.offsets[job.seat]
+			var y=lerpf(ideal.y,line.spawn_y+line.offsets[job.seat].y,.46)
+			var correction=clampf((y-s.pos.y)*3.4,-.54,.54)
+			var intent=Vector2(dir.x,dir.y*(1.-.66*k)+correction*k).normalized()
+			if intent.dot(dir)>.5:
+				dir=intent
+				var ahead=(s.pos.x-ideal.x)*line.forward
+				speed*=1.-clampf(1.7*ahead,0.,.33)*k
 	var flow:float = 0.0
 	for bucket:Array[Soldier] in vicinity[cell(s.pos)]:
 		for t:Soldier in bucket:
@@ -521,11 +582,8 @@ func steer(s:Soldier,b:Soldier,dist:float):
 		var side = s.flank
 		if s.pos.y<0.32 or s.pos.y>5.68: side=0
 		if side: dir=(dir+Vector2(0,side*0.65)).normalized()
-	var speed:float = s.mobility if dist>1 else s.u.speed
-	if tick<s.slowed_until: speed*=0.70
-	if aura[s.team]=="EK" and s.u.tier>0: speed*=1.06
 	var origin=s.pos
-	if s.formation and s.bypass<=tick:
+	if s.formation and not s.station and s.bypass<=tick:
 		var f=s.formation
 		if f.shape==Style.WING and dist>1.1 and s.hits==0:
 			if f.wing==0:
@@ -547,7 +605,7 @@ func steer(s:Soldier,b:Soldier,dist:float):
 			var ahead=(s.pos.x-center.x-s.offset.x)*(1 if s.team==0 else -1)
 			speed*=1.-clampf(ahead*1.7,0,.33)*strength
 			flow*=1.-strength*(.67 if f.shape==Style.PIKE else .5)
-	s.pos += dir.rotated(flow)*minf(dist-s.reach,speed*dt)
+	s.pos += dir.rotated(flow)*minf(limit,speed*dt)
 	if during_actions and crowd_active[s.team]: crowd_grids[s.team].moved(s,origin)
 
 func damage(a:Soldier,b:Soldier,mult=1.0,dist=0.0):
@@ -693,13 +751,21 @@ func act(s:Soldier):
 	if tick<5 and alive.size()>200 and s.id%5>=tick: return
 	if s.cooldown>0: s.cooldown-=dt
 	if s.target<0 or soldiers[s.target].hp<=0 or (tick+s.id)%period==0:
+		var before=s.target
 		choose(s)
+		if s.station and before!=s.target:
+			s.station.retargeted=tick
+			if s.station.task==Ranks.Task.APPROACH: rank_plan.release(s,tick,&"retarget")
 	if s.target<0: return
 	var b:Soldier = soldiers[s.target]
 	var delta:Vector2 = b.pos-s.pos
 	var dist:float = delta.length()
 	if dist>0: s.facing = delta/dist
 	s.moving = dist>s.reach+0.00001
+	if s.station and s.station.task!=Ranks.Task.NONE:
+		if not s.moving: rank_plan.release(s,tick,&"engaged")
+		elif s.station.task==Ranks.Task.APPROACH and s.station.target_pos.distance_to(b.pos)>.120001:
+			rank_plan.release(s,tick,&"target_moved")
 	if s.moving:
 		steer(s,b,dist)
 	elif s.cooldown==-1.0:
@@ -743,10 +809,12 @@ func step():
 				f.total=Vector2.ZERO
 			f.total+=s.pos
 			f.count+=1
+		if rank_plan: rank_plan.plan(self)
 	for s:Soldier in alive:
 		if (tick+s.id)%tps==0:
 			if s.moving and s.pos.distance_squared_to(s.anchor)<0.01:
 				s.bypass = tick+tps
+				if s.station: rank_plan.release(s,tick,&"bypass")
 				if s.bitten>=0: release_bite(s)
 				s.target = -1
 			s.anchor = s.pos
@@ -764,10 +832,12 @@ func step():
 			if s.bitten>=0: release_bite(s)
 			casualties=true
 			s.death = tick
+			if s.station: rank_plan.dead.append(s.id)
 			if not s.group.is_empty(): s.group.live-=1
 			if s.group.get("kind")!="king": counts[s.team]-=1
 			teams[s.team].erase(s)
 			alive.remove_at(i)
+	if rank_plan and casualties: rank_plan.after_losses(self)
 	evaluate()
 
 func evaluate():

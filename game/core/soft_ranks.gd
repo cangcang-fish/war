@@ -1,0 +1,387 @@
+extends RefCounted
+
+# Per-encounter movement planner. Positions and old targets stay immutable
+# between Battle.rebuild() and the first act(). Only IDs enter the tables.
+enum Task { NONE, APPROACH, FILL }
+const ANGLES=[0,-30,30,-60,60]
+const ARRIVAL=.06
+const PROGRESS=.03
+const EPS=.00001
+
+static func gap(route:String)->float:
+	if route in ["N09","N10","N11"]: return .066
+	return .028 if route in ["O8","E8","O2"] else 0.
+
+static func offset(index:int,n:int,team:int,diameter:float,extra:float)->Vector2:
+	var width=ceili(sqrt(n))
+	var rows=ceili(float(n)/width)
+	var depth=floori(float(index)/width)
+	var cols=mini(width,n-depth*width)
+	var pitch=minf(.84/maxi(1,width-1),maxf(.19,diameter+2.*extra))
+	var forward=1. if team==0 else -1.
+	return Vector2(forward*((rows-1)*.5-depth),index%width-(cols-1)*.5)*pitch
+
+# Owned by one Formation. Indices never shift on casualties. Only an empty
+# front seat is a hole; only its assigned marcher can take ownership.
+class Line:
+	var first:int
+	var template_count:int
+	var initial_count:int
+	var live:int
+	var width:int
+	var forward:float
+	var spawn_y:float
+	var center:Vector2
+	var cohesion:float
+	var stamp=-1
+	var offsets=PackedVector2Array()
+	var owners=PackedInt32Array()
+	var claims=PackedInt32Array()
+	func _init(start:int,n:int,full:int,team:int,origin:Vector2,stage:int):
+		first=start
+		initial_count=n
+		template_count=full
+		live=n
+		width=ceili(sqrt(n))
+		forward=1. if team==0 else -1.
+		center=origin
+		spawn_y=origin.y
+		cohesion=smoothstep(.25,.75,float(n)/full) if stage>=3 else 1.
+		claims.resize(width)
+		claims.fill(-1)
+		for i in n: owners.append(start+i)
+
+# Owned by one Soldier. No link back to a Soldier, Formation or Battle.
+class Station:
+	var seat:int
+	var start_distance=INF
+	var task=Task.NONE
+	var point=Vector2.ZERO
+	var hole=-1
+	var target=-1
+	var target_pos=Vector2.ZERO
+	var started=-1
+	var expires=-1
+	var progress_tick=-1
+	var progress_dist=0.
+	var released=-1
+	var retargeted=-1
+	var reason=&""
+	var blocked_until=-1
+	var blocked_point=Vector2.ZERO
+	var hole_cooldowns={}
+	func _init(index:int):
+		seat=index
+
+class Bid:
+	var who:int
+	var point:Vector2
+	var cost:float
+	var depth:int
+	var slot:int
+	func before_fill(b)->bool:
+		if depth!=b.depth: return depth<b.depth
+		if cost!=b.cost: return cost<b.cost
+		if slot!=b.slot: return slot<b.slot
+		return who<b.who
+	func before_approach(b)->bool:
+		if cost!=b.cost: return cost<b.cost
+		if who!=b.who: return who<b.who
+		return slot<b.slot
+
+var _diameter:float
+var _xs:Array[float]=[]
+var _ys:Array[float]=[]
+var _stopped:Array[float]=[]
+var _reserved:Array[Array]=[]
+var _touched:Array[int]=[]
+var _members:Array[int]=[]
+var _old:Array[int]=[]
+var _bids:Array[Bid]=[]
+var _pool:Array[Bid]=[]
+var dead:Array[int]=[]
+
+func _median(values:Array[float])->float:
+	values.sort()
+	var k=values.size()>>1
+	return values[k] if values.size()%2 else (values[k-1]+values[k])*.5
+
+func _center(b,line:Line):
+	line.stamp=b.tick
+	if b.rank_stage>=3:
+		var strength=smoothstep(.25,.75,float(line.live)/line.template_count)
+		line.cohesion=move_toward(line.cohesion,strength,b.dt/.50)
+	_xs.clear()
+	_ys.clear()
+	_stopped.clear()
+	var front=0
+	var speed=0.
+	for i in line.owners.size():
+		var id=line.owners[i]
+		if id<0: continue
+		var s=b.soldiers[id]
+		var dist=_distance(b,s)
+		s.station.start_distance=dist
+		speed=maxf(speed,b.effective_speed(s,dist))
+		if s.station.task==Task.FILL: continue
+		var estimate:Vector2=s.pos-line.offsets[i]
+		_xs.append(estimate.x)
+		_ys.append(estimate.y)
+		if i<line.width:
+			front+=1
+			if dist<=s.reach+EPS: _stopped.append(estimate.x*line.forward)
+	if _xs.is_empty(): return
+	var goal=Vector2(_median(_xs),_median(_ys))
+	if front>0 and 2*_stopped.size()>=front:
+		var cap=maxf(line.center.x*line.forward,_median(_stopped))
+		goal.x=minf(goal.x*line.forward,cap)*line.forward
+	line.center=line.center.move_toward(goal,speed*b.dt)
+
+func _distance(b,s)->float:
+	if s.target<0: return INF
+	var t=b.soldiers[s.target]
+	if t.hp<=0 or t.team==s.team: return INF
+	return s.pos.distance_to(t.pos)
+
+func _inside(p:Vector2)->bool:
+	return p.x>=.08 and p.x<=7.92 and p.y>=.08 and p.y<=5.92
+
+func _spacing(s,t)->float:
+	# Vector2 uses single precision. Equal-pitch seats remain legal even
+	# when subtracting two world positions loses a few low bits.
+	return (_diameter+s.gap+t.gap if s.team==t.team else _diameter)-.000001
+
+# Each landing point uses its own 3x3 neighbourhood. The maximum spacing
+# (.156 + 2*.066) fits inside one .32 grid cell, even for large neutrals.
+func _vacant(b,s,p:Vector2)->bool:
+	if not _inside(p): return false
+	for bucket in b.vicinity[b.cell(p)]:
+		for t in bucket:
+			if t.id==s.id: continue
+			var r=_spacing(s,t)
+			if p.distance_squared_to(t.pos)<r*r: return false
+	return true
+
+func _unclaimed(b,s,p:Vector2)->bool:
+	var cell:int=b.cell(p)
+	for delta in b.OFFSETS:
+		for id in _reserved[cell+delta]:
+			var t=b.soldiers[id]
+			var r=_spacing(s,t)
+			if p.distance_squared_to(t.station.point)<r*r: return false
+	return true
+
+func _path_clear(b,s,p:Vector2,dist:float)->bool:
+	var step=minf(b.effective_speed(s,dist)*b.dt,dist-s.reach)
+	var next:Vector2=s.pos.move_toward(p,step)
+	for bucket in b.vicinity[b.cell(next)]:
+		for t in bucket:
+			if t.id==s.id: continue
+			var r=_spacing(s,t)
+			var d=next.distance_squared_to(t.pos)
+			if d<r*r and d<=s.pos.distance_squared_to(t.pos): return false
+	return true
+
+func _reserve(b,s):
+	var k:int=b.cell(s.station.point)
+	if _reserved[k].is_empty(): _touched.append(k)
+	_reserved[k].append(s.id)
+
+func _assign(b,s,bid:Bid,task:int):
+	var job:Station=s.station
+	job.task=task
+	job.point=bid.point
+	job.started=b.tick
+	job.expires=b.tick+ceili((1.5 if task==Task.FILL else .4)*b.tps)
+	job.progress_tick=b.tick
+	job.progress_dist=s.pos.distance_to(job.point)
+	if task==Task.FILL:
+		job.hole=bid.slot
+		s.formation.line.claims[bid.slot]=s.id
+		# Separation may already have put this rear soldier inside the
+		# arrival radius. No future point is needed for a standing owner.
+		if job.progress_dist<=ARRIVAL+.000001:
+			_arrived(b,s)
+			return
+	else:
+		job.target=s.target
+		job.target_pos=b.soldiers[s.target].pos
+	_reserve(b,s)
+
+func release(s,tick:int,why:StringName):
+	var job:Station=s.station
+	if job.task==Task.NONE: return
+	if job.task==Task.FILL:
+		var line:Line=s.formation.line
+		if line.claims[job.hole]==s.id: line.claims[job.hole]=-1
+	job.released=tick
+	job.reason=why
+	job.task=Task.NONE
+	job.target=-1
+	job.hole=-1
+
+func _arrived(b,s)->bool:
+	var job:Station=s.station
+	var line:Line=s.formation.line
+	var k=job.hole
+	if line.owners[k]>=0 or line.claims[k]!=s.id:
+		release(s,b.tick,&"transferred")
+		return false
+	job.point=line.center+line.offsets[k]
+	if s.pos.distance_to(job.point)>ARRIVAL+.000001: return false
+	if not _vacant(b,s,job.point):
+		release(s,b.tick,&"occupied")
+		return false
+	line.owners[job.seat]=-1
+	line.owners[k]=s.id
+	job.seat=k
+	release(s,b.tick,&"arrived")
+	return true
+
+func _valid(b,s)->StringName:
+	var job:Station=s.station
+	var line:Line=s.formation.line
+	var dist:float=job.start_distance
+	if s.bypass>b.tick: return &"bypass"
+	if dist==INF: return &"no_enemy"
+	if dist<=s.reach+EPS: return &"engaged"
+	if b.tick>=job.expires: return &"expired"
+	var gap:Vector2=job.point-s.pos
+	var remaining=gap.length()
+	if job.task==Task.FILL:
+		if float(line.live)/line.template_count<.4: return &"losses"
+		if gap.x*line.forward<-.000001 or remaining>.600001: return &"drift"
+	else:
+		if line.cohesion<=0.: return &"dispersed"
+		if job.target!=s.target: return &"retarget"
+		if remaining<EPS: return &"passed"
+		if job.target_pos.distance_to(b.soldiers[s.target].pos)>.120001: return &"target_moved"
+	if not _vacant(b,s,job.point) or not _unclaimed(b,s,job.point): return &"occupied"
+	if not _path_clear(b,s,job.point,dist): return &"blocked"
+	if remaining<=job.progress_dist-PROGRESS:
+		job.progress_dist=remaining
+		job.progress_tick=b.tick
+	elif b.tick-job.progress_tick>=ceili((.30 if job.task==Task.FILL else .25)*b.tps):
+		if job.task==Task.FILL:
+			job.hole_cooldowns[job.hole]=b.tick+ceili(.50*b.tps)
+		else:
+			job.blocked_point=job.point
+			job.blocked_until=b.tick+ceili(.25*b.tps)
+		return &"stalled"
+	return &""
+
+func _bid(id:int,p:Vector2,cost:float,depth:int,slot:int):
+	var n=_bids.size()
+	if n==_pool.size(): _pool.append(Bid.new())
+	var bid=_pool[n]
+	bid.who=id
+	bid.point=p
+	bid.cost=cost
+	bid.depth=depth
+	bid.slot=slot
+	_bids.append(bid)
+
+func _eligible(b,s)->bool:
+	return s.station.task==Task.NONE and s.station.released!=b.tick and s.bypass<=b.tick
+
+func _fill(b):
+	_bids.clear()
+	for id in _members:
+		var s=b.soldiers[id]
+		if not _eligible(b,s): continue
+		var line:Line=s.formation.line
+		var job:Station=s.station
+		if job.seat<line.width or float(line.live)/line.template_count<.4: continue
+		var dist:float=job.start_distance
+		if dist==INF or dist<=s.reach+EPS: continue
+		for k in line.width:
+			if line.owners[k]>=0 or line.claims[k]>=0: continue
+			if job.hole_cooldowns.get(k,-1)>b.tick: continue
+			var p=line.center+line.offsets[k]
+			var gap:Vector2=p-s.pos
+			if gap.x*line.forward<-.000001 or gap.length_squared()>.360001: continue
+			if not _vacant(b,s,p) or not _path_clear(b,s,p,dist): continue
+			_bid(id,p,gap.length(),floori(float(job.seat)/line.width),k)
+	_bids.sort_custom(func(a,bid): return a.before_fill(bid))
+	for bid in _bids:
+		var s=b.soldiers[bid.who]
+		var line:Line=s.formation.line
+		if not _eligible(b,s) or line.claims[bid.slot]>=0 or line.owners[bid.slot]>=0: continue
+		if not _unclaimed(b,s,bid.point): continue
+		_assign(b,s,bid,Task.FILL)
+
+func _approach(b):
+	_bids.clear()
+	for id in _members:
+		var s=b.soldiers[id]
+		if not _eligible(b,s) or s.formation.line.cohesion<=0.: continue
+		var dist:float=s.station.start_distance
+		if dist<=s.reach+EPS or dist>s.reach+.550001: continue
+		var radius:float=s.reach-.01
+		if radius<_diameter: continue
+		var target:Vector2=b.soldiers[s.target].pos
+		var radial=target.direction_to(s.pos)*radius
+		for i in ANGLES.size():
+			var p=target+radial.rotated(deg_to_rad(ANGLES[i]))
+			if b.tick<s.station.blocked_until and p.distance_to(s.station.blocked_point)<PROGRESS: continue
+			if not _vacant(b,s,p) or not _path_clear(b,s,p,dist): continue
+			var cost:float=s.pos.distance_to(p)+.06*absi(ANGLES[i])/30.
+			_bid(id,p,roundi(cost*10000.),0,i)
+	_bids.sort_custom(func(a,bid): return a.before_approach(bid))
+	for bid in _bids:
+		var s=b.soldiers[bid.who]
+		if s.station.task==Task.NONE and _unclaimed(b,s,bid.point):
+			_assign(b,s,bid,Task.APPROACH)
+
+func plan(b):
+	_diameter=b.db.rules.diameter
+	if _reserved.is_empty():
+		for i in b.grid.size(): _reserved.append([])
+	for k in _touched: _reserved[k].clear()
+	_touched.clear()
+	_members.clear()
+	_old.clear()
+	# No choose() calls here. The occupancy grid still contains all live
+	# troops including kings, bypassing units and replaced formations.
+	for s in b.alive:
+		if not s.station: continue
+		var line:Line=s.formation.line
+		if line.live<=1 or s.group.get("removed",false):
+			release(s,b.tick,&"detached")
+			continue
+		if line.stamp!=b.tick: _center(b,line)
+		_members.append(s.id)
+		if s.station.task==Task.FILL: _arrived(b,s)
+		if s.station.task!=Task.NONE: _old.append(s.id)
+	if b.rank_stage<2: return
+	_old.sort_custom(func(i,j):
+		var a:Station=b.soldiers[i].station
+		var c:Station=b.soldiers[j].station
+		return i<j if a.started==c.started else a.started<c.started)
+	for id in _old:
+		var s=b.soldiers[id]
+		var reason=_valid(b,s)
+		if reason==&"": _reserve(b,s)
+		else: release(s,b.tick,reason)
+	if b.rank_stage>=3: _fill(b)
+	_approach(b)
+
+# After pending damage has been applied to everyone, before Board evaluates
+# vacancies. Dead units still acted this tick. No new bids until the next.
+func after_losses(b):
+	for id in dead:
+		var s=b.soldiers[id]
+		var line:Line=s.formation.line
+		release(s,b.tick,&"dead")
+		line.owners[s.station.seat]=-1
+		line.live-=1
+	dead.clear()
+	for id in _members:
+		var s=b.soldiers[id]
+		var job:Station=s.station
+		if job.task==Task.NONE: continue
+		var line:Line=s.formation.line
+		if line.live<=1 or (job.task==Task.FILL and float(line.live)/line.template_count<.4):
+			release(s,b.tick,&"losses")
+		elif job.task==Task.APPROACH and b.soldiers[job.target].hp<=0:
+			release(s,b.tick,&"target_dead")

@@ -135,7 +135,7 @@ func sync(field,sim,after:float=0.0):
 			var amount = group.hp.size()
 			var corner = field._origin(slot)
 			for i in amount:
-				var pos = corner+field.preview.offset_for(group.code,i,amount)
+				var pos = corner+field.preview.offset_for(group.code,i,amount,sim,group.team)
 				_foot(n,pos,.084,Color.TRANSPARENT)
 				n+=1
 	_contacts.visible_instance_count = n
