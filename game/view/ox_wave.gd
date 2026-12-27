@@ -51,7 +51,7 @@ func _piece(at: Vector3, axes: Basis, size: Vector3, tint: Color) -> void:
 	if slot == PAGE - 1:
 		page.visible_instance_count = PAGE
 
-func impact(center: Vector3, age: float, radius: float, seed_id: int) -> void:
+func impact(center: Vector3, age: float, radius: float, seed_id: int,flash_core=true) -> void:
 	if age < 0.0 or age >= DURATION or radius <= 0.0:
 		return
 	# Unit coordinates are fractions of the final radius, with +Y upwards.
@@ -71,15 +71,18 @@ func impact(center: Vector3, age: float, radius: float, seed_id: int) -> void:
 		if i % 9 != 3 and k < 12 + 11 * fade:
 			var w := (0.057 + 0.0015 * k) * fade
 			var length := r * 0.183 * minf(1.0, fade * (1.1 + k * 0.035))
+			if not flash_core:
+				w*=.52
+				length*=.55+.024*k
 			var tip := arc.x * (r - k * 0.0008) + Vector3.UP * 0.026
 			_piece(tip - arc.x * w * 0.36, arc, Vector3(w, 0.023, length), edge.lerp(SOIL, 0.52))
 			if i % 7 != 1:
 				_piece(tip + Vector3.UP * 0.016, arc, Vector3(w * 0.51, 0.017, length * 0.97), edge.lerp(HOT, 0.38 * fade if k < 9 else 0.0))
-		if i % 12 < 7 and age > 0.036 and k < 8 + 15 * fade:
+		if i % 12 < (7 if flash_core else 3) and age > 0.036 and k < 8 + 15 * fade:
 			var inner := r * (0.58 + 0.24 * t)
 			_piece(arc.x * inner + Vector3.UP * 0.024, arc, Vector3(0.036 * fade, 0.019, inner * 0.18 * fade), edge.lerp(OCHRE, 0.35 * fade))
 	# A very short white-hot cross, then a fan of tapered sparks.
-	if age < 0.14:
+	if flash_core and age < 0.14:
 		var flash := 1.0 - age / 0.14
 		var cross := Basis(Vector3.UP, phase)
 		_piece(Vector3.UP * 0.09, cross, Vector3(0.59, 0.055, 0.075) * flash, GOLD)

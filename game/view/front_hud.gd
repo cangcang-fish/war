@@ -10,8 +10,7 @@ var counts=[]
 var pause
 var speeds=[]
 var overview
-var enemy_pin=Vector2.INF
-const Marks=preload("map_camera_marks.gd")
+var marks
 var actions
 var status
 var extra
@@ -26,6 +25,8 @@ func build(app):
 	var ui=game.ui
 	var sim=game.b
 	mouse_filter=MOUSE_FILTER_IGNORE
+	marks=ui.place(preload("army_marks.gd").new(),0,0,1440,900,self)
+	marks.build(game)
 	var place="演武场" if game.training else game.w.cities[game.w.attack.city].name
 	var round_name="训练" if game.training else "第 %d 轮"%game.w.cycle
 	ui.icon("castle",37,31,.93,ui.SUN,self)
@@ -55,7 +56,9 @@ func build(app):
 		ui.text("手牌  %d"%total,424,851,91,39,17,ui.PALE,0,self)
 	var guide=ui.action("F1",483,852,37,35,game.show_guide,"plain","",13,self)
 	guide.tooltip_text="行军手册"
-	overview=ui.action("全场总览",1294,836,113,45,game.choose_camera.bind(0),"on","",16,self)
+	overview=ui.action("全场总览",1294,836,113,45,game.reset_overview,"on","",16,self)
+	overview.tooltip_text="滚轮缩放战场   ·   Home 恢复自动取景"
+	ui.label("滚轮缩放   ·   点击锁定军团",1043,839,233,39,15,ui.MUTED,2,self)
 	tracked=ui.art("tag",483,675,474,52,ui.ICE,self)
 	ui.text("按住手牌拖至战场  ·  松手部署  ·  Esc 取消",0,0,474,52,17,ui.PALE,1,tracked)
 	tracked.hide()
@@ -103,17 +106,11 @@ func refresh():
 	overview.disabled=ended
 	if actions.visible:
 		status.text="演武场  ·  独立阵容" if game.training else ("国王   "+game.king_hp.text)
-		extra.text="血条  %s       特效  %s"%["开" if game.field.health_bars else "关","开" if game.field.show_effects else "关"]
+		extra.text="血条  %s       特效  %s"%[game.field.BAR_NAMES[game.field.bar_mode],"开" if game.field.show_effects else "关"]
 	radar.sync(game.field,sim)
-	var pin=Vector2.INF
-	if radar.enemy!=Vector2.INF and not ended:
-		pin=game.field.project_ground(radar.enemy).round()-Vector2(0,62)
-	if enemy_pin!=pin:
-		enemy_pin=pin
-		queue_redraw()
+	marks.sync()
 
 func _draw():
-	if enemy_pin!=Vector2.INF: Marks.royal_pin(self,Rect2(enemy_pin-Vector2(14,0),Vector2(28,30)),false)
 	var ink=Color("091427f5")
 	Art.plate(self,Rect2(-10,-12,299,72),Color("122238"),ink,EDGE,9,1.6)
 	draw_line(Vector2(181,16),Vector2(181,43),Color("455974"))

@@ -9,10 +9,25 @@ var manifest={}
 var idle_count=0
 var created=0
 var missing={}
+var tints=[]
 const BeastRig=preload('beast_rig.gd')
 const RoyalGuard=preload('royal_guard.gd')
 
 func _ready():
+	var shader=Shader.new()
+	shader.code="""shader_type spatial;
+	render_mode unshaded,depth_draw_never;
+	uniform vec4 ink : source_color;
+	void fragment(){
+		float edge=pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),2.);
+		ALBEDO=ink.rgb;
+		ALPHA=ink.a+edge*.46;
+	}"""
+	for ink in [Color("1ec9ff18"),Color("ff43221a"),Color("ffdc583e"),Color("09122796")]:
+		var m=ShaderMaterial.new()
+		m.shader=shader
+		m.set_shader_parameter("ink",ink)
+		tints.append(m)
 	manifest=JSON.parse_string(FileAccess.get_file_as_string("res://data/models.json"))
 	var additions=JSON.parse_string(FileAccess.get_file_as_string("res://data/neutrals.json"))
 	for u in additions.units:
@@ -26,6 +41,7 @@ func clear():
 	for id in used.keys(): release(id)
 
 func release(id):
+	tint(id,-1)
 	var item=used[id]
 	used.erase(id)
 	var cache=available[item.code]
@@ -81,13 +97,20 @@ func borrow(code):
 		return null
 	add_child(model)
 	created+=1
-	for mesh in model.find_children("*","MeshInstance3D",true,false):
+	var meshes=model.find_children("*","MeshInstance3D",true,false)
+	for mesh in meshes:
 		for i in mesh.mesh.get_surface_count():
 			var material=mesh.get_active_material(i)
 			if material is BaseMaterial3D:
 				material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	player.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	return {node=model,player=player,code=code,meta=manifest[code]}
+	return {node=model,player=player,code=code,meta=manifest[code],meshes=meshes,tone=-1}
+
+func tint(id,index):
+	var item=used.get(id)
+	if not item or item.tone==index: return
+	for mesh in item.meshes: mesh.material_overlay=tints[index] if index>=0 else null
+	item.tone=index
 
 func draw_model(id,code,position_3d,heading,clip,time,scale_factor=1.0):
 	if used.has(id) and used[id].code!=code: release(id)

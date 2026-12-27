@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>军团征战 · 战斗总览与攻击特效</title>
+<style>
+:root{color-scheme:dark;font:16px/1.65 "Microsoft YaHei UI",sans-serif;background:#09111e;color:#f4ede2}
+body{margin:0 auto;max-width:1440px;padding:26px 4% 60px}header,nav,h2{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #425061}
+b,h1,h2{color:#ffe1a0}b{letter-spacing:.12em;font-size:13px}h1{font-size:clamp(25px,3vw,38px);margin:.2em 0 .35em}h2{margin:36px 0 12px}p,small{color:#abbdd2}small{font-weight:400;font-size:14px}
+button,a{color:#9edaef;text-underline-offset:5px}button{font:inherit;border:1px solid #40516b;border-radius:4px;background:#102239;padding:6px 16px;cursor:pointer}
+button:hover,button[aria-pressed=true]{border-color:#ffda86;background:#244762;color:#fff1cd}nav{margin:16px 0 12px}figure{margin:0}img{width:100%;display:block;border:1px solid #625638;box-sizing:border-box;aspect-ratio:1.6;object-fit:contain;background:#060c13}#large{max-height:75vh}section{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}#axe{grid-template-columns:repeat(2,1fr)}figcaption{padding:6px 0}h2 a{font-weight:400;font-size:15px;margin-left:auto}
+@media(max-width:760px){#axe{grid-template-columns:1fr}}
+</style>
+<header><div><b>军团征战　/　DEMO 05</b><h1>看清战线与攻击落点</h1></div><small>军团版　·　Godot 4.4.1 静态取景</small></header>
+<p>下列画面采用固定摆位和指定的命中示例。选择标签比较界面，点击图片可查看原尺寸。局部放大仅用于看清武器轨迹，游戏仍只开放全场总览。</p>
+<nav id="tabs"></nav>
+<figure><a id="full" target="_blank"><img id="large" src="16-overview.png" alt="战斗总览"></a><figcaption id="caption"></figcaption></figure>
+<h2>17　六类攻击<a href="../../Demo04_UI原型/17-六种攻击特效.png" target="_blank">看美术示例 ↗</a></h2>
+<section id="skills"></section>
+<h2>18　开山斧卫<a href="../../Demo04_UI原型/18-开山斧卫命中分解.png" target="_blank">看美术分解 ↗</a></h2>
+<section id="axe"></section>
+<h2>只有主目标时</h2>
+<section id="single"></section>
+<p>示意姿态不代表实际伤害或发生频率。动态受击、暂停、倍速、混战性能和阵型平衡仍待验证。</p>
+<script>
+const q=id=>document.getElementById(id);
+const frames=[
+["军团总览","16-overview","军团人数按存活／满编显示。青蓝为我方，朱红为敌方，虚线框表示已被替换的残部。"],
+["隐藏血条","16-fx","可对照图 16 的上路闪电、中路斧光和下路霜击。"],
+["锁定军团","16-focus","选中的剑盾民兵标为金色，其余部队压暗。右上角显示兵力、生命和技能。"],
+["战线预警","16-alert","下路濒危的示例。警示只出现一条，避免遮住多个战区。"],
+["关闭特效","16-off","F 关闭装饰特效后，基本弹体和军团状态仍然可见。"],
+["战前布阵","16-deploy","手册下方可切换血条和本场阵型。软阵型默认关闭。"],
+["美术图 16","../../Demo04_UI原型/16-全场总览攻击特效","美术原稿。军团版按策划建议提高俯角并增加军团标识。"]];
+frames.forEach(([title,file,desc],i)=>{
+ const btn=document.createElement("button");btn.textContent=title;
+ btn.onclick=()=>{for(const b of q("tabs").children)b.setAttribute("aria-pressed",String(b===btn));
+ q("full").href=q("large").src=file+".png";q("large").alt=title;q("caption").textContent=desc};
+ q("tabs").append(btn);if(i===0)btn.click();
+});
+function cards(id,rows){for(const [file,title] of rows){
+ const fig=document.createElement("figure");const a=document.createElement("a");const img=new Image();
+ img.alt=title;img.loading="lazy";a.href=img.src=file+".png";a.target="_blank";a.append(img);
+ const label=document.createElement("figcaption");label.textContent=title;fig.append(a,label);q(id).append(fig);
+}}
+cards("skills",[["17-cut","H11　剑盾民兵 · 暖白短弧"],["17-thrust","H31　长枪兵 · 沿杆直刺"],["18-3","O84　开山斧卫 · 重斧触盾"],["17-arrow","E11　林地弓手 · 飞箭拖尾"],["17-bolt","O11　初级萨满 · 连锁闪电"],["17-ice","U25　霜冕大巫妖 · 范围霜击"]]);
+cards("axe",[["18-1","举斧　−165 ms"],["18-2","下劈　−60 ms"],["18-3","命中　0 ms"],["18-4","收势　+126 ms"]]);
+cards("single",[["17-bolt-single","闪电无跳转"],["17-snow","霜击无溅射"]]);
+</script>
+</html>

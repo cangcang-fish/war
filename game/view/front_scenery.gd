@@ -1,8 +1,8 @@
 extends Node3D
 # OldRoad and the existing key light stay in place. This layer supplies the
 # warm reverse light, foot contacts, and wind on the perimeter of the road.
-const ALLY = Color("4ecbff7a")
-const ENEMY = Color("ff63497a")
+const ALLY = Color("42d9ff59")
+const ENEMY = Color("ff47365c")
 const TRACKED = Color("ffe684e0")
 const LEAVES = 19
 const DUST = 72
@@ -57,7 +57,7 @@ void fragment() {
 	float r = length(UV - vec2(0.5)) * 2.5;
 	float aa = clamp(0.55 * fwidth(r), 0.001, 0.11);
 	float edge = COLOR.a * (1.0 - smoothstep(1.0-aa, 1.0+aa, r));
-	float center = step(0.01, COLOR.a) * 0.76 * (1.0 - smoothstep(0.93-aa, 0.93+aa, r));
+	float center = step(0.01, COLOR.a) * 0.44 * (1.0 - smoothstep(0.89-aa, 0.89+aa, r));
 	float contact = 0.46 * (1.0 - smoothstep(0.08, 0.89, r));
 	float mask = center + edge * (1.0 - center);
 	vec3 plate = vec3(0.039,0.071,0.145) * center + COLOR.rgb * edge * (1.0 - center);
@@ -121,6 +121,7 @@ func sync(field,sim,after:float=0.0):
 			var ink = Color.TRANSPARENT
 			if front:
 				ink = ALLY if s.team==0 else ENEMY
+				if field.highlight>=0: ink.a=.09
 				if field.highlight>=0 and field.highlight==s.group.get("id",-1): ink = TRACKED
 			# Scale the artwork's .135/.109 footprints back from the staged
 			# model magnifications, without touching unit scale or collision.

@@ -222,6 +222,7 @@ func exercise(large,formation=false):
 
 func enter_battle():
 	view_mode=0
+	field.lens.reset()
 	field.director.reset()
 	hand_index=0
 	accumulator=0.0
@@ -264,6 +265,11 @@ func battle_ui():
 	result.add_theme_stylebox_override("normal",ui.frame(Color("0c1927ee"),GOLD))
 	result.hide()
 	refresh_battle()
+
+func reset_overview():
+	if mode!="battle" or not field.front or b.winner>=0: return
+	field.zoom_overview(b,0)
+	front_hud.refresh()
 
 func choose_camera(index):
 	if mode!="battle" or b.dragging or b.winner>=0 or view_mode==index: return
@@ -391,8 +397,11 @@ func battle_footer():
 	subhint=ui.label("",700,844,264,39,14,MUTED,0)
 	ui.action("行军手册  F1",970,706,187,43,show_guide,"plain","book",16)
 	ui.action("兵种图鉴",970,759,187,43,open_atlas)
-	hp_btn=ui.action("血条  H",970,812,187,43,toggle_vitals,"on" if field.health_bars else "plain")
+	hp_btn=ui.action("血条 "+field.BAR_NAMES[field.bar_mode],970,812,91,43,toggle_vitals,"plain","",14)
+	hp_btn.tooltip_text="H  切换军团血条显示方式"
 	if not b.running:
+		var ranks=ui.action("阵型 "+("开" if b.soft_ranks else "关"),1066,812,91,43,toggle_ranks,"on" if b.soft_ranks else "plain","",14)
+		ranks.tooltip_text="试用软阵型 · 仅限本场，双方生效。改变拦截、队列及侧翼走位，可能影响战果。"
 		ui.action("开 战",1189,706,224,83,begin,"gold","swords",24)
 		if not training:
 			if not w.attack.reverse: ui.action("返回整备",1189,804,224,51,cancel_orders)
@@ -407,10 +416,15 @@ func toggle_model():
 	field.detailed=not field.detailed
 	battle_ui()
 
+func toggle_ranks():
+	if b.running or b.dragging: return
+	b.soft_ranks=not b.soft_ranks
+	hand_index=battle_hand.offset
+	battle_ui()
+
 func toggle_vitals():
-	field.health_bars=not field.health_bars
-	hp_btn.set_meta("skin","on" if field.health_bars else "plain")
-	hp_btn.queue_redraw()
+	field.bar_mode=(field.bar_mode+1)%3
+	hp_btn.text="血条 "+field.BAR_NAMES[field.bar_mode]
 	field.sync(b,after)
 	if field.front: front_hud.refresh()
 
@@ -465,6 +479,7 @@ func slot_name(k):
 	return "备 %d"%(k-47) if k>=48 else char(65+k%8)+str(1+(k>>3))
 
 func update_observation():
+	if field.front and observed<0: return
 	if b.dragging:
 		update_drag_hint()
 		return
@@ -492,6 +507,7 @@ func update_observation():
 func observe(k):
 	if k==observed: return
 	observed=k
+	if k<0: field.highlight=-1
 	update_observation()
 	field.sync(b)
 
@@ -692,7 +708,18 @@ func _input(event):
 		elif event.keycode==KEY_ESCAPE: close_panel()
 		return
 	if mode!="battle": return
+	if field.front and b.winner<0 and event is InputEventMouseButton and event.pressed and get_viewport().gui_get_hovered_control()==null:
+		var at=event.position-ui.panel.position
+		if at.y>74 and at.y<778 and not (at.x<255 and at.y>714):
+			if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+				field.zoom_overview(b,1.12 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1./1.12)
+				front_hud.refresh()
+				get_viewport().set_input_as_handled()
+				return
+			if event.button_index==MOUSE_BUTTON_LEFT: front_hud.marks.select_at(at)
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode==KEY_HOME: reset_overview()
+		if event.keycode==KEY_ESCAPE and field.front: front_hud.marks.pin=-1
 		if event.keycode==KEY_SPACE: toggle_pause()
 		if event.keycode==KEY_H: toggle_vitals()
 		if event.keycode==KEY_F: toggle_effects()
@@ -790,7 +817,9 @@ func _process(delta):
 			b.step()
 	if field.front:
 		field.follow(b,delta)
-		if processed==b.tick and not b.paused: front_hud.radar.sync(field,b)
+		if processed==b.tick:
+			if not b.paused: front_hud.radar.sync(field,b)
+			front_hud.marks.sync()
 	if processed!=b.tick:
 		refresh_battle()
 		processed=b.tick
@@ -806,6 +835,7 @@ func resolving():
 	if turn_watch: return
 	if field.overlay: field.set_grid_visible(false)
 	if field.front:
+		field.battle_fx.reset()
 		field.front_fx.clear()
 		field.director.reset()
 	ui.clean()

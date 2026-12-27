@@ -14,7 +14,9 @@ const OX_EDGE = {
 }
 const OX_RADIUS = .285
 var detailed = true
-var health_bars = false
+var bar_mode=0
+const BAR_NAMES=["自动","全部","隐藏"]
+var lens=preload("overview_lens.gd").new()
 var show_effects = true
 var highlight = -1
 var batches = {}
@@ -36,6 +38,7 @@ var watch_mode = 1
 var director = preload("front_camera.gd").new()
 var scenery = preload("front_scenery.gd").new()
 var front_fx = preload("front_effects.gd").new()
+var battle_fx=preload("overview_fx.gd").new()
 var grading = ShaderMaterial.new()
 
 func _ready():
@@ -106,6 +109,8 @@ func _ready():
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(image)
+	battle_fx.field=self
+	add_child(battle_fx)
 	overlay = preload("deploy_grid.gd").new()
 	overlay.field = self
 	add_child(overlay)
@@ -121,6 +126,7 @@ func _sync_visibility():
 	front_fx.visible = overlay.visible
 	grid_lines.visible = overlay.visible and overlay.show_grid and not front
 	if not overlay.visible:
+		battle_fx.reset()
 		front_fx.clear()
 		if not gallery: director.reset()
 		preview.hide()
@@ -134,6 +140,8 @@ func set_view(sim,watch:bool,choice:int):
 	camera.fov=34
 	if front and watch_mode!=0:
 		director.update(camera,sim,watch_mode,0.)
+	elif front and sim!=null:
+		lens.apply(camera,sim,0.)
 	else:
 		camera.rotation_degrees=Vector3(-40,0,0)
 		camera.position=Vector3(3.5 if not front else 4.,0,3)+camera.basis.z*(11.85 if not front else 10.85)
@@ -141,9 +149,22 @@ func set_view(sim,watch:bool,choice:int):
 	_layout()
 
 func follow(sim,delta):
-	if not front or gallery or watch_mode==0 or sim.paused or sim.winner>=0: return
-	director.update(camera,sim,watch_mode,delta)
+	if not front or gallery or sim.winner>=0: return
+	if watch_mode==0: lens.apply(camera,sim,delta)
+	elif not sim.paused: director.update(camera,sim,watch_mode,delta)
+	if battle_fx.visible and not sim.paused: battle_fx.queue_redraw()
 	if overlay.show_grid or not overlay.arcs.is_empty(): overlay.queue_redraw()
+
+func zoom_overview(sim,amount):
+	if amount==0: lens.reset()
+	else:
+		var uv=image.get_local_mouse_position()/image.size
+		var pixel=uv*Vector2(stage.size)
+		var ground=FLOOR.intersects_ray(camera.project_ray_origin(pixel),camera.project_ray_normal(pixel))
+		if ground==null: return
+		lens.wheel(amount,Vector2(ground.x,ground.z))
+	lens.apply(camera,sim,-1.)
+	overlay.queue_redraw()
 
 func set_grid_visible(enabled: bool):
 	if overlay.show_grid == enabled: return
@@ -169,6 +190,8 @@ func _layout():
 	image.material = grading if front and watch_mode!=0 and not gallery else null
 	image.position = (canvas-rect_size)*.5 + (Vector2.ZERO if gallery or front else CROP)
 	overlay.position = (canvas-HUD_SIZE)*.5
+	battle_fx.position=overlay.position
+	battle_fx.size=HUD_SIZE
 	overlay.size = HUD_SIZE
 	overlay.queue_redraw()
 
@@ -437,6 +460,8 @@ func sync(sim,after=0.0):
 	ox_wave.begin_frame()
 	overlay.track(sim,show_effects)
 	var close_fx = front and watch_mode!=0 and sim.running and show_effects
+	var overview_fx=front and watch_mode==0 and sim.running and show_effects and not gallery and sim.winner<0
+	if not overview_fx: battle_fx.reset()
 	if not close_fx: front_fx.clear()
 	batches.units.visible_instance_count = 0
 	if not sim.running:
@@ -459,7 +484,7 @@ func sync(sim,after=0.0):
 	for s in sim.soldiers:
 		var c = BLUE if s.team==0 else RED
 		var tracked=highlight>=0 and s.group.get("id")==highlight
-		if s.hp>0 and (health_bars or tracked): show_vitals(s,tracked)
+		if not front and s.hp>0 and tracked: show_vitals(s,true)
 		if not front and s.hp>0 and s.group.has("id") and not banners.has(s.group.id):
 			banners[s.group.id]=true
 			var anchor=world(s.pos,.215)
@@ -473,12 +498,14 @@ func sync(sim,after=0.0):
 		if not front and s.hp>0 and tracked:
 			box("units",world(s.pos,0.012),Vector3(0.184,0.01,0.184),GOLD)
 		var age = (sim.tick-s.last_hit)*sim.dt+after
-		if show_effects and not close_fx and age<0.2:
+		if show_effects and not front and age<0.2:
 			for i in 3:
 				var pt = s.pos+Vector2.RIGHT.rotated(i*TAU/3+s.id)*age*0.6
 				box("units",world(pt,0.12+age*0.62),Vector3.ONE*0.028,Color("fff299"))
-		if not close_fx and s.attack>=0 and OX_EDGE.has(s.u.id): ox_strike(s,sim,after)
+		if not front and s.attack>=0 and OX_EDGE.has(s.u.id): ox_strike(s,sim,after)
 		if detailed and models.pose(s,sim,after):
+			var tone=(2 if tracked else 3) if highlight>=0 else s.team
+			models.tint(s.id,tone if front and s.hp>0 else -1)
 			if s.hp>0 and not front: insignia(s.pos,s.team)
 			continue
 		if s.hp<=0:
@@ -488,9 +515,13 @@ func sync(sim,after=0.0):
 		if s.group.get("kind")=="king":
 			box("units",world(s.pos,0.18),Vector3(0.17,0.072,0.17),GOLD)
 		var h = 0.14+0.025*maxf(0,1-(sim.tick-s.attack)*0.35)
-		box("units",world(s.pos,h/2),Vector3.ONE*h,Color.WHITE if sim.tick-s.last_hit<2 else c,atan2(s.facing.x,s.facing.y))
+		if front and highlight>=0: c=GOLD if tracked else c.darkened(.58)
+		box("units",world(s.pos,h/2),Vector3.ONE*h,c,atan2(s.facing.x,s.facing.y))
 		box("units",world(s.pos+s.facing*0.077,0.09),Vector3(0.06,0.065,0.04),Color("ffdf8b"),atan2(s.facing.x,s.facing.y))
 	scenery.sync(self,sim,after)
+	if overview_fx:
+		battle_fx.sync(sim,after)
+		return
 	if close_fx: front_fx.sync(self,sim,after)
 	if after>0.0: return
 	for p in sim.shots:

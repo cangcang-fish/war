@@ -4,7 +4,23 @@ extends RefCounted
 # Integer route codes are internal only. Saved data always uses template strings.
 enum Route { NONE,H1,H2,H3,H4,H5,H6,H7,H8,O1,O2,O3,O4,O5,O6,O7,O8,E1,E2,E3,E4,E5,E6,E7,E8,U1,U2,U3,U4,U5,U6,U7,U8,N01,N02,N03,N04,N05,N06,N07,N08,N09,N10,N11 }
 const Pool = preload("pool.gd")
+# Opt-in per encounter, never stored on a campaign legion.
+var soft_ranks=false
+var on_contact=Callable()
+enum Style { FREE, LINE, PIKE, WING, REAR }
+
+class Formation:
+	var shape=Style.FREE
+	var total=Vector2.ZERO
+	var count=0
+	var stamp=-1
+	var wing=0
+
 class Soldier:
+	var formation:Formation
+	var offset=Vector2.ZERO
+	var file_y=0.
+	var gap=0.
 	var id:int
 	var team:int
 	var u:Dictionary
@@ -45,6 +61,10 @@ class Soldier:
 	var bitten:int = -1 # victim marked by this wolf, if any
 	var slowed_until:int = 0
 	func clear():
+		formation=null
+		offset=Vector2.ZERO
+		file_y=0.
+		gap=0.
 		u = {}
 		group = {}
 		target = -1
@@ -169,6 +189,8 @@ func _init():
 		vicinity.append(around)
 
 func reset():
+	soft_ranks=false
+	on_contact=Callable()
 	for index in crowd_grids:
 		if index: index.clear()
 	crowd_active.fill(false)
@@ -227,6 +249,15 @@ func spawn(team,code,center,group={}):
 	var n = group.hp.size() if group.has("hp") else int(u.count)
 	var width = ceili(sqrt(n))
 	var rows = ceili(float(n)/width)
+	var formation=null
+	if soft_ranks:
+		formation=Formation.new()
+		match u.route:
+			"H1","H7","O6","E8","U1","N01","N09": formation.shape=Style.LINE
+			"H3","E5","U7","N05": formation.shape=Style.PIKE
+			"H2","E2": formation.shape=Style.WING
+			_:
+				if u.range>=2.: formation.shape=Style.REAR
 	for i in n:
 		var s = pool.acquire()
 		s.id = soldiers.size()
@@ -249,6 +280,11 @@ func spawn(team,code,center,group={}):
 			s.pos=find_space(s.pos,center)
 			put_in_grid(s)
 		s.anchor = s.pos
+		if formation:
+			s.formation=formation
+			s.offset=s.pos-center
+			s.file_y=s.pos.y
+			s.gap=.066 if u.route in ["N09","N10","N11"] else (.028 if u.route in ["O8","E8","O2"] else 0.)
 		s.facing = Vector2.RIGHT if team==0 else Vector2.LEFT
 		soldiers.append(s)
 		alive.append(s)
@@ -279,9 +315,11 @@ func separate():
 				if id>=t.id: continue
 				var diff:Vector2 = at-t.pos
 				var d:float = diff.length_squared()
-				if d>=cutoff: continue
+				var spacing=diameter
+				if soft_ranks and s.team==t.team: spacing+=s.gap+t.gap
+				if d>=(spacing*spacing if soft_ranks else cutoff): continue
 				d = sqrt(d)
-				var push:Vector2 = diff*(0.51*(diameter-d)/d) if d>0.000001 else Vector2(0.08,0)
+				var push:Vector2 = diff*(0.51*(spacing-d)/d) if d>0.000001 else Vector2(0.08,0)
 				at+=push
 				t.pos-=push
 		s.pos = at.clamp(Vector2(0.08,0.08),Vector2(7.92,5.92))
@@ -440,6 +478,23 @@ func choose(s:Soldier):
 				if score<best:
 					best=score
 					choice=t.id
+	# Intercept at the front of a formation. Do not divert free skirmishers,
+	# overwrite an in-range lock, or bypass the existing stuck recovery.
+	if s.formation and s.melee and tick>=s.bypass and choice>=0 and s.formation.shape!=Style.FREE:
+		var toward:Vector2=soldiers[choice].pos-origin
+		if toward.length_squared()>s.reach*s.reach:
+			var direction=toward.normalized()
+			var nearest=minf(.32,toward.length())
+			for bucket in vicinity[cell(origin)]:
+				for t:Soldier in bucket:
+					if t.team==s.team: continue
+					var offset=t.pos-origin
+					if offset.dot(direction)<=0 or absf(offset.cross(direction))>.15: continue
+					var guard=t.formation and t.formation.shape in [Style.LINE,Style.PIKE]
+					if not guard and s.formation.shape==Style.WING: continue
+					if offset.length_squared()<nearest*nearest:
+						nearest=offset.length()
+						choice=t.id
 	# Count target changes even if the intervening shot never lands.
 	# A projectile already in flight retains its original sequence.
 	if choice!=s.target and (s.route==Route.U3 or s.route==Route.N02 or s.route==Route.N10):
@@ -470,6 +525,28 @@ func steer(s:Soldier,b:Soldier,dist:float):
 	if tick<s.slowed_until: speed*=0.70
 	if aura[s.team]=="EK" and s.u.tier>0: speed*=1.06
 	var origin=s.pos
+	if s.formation and s.bypass<=tick:
+		var f=s.formation
+		if f.shape==Style.WING and dist>1.1 and s.hits==0:
+			if f.wing==0:
+				var above=0
+				for foe in teams[1-s.team]:
+					if foe.pos.y<s.pos.y: above+=1
+				f.wing=-1 if above*2<teams[1-s.team].size() else 1
+			var edge=.38 if f.wing<0 else 5.62
+			dir=(s.facing+Vector2(0,clampf(edge-s.pos.y,-.85,.85))).normalized()
+		elif f.shape in [Style.LINE,Style.PIKE,Style.REAR] and f.count>1:
+			# Hold the original files while approaching. Once engaged, release
+			# the spring so gaps can be filled and isolated foes can be pursued.
+			var strength=smoothstep(.08,.90,dist-s.reach)
+			var center=f.total/f.count
+			var desired=lerpf(center.y+s.offset.y,s.file_y,.46)
+			var correction=clampf((desired-s.pos.y)*3.4,-.54,.54)
+			var intent=Vector2(dir.x,dir.y*(1.-.66*strength)+correction*strength).normalized()
+			if intent.dot(s.facing)>.5: dir=intent
+			var ahead=(s.pos.x-center.x-s.offset.x)*(1 if s.team==0 else -1)
+			speed*=1.-clampf(ahead*1.7,0,.33)*strength
+			flow*=1.-strength*(.67 if f.shape==Style.PIKE else .5)
 	s.pos += dir.rotated(flow)*minf(dist-s.reach,speed*dt)
 	if during_actions and crowd_active[s.team]: crowd_grids[s.team].moved(s,origin)
 
@@ -563,8 +640,10 @@ func damage(a:Soldier,b:Soldier,mult=1.0,dist=0.0):
 			return maxi(1,roundi(maxf(1.0,a.u.atk-5)*100.0/(100+armor)*mult))
 	return maxi(1,roundi(a.u.atk*100.0/(100+armor)*mult))
 
-func hit(a,b,dist,mult):
+func hit(a,b,dist,mult,primary=false):
 	b.pending+=damage(a,b,mult,dist)
+	if on_contact.is_valid():
+		on_contact.call(tick,a.id,a.hits,a.u.route,a.pos,a.facing,b.id,b.pos,primary)
 	if not a.group.is_empty(): a.group.fought=true
 	if not b.group.is_empty(): b.group.fought=true
 
@@ -575,7 +654,7 @@ func impact(a,b,dist,aim:int=-1):
 	a.streak = a.streak+1 if a.previous==b.id and a.last_hit_aim==aim else 1
 	a.last_hit_aim=aim
 	a.previous = b.id
-	hit(a,b,dist,1)
+	hit(a,b,dist,1,true)
 	if a.rage>0:
 		a.rage-=1
 		if a.rage==0: a.rage=-1
@@ -654,6 +733,16 @@ func step():
 			shots.remove_at(i)
 			missiles.release(p)
 	rebuild()
+	if soft_ranks:
+		for s:Soldier in alive:
+			var f=s.formation
+			if not f: continue
+			if f.stamp!=tick:
+				f.stamp=tick
+				f.count=0
+				f.total=Vector2.ZERO
+			f.total+=s.pos
+			f.count+=1
 	for s:Soldier in alive:
 		if (tick+s.id)%tps==0:
 			if s.moving and s.pos.distance_squared_to(s.anchor)<0.01:
