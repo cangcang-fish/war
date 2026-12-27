@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode unshaded;
+uniform bool charted=false;
+uniform sampler2D coast : filter_linear, repeat_disable;
 uniform float phase=0.;
 uniform float strength=0.;
 varying vec2 surface;
@@ -15,6 +17,28 @@ void vertex(){
 }
 void fragment(){
 	vec3 c=base;
+	if(charted){
+		// Atlas data is linear. Sample the authored signed distance even
+		// between mesh vertices so the surf follows small coves at zoom.
+		vec2 uv=(surface*vec2(1.,.65)+vec2(100.5,75.5))/vec2(1200.,800.);
+		vec2 outside=(uv-clamp(uv,vec2(0.),vec2(1.)))*vec2(1200.,800.);
+		float d=(texture(coast,uv).r-.5)*168.-length(outside);
+		float shelf=smoothstep(-78.,-4.,d);
+		float shallows=smoothstep(-25.,5.,d);
+		float foam=smoothstep(-5.,1.,d);
+		vec3 sea=mix(vec3(.032,.109,.206),vec3(.059,.313,.488),shelf);
+		sea=mix(sea,vec3(.216,.690,.741),shallows);
+		sea=mix(sea,vec3(.608,.847,.823),foam*.62);
+		float wash=sin(surface.x*.034+surface.y*.011)*sin(surface.y*.049);
+		sea*=1.+.038*wash;
+		vec2 tile=surface/vec2(9.,6.);
+		vec2 cell=floor(tile);
+		vec2 stripe=(fract(tile)-.5)*vec2(1.,5.);
+		stripe.y+=stripe.x*.38;
+		float dash=(1.-smoothstep(.04,.34,length(stripe)))*step(.76,jitter(cell));
+		sea+=vec3(.13,.26,.30)*dash*(.32+.68*shelf);
+		c=OUTPUT_IS_SRGB ? sea : pow(sea,vec3(2.2));
+	}
 	if(strength>0.){
 		// Anchor all glints to the water mesh so bridges and cliffs occlude them.
 		vec2 uv=surface/vec2(10.,8.);

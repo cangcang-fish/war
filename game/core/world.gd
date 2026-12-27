@@ -37,6 +37,11 @@ var next_battle_id = 1
 var campaign_seed = 0
 var seats = "HOUE"
 var map_snapshot={}
+const ATLAS_VERSION="atlas-1"
+const ATLAS_PREFIX=["S","M","L"]
+var layout_id=""
+var layout_version=""
+var _unknown_layout={}
 var economy={}
 var roads=Roads.new(0,[])
 var first_seat=0
@@ -71,7 +76,31 @@ func set_seats(layout):
 # Keep the original map economy snapshot intact for seed validation.
 var turn_rules=db.read("profiles/campaign/turn")
 
+# Presentation only. Neither the logical graph nor its generation stream changes.
+func pick_layout():
+	if map_snapshot.get("map_version")!=2: return
+	var rng=RandomNumberGenerator.new()
+	rng.randomize()
+	layout_version=ATLAS_VERSION
+	layout_id=ATLAS_PREFIX[int(map_snapshot.players)-2]+str(rng.randi_range(1,3))
+
+func _restore_layout(state):
+	if not state.has("layout_id") and not state.has("layout_version"): return
+	if map_snapshot.map_version==2 and state.get("layout_version")==ATLAS_VERSION:
+		var prefix=ATLAS_PREFIX[int(map_snapshot.players)-2]
+		if state.get("layout_id") in [prefix+"1",prefix+"2",prefix+"3"]:
+			layout_id=state.layout_id
+			layout_version=ATLAS_VERSION
+			return
+	# Keep unrecognised metadata on a subsequent explicit save.
+	for key in ["layout_id","layout_version"]:
+		if state.has(key): _unknown_layout[key]=state[key]
+	push_warning("战役布局未知或规模不符，使用原始地图坐标")
+
 func install_map(snapshot):
+	layout_id=""
+	layout_version=""
+	_unknown_layout={}
 	map_snapshot=snapshot.duplicate(true)
 	set_seats(map_snapshot.seats)
 	economy=map_snapshot.economy.duplicate(true)
@@ -396,24 +425,24 @@ func action_at(k:int)->Dictionary:
 	elif k not in neighbors(p.king):
 		result.reason="未连通"
 		return result
-	elif c.owner==turn:
+	elif c.owner==turn or (p.ally>=0 and c.owner==p.ally):
 		result.kind="march"
 		result.cost=1
 	else:
 		result.kind="invade"
 		result.cost=2
-	if c.owner>=0 and c.owner==p.ally: result.reason="盟友城池"
+	if result.kind=="counter" and p.ally>=0 and c.owner==p.ally: result.reason="须先解盟"
 	elif p.ap<result.cost: result.reason="行动点不足"
 	elif result.cost==2 and p.army.is_empty() and cards(p)==0: result.reason="缺少随军或手牌"
 	else: result.legal=true
 	return result
 
 func march(k):
-	if not can_manage(k): return false
+	var order=action_at(k)
+	if not order.legal or order.kind!="march": return false
 	var p=parties[turn]
-	if not action_at(k).legal: return false
 	p.king=k
-	p.ap-=1
+	p.ap-=order.cost
 	return true
 
 func cards(p):
@@ -594,13 +623,25 @@ func finish():
 
 func retreat(side,k):
 	var p=parties[side]
-	if p.king!=k: return
 	var owned=lands(side)
 	if owned.is_empty():
+		# Even a visiting king must counter from the fallen last city.
+		p.king=k
 		if cards(p)>0 or not p.army.is_empty(): p.counter=k
 		else: eliminate(side)
 		return
-	p.king=roads.closest(k,owned)
+	if p.king==k: p.king=roads.closest(k,owned)
+
+func _recall_visitors():
+	for side in parties.size():
+		var p=parties[side]
+		if p.out or p.counter>=0: continue
+		var host=cities[p.king].owner
+		if host==side or (host>=0 and host==p.ally): continue
+		var home=roads.closest(p.king,lands(side))
+		if home<0: continue
+		p.king=home
+		note(cfg.races[side]+" 结束借道，返回"+cities[home].name)
 
 func eliminate(side):
 	var p=parties[side]
@@ -618,6 +659,7 @@ func living():
 func check_end():
 	if living()<=2:
 		for p in parties: p.ally=-1
+	_recall_visitors()
 	if player>=0 and parties[player].out:
 		ended=4
 		if map_snapshot.map_version==2: return
@@ -637,6 +679,11 @@ func save(upcoming=pending_city):
 		state.version=3
 		var fields=Regions.FIELDS if map_snapshot.map_version==2 else Validator.FIELDS
 		for field in fields: state[field]=map_snapshot.get(field)
+		if layout_id!="":
+			state.layout_id=layout_id
+			state.layout_version=layout_version
+		else:
+			state.merge(_unknown_layout)
 		state.sites=sites
 		state.lair={gate=lair_gate,ready=dragon_ready}
 		state.history=round_history
@@ -802,7 +849,7 @@ func validate_state(state,library,snapshot):
 		alive.append(i)
 		var home=state.cities[int(p.king)]
 		if p.counter<0:
-			if home.owner!=i: return false
+			if not owned[i] or (home.owner!=i and (p.ally<0 or home.owner!=p.ally)): return false
 		elif owned[i] or p.counter!=p.king or home.owner<0 or (p.army.is_empty() and cards(p)==0): return false
 	if alive.is_empty(): return false
 	if regional and alive.size()<=2:
@@ -914,6 +961,7 @@ func restore():
 		if not configure(profile): continue
 		if state.version==3 and not db.enable_neutrals(): continue
 		install_map(snapshot)
+		_restore_layout(state)
 		sites=state.sites if state.has("sites") else Sites.create(snapshot)
 		lair_gate=int(state.get("lair",{}).get("gate",-1))
 		dragon_ready=int(state.get("lair",{}).get("ready",1))

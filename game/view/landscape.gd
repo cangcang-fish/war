@@ -1,6 +1,7 @@
 extends Node3D
-# Snapshot coordinates map directly to XZ. Terrain construction never touches
+# The atlas overrides XZ coordinates for display only. Terrain construction never touches
 # the simulation RNG. Only the changed fort meshes are replaced on rebinding.
+const Atlas=preload("campaign_atlas.gd")
 const Batch=preload("landscape_mesh.gd")
 const Landmark=preload("landmark.gd")
 const STEP=6
@@ -19,7 +20,9 @@ const NEEDLES=[
 	[Color("1b4930"),Color("347332"),Color("66a437")],
 	[Color("604820"),Color("a98321"),Color("e1b331")],
 	[Color("8a311c"),Color("c3481f"),Color("ec7130")],
-	[Color("aa501d"),Color("d77b21"),Color("f2ad27")]
+	[Color("aa501d"),Color("d77b21"),Color("f2ad27")],
+	[Color("312f4a"),Color("474163"),Color("71668f")],
+	[Color("133f36"),Color("21694d"),Color("3a8867")]
 ]
 const FLOWERS=[Color("f2d95e"),Color("e1b744"),Color("c7dd55"),Color("669438"),Color("95c656")]
 var detailed=true
@@ -28,6 +31,8 @@ var _noise=FastNoiseLite.new()
 var _land=ShaderMaterial.new()
 var _sea=ShaderMaterial.new()
 var _sectors=1
+var atlas
+var layout_id=""
 var _points=PackedVector2Array()
 var bridges={}
 var road_lines={}
@@ -36,6 +41,7 @@ var habitats={}
 var previous
 var changing=-1
 var _decoration:MeshInstance3D
+var _canopy:MeshInstance3D
 var _clearance=PackedFloat32Array()
 var _under_bridge=PackedByteArray()
 var _heights=PackedFloat32Array()
@@ -50,9 +56,10 @@ func top(id:int)->Vector3:
 func radius(id:int)->float:
 	return _forts[id].scale.x*1.17
 
-func set_detail(enabled:bool):
-	detailed=enabled
-	if is_instance_valid(_decoration): _decoration.visible=enabled
+func set_detail(enabled:bool,near_view:bool=true):
+	detailed=enabled and near_view
+	if is_instance_valid(_decoration): _decoration.visible=detailed
+	if is_instance_valid(_canopy): _canopy.visible=enabled
 
 func build(w,detail:bool=true):
 	for child in get_children():
@@ -66,6 +73,12 @@ func build(w,detail:bool=true):
 	changing=-1
 	previous=null
 	var snapshot=w.map_snapshot
+	layout_id=w.layout_id
+	atlas=null
+	if not layout_id.is_empty():
+		var chart=Atlas.new()
+		if chart.read(w): atlas=chart
+		else: push_warning("战役地形 %s 无法读取，保留旧版布局。"%layout_id)
 	_sectors=w.parties.size() if snapshot.map_version>0 else 1
 	_rng.seed=int(snapshot.map_seed)*1000003+8173
 	_noise.seed=int(snapshot.map_seed)
@@ -78,9 +91,9 @@ func build(w,detail:bool=true):
 	_under_bridge.resize(GRID*GRID)
 	_under_bridge.fill(0)
 	for node in snapshot.nodes:
-		var p=Vector2(node.x,node.y)
+		var p=atlas.cities[int(node.id)] if atlas else Vector2(node.x,node.y)
 		_points.append(p)
-		_protect(p,33)
+		_protect(p,atlas.limits[int(node.id)] if atlas else 33.)
 		_forts.append(null)
 	sync_cities(w)
 	var land=Batch.new()
@@ -93,7 +106,9 @@ func build(w,detail:bool=true):
 	_layer(water,_sea,"Ocean").cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var plants=Batch.new()
 	var peaks=Batch.new()
-	_grow(plants,peaks)
+	var canopy=Batch.new()
+	_grow(plants,peaks,canopy)
+	_canopy=_layer(canopy,_land,"Canopy") if atlas else null
 	_layer(peaks,_land,"Peaks")
 	_decoration=_layer(plants,_land,"Forest")
 	set_detail(detail)
@@ -124,7 +139,8 @@ func _city(w,id:int,owner:int):
 	fort.position=point(id)
 	fort.rotation.y=-.23 if id%2 else .16
 	var r=[0,24,27,29,31,33][int(w.cities[id].level)]
-	fort.scale=Vector3.ONE*r*(1.22 if _sectors==2 else 1.0)/1.17
+	var extent=atlas.limits[id]*r/33. if atlas else r*(1.22 if _sectors==2 else 1.0)
+	fort.scale=Vector3.ONE*extent/1.17
 	return fort
 
 func sync_cities(w):
@@ -146,7 +162,13 @@ func _place_sites(w):
 	# Sample the same graded clearance field as the forest. No change to
 	# snapshot coordinates, map edges or the campaign random stream.
 	if w.has_lair():
-		_habitat(-2,"N11",Vector2(500,500),34)
+		_habitat(-2,"N11",atlas.lair if atlas else Vector2(500,500),29. if atlas and _sectors==3 else 34.)
+	if atlas:
+		for id in atlas.sites:
+			var p=atlas.sites[id]
+			var extent=clampf(minf(_clearance[_index(p)]+3.,_shore(p)+1.),10.,15.)
+			_habitat(id,w.site_at(id).units[0],p,extent)
+		return
 	for id in _points.size():
 		var site=w.site_at(id)
 		if site.is_empty(): continue
@@ -236,8 +258,9 @@ func still():
 func _lighting():
 	# The prototype uses a warm, faceted key from the upper left and cooler
 	# shadows. Keep the authored palette independent of the battle environment.
-	_land.shader=Shader.new()
-	_land.shader.code="""
+	if not _land.shader:
+		_land.shader=Shader.new()
+		_land.shader.code="""
 shader_type spatial;
 render_mode ambient_light_disabled, specular_disabled;
 varying vec3 tint;
@@ -257,6 +280,8 @@ void light() {
 }
 """
 	_sea.shader=preload("map_water.gdshader")
+	_sea.set_shader_parameter("charted",atlas!=null)
+	_sea.set_shader_parameter("coast",atlas.texture if atlas else null)
 	var sun=DirectionalLight3D.new()
 	add_child(sun)
 	sun.transform=Transform3D(Basis.looking_at(Vector3(.77,-1,.48)),Vector3.ZERO)
@@ -273,6 +298,7 @@ func _sample(p:Vector2,length_scale:float)->float:
 	return _noise.get_noise_2d(p.x/length_scale,p.y/length_scale)
 
 func _region(p:Vector2)->int:
+	if atlas: return atlas.region(p)
 	if _sectors==1: return 0
 	if _sectors>=3 and p.y>=500: return 2 if _sectors==3 or p.x>500 else 3
 	return 0 if p.x<500 else 1
@@ -280,6 +306,7 @@ func _region(p:Vector2)->int:
 # Positive inland, negative offshore. Cross-region channels follow the saved
 # region layout. In the three-player map the north fork ends at the lake.
 func _shore(p:Vector2)->float:
+	if atlas: return atlas.shore(p)
 	var edge=minf(minf(p.x,1000-p.x)+22,minf(p.y,1000-p.y)+72)
 	var d=edge+28*_sample(p,79)+9*_sample(p,22)
 	if _sectors==1: return d
@@ -309,32 +336,49 @@ func _roads(snapshot,land):
 	for edge in snapshot.edges:
 		var a=int(edge[0])
 		var b=int(edge[1])
-		var p=_points[a]
-		var q=_points[b]
-		var length=p.distance_to(q)
-		var across=snapshot.map_version>0 and a/group_size!=b/group_size
-		var steps=ceili(length/4)
-		var side=(q-p).normalized().orthogonal()
-		var bend=_rng.randf_range(.48,1.0)*minf(19,length*.128)*(-1 if (a+b)%3==0 else 1)
 		var path=PackedVector2Array()
-		var start=steps
-		var end=0
-		for i in steps+1:
-			var t=float(i)/steps
-			var v=p.lerp(q,t)+side*bend*sin(t*PI)*(.9+.41*sin(2*PI*t)+.14*sin(5*PI*t))
-			path.append(v)
-			if across and _shore(v)<9:
-				start=mini(start,i-2)
-				end=maxi(end,i+2)
+		var planks=PackedByteArray()
+		var across=snapshot.map_version>0 and a/group_size!=b/group_size
+		if atlas:
+			path=atlas.roads[Vector2i(a,b)]
+			planks.resize(path.size())
+			# A single trail may cross more than one inlet. Deck only those
+			# segments that span water, leaving the intervening land intact.
+			for i in range(1,path.size()):
+				var d=_shore(path[i-1].lerp(path[i],.5))
+				if d<0. or (across and d<1.):
+					for j in range(maxi(1,i-2),mini(path.size(),i+3)): planks[j]=1
+		else:
+			var p=_points[a]
+			var q=_points[b]
+			var length=p.distance_to(q)
+			var segments=ceili(length/4)
+			var side=(q-p).normalized().orthogonal()
+			var bend=_rng.randf_range(.48,1.0)*minf(19,length*.128)*(-1 if (a+b)%3==0 else 1)
+			var start=segments
+			var end=0
+			for i in segments+1:
+				var t=float(i)/segments
+				var v=p.lerp(q,t)+side*bend*sin(t*PI)*(.9+.41*sin(2*PI*t)+.14*sin(5*PI*t))
+				path.append(v)
+				if across and _shore(v)<9:
+					start=mini(start,i-2)
+					end=maxi(end,i+2)
+			planks.resize(path.size())
+			if across:
+				start=clampi(start,3,segments-3)
+				end=clampi(end,3,segments-3)
+				for j in range(start+1,end+1): planks[j]=1
+		var steps=path.size()-1
 		road_lines[Vector2i(a,b)]=path
-		if across:
-			start=clampi(start,3,steps-3)
-			end=clampi(end,3,steps-3)
-			if end>start:
-				bridges[Vector2i(mini(a,b),maxi(a,b))]=path.slice(start,end+1)
+		var span_start=0
+		var deck=PackedVector2Array()
 		for i in steps+1:
-			if (i<=start or i>=end) and (i%2==0 or i==start or i==end):
-				_protect(path[i],8)
+			var entering=i<steps and planks[i+1] and not planks[i]
+			var leaving=planks[i] and (i==steps or not planks[i+1])
+			if entering or leaving or (not planks[i] and i%2==0): _protect(path[i],8)
+			if entering or planks[i]: deck.append(path[i])
+		if not deck.is_empty(): bridges[Vector2i(mini(a,b),maxi(a,b))]=deck
 		var previous=PackedVector3Array()
 		for i in steps+1:
 			var v=path[i]
@@ -344,8 +388,9 @@ func _roads(snapshot,land):
 			for width in [-4.4,-3.35,3.35,4.4]:
 				var pt=v+lateral*width
 				row.append(Vector3(pt.x,.35,pt.y))
-			if i>start and i<=end:
-				_planks(land,path[i-1],v,i-start,i==end)
+			if planks[i]:
+				if not planks[i-1]: span_start=i-1
+				_planks(land,path[i-1],v,i-span_start,i==steps or not planks[i+1])
 			elif i>0:
 				for j in 3:
 					land.quad(previous[j],row[j],row[j+1],previous[j+1],_pick(PATH) if j==1 else Color("ae834c"))
@@ -381,13 +426,14 @@ func _ground(land,water):
 			var d=_shore(p)
 			var hills=11*_sample(p,51)+3.5*_sample(p,19)+1.3*_sample(p,8)
 			var height=clampf(minf(hills,SEA+1.5+d*1.36),SEA-5,10)
-			height*=smoothstep(3,18,_clearance[k])
+			if not atlas or not _under_bridge[k] or d>5.:
+				height*=smoothstep(3,18,_clearance[k])
 			if _under_bridge[k]: height=minf(height,0)
 			_heights[k]=height
 			var v=Vector3(p.x,height,p.y)
 			row.append(v)
 			if i==0 or j==0: continue
-			if d<13:
+			if not atlas and d<13:
 				var depth=pow(clampf(1+d/39,0,1),3)
 				var tint=Color("13538a").lerp(Color("47c0ca"),depth)*_rng.randf_range(.978,1.01)
 				var corner=Vector3(corner2.x,SEA,corner2.y)
@@ -398,7 +444,7 @@ func _ground(land,water):
 					var glint=corner-Vector3(_rng.randf()*STEP,-.18,_rng.randf()*STEP)
 					var streak=Vector3(_rng.randf_range(1.8,6.2),0,-.46)
 					water.quad(glint,glint+streak,glint+streak+down*.088,glint+down*.088,Color("8acea9") if d>-12 else Color("62b5ca"))
-			var base=GRASS[_region(p)]
+			var base=atlas.grass(p,GRASS,_sample(p,69),height,d) if atlas else GRASS[_region(p)]
 			var strength=1+.23*_sample(p,34)+.1*_sample(p,17)+_rng.randf_range(-.05,.05)
 			var shade=Color(base.r*strength,base.g*strength,base.b*strength)
 			var a=previous[i-1]
@@ -430,11 +476,11 @@ func _ground_y(p:Vector2)->float:
 	var far_y=lerpf(_heights[k+GRID],_heights[k+GRID+1],f.x)
 	return lerpf(near_y,far_y,f.y)
 
-func _grow(plants,peaks):
+func _grow(plants,peaks,canopy):
 	# Independent of detail setting, so toggling detail never changes placement.
 	for i in 640:
 		var p=Vector2(_rng.randf_range(-8,1008),_rng.randf_range(-53,1053))
-		var r=_rng.randf_range(16,39)
+		var r=_rng.randf_range(11,31) if atlas else _rng.randf_range(16,39)
 		var h=r*_rng.randf_range(.93,1.39)
 		if _clearance[_index(p)]<r+5 or _shore(p)<r*.8: continue
 		if _clearance[_index(p-Vector2(0,h*.6))]<r*.78+5: continue
@@ -449,13 +495,14 @@ func _grow(plants,peaks):
 		if y<SEA+3: continue
 		var cluster=.67*_sample(p,34)+.33*_sample(p,18)
 		if cluster>.13 and _clearance[k]>7 and _rng.randf()<.72:
-			if y<-4 or _rng.randf()<.10:
+			if y<-4 or (atlas and y>5.) or _rng.randf()<.10:
 				var r=_rng.randf_range(1.5,5.5)
 				plants.cone(p,y-2.7,r,r*.61,_rng.randf_range(3.6,8),_pick(ROCKS),6,p.x)
 			else:
 				var h=_rng.randf_range(9.0,24)
 				if _clearance[_index(p-Vector2(0,h*.84))]>5:
-					_pine(plants,p,y,h)
+					# Retain sparse canopy at overview, omit grass and saplings.
+					_pine(canopy if atlas and i%3==0 else plants,p,y,h)
 					if cluster>.2:
 						var q=p+Vector2.from_angle(i*2.4)*7.6
 						var key=_index(q)
@@ -478,7 +525,10 @@ func _peak(plants,p:Vector2,r:float,h:float):
 		snow.append(Vector3(p.x+u.x*.36+2.5,y+h*_rng.randf_range(.59,.77),p.y+u.y*.35))
 		summit.append(Vector3(p.x+u.x*.09+4,y+h*_rng.randf_range(.93,1.02),p.y+u.y*.1))
 	var slopes=[Color("566681"),Color("617289"),Color("758495")]
-	if _region(p)==1: slopes=[Color("a6654b"),Color("c57c48"),Color("b7744d")]
+	var biome=_region(p)
+	if biome==1: slopes=[Color("a6654b"),Color("c57c48"),Color("b7744d")]
+	elif atlas and biome==2: slopes=[Color("6b648a"),Color("777697"),Color("a4a3be")]
+	elif atlas and biome==3: slopes=[Color("536464"),Color("687a75"),Color("84958c")]
 	plants.join_rings(base,middle,slopes)
 	plants.join_rings(middle,snow,slopes)
 	plants.join_rings(snow,summit,Color("f1fbff") if h>=30 else Color("9a9d9b"))
@@ -487,23 +537,26 @@ func _peak(plants,p:Vector2,r:float,h:float):
 func _pine(plants,p:Vector2,y:float,h:float):
 	var width=h*_rng.randf_range(.19,.28)
 	var choice=_rng.randi_range(0,3)
-	if _region(p)==1: choice=_rng.randi_range(4,5)
+	var biome=_region(p)
+	if biome==1: choice=_rng.randi_range(4,5)
+	elif atlas and biome>=2: choice=biome+4
 	var angle=_rng.randf()
 	plants.cone(p,y-2,width*.2,width*.19,h*.43+2,Color("63452b"),5)
 	for i in 3:
 		plants.cone(p,y+h*(.18+.21*i),width*(1-.18*i),0,h*(.52-.05*i),NEEDLES[choice][i],6,angle)
 
 func _crater(land):
-	var p=Vector2(500,500)
-	land.cone(p,SEA-1,41,33,13,Color("4b3c47"),14)
+	var p=atlas.lair if atlas else Vector2(500,500)
+	var ratio=.85 if atlas and _sectors==3 else 1.
+	land.cone(p,SEA-1,41*ratio,33*ratio,13,Color("4b3c47"),14)
 	# A broken basalt shore under the eggs keeps the rim above water.
 	for i in 31:
 		var a=TAU*i/31
 		var dir=Vector2.from_angle(a)
-		var rock=p+dir*(35.+1.5*cos(7.*a))
+		var rock=p+dir*(35.+1.5*cos(7.*a))*ratio
 		var h=7.+4.*sin(9.*a)
 		land.cone(rock,SEA-1.,6.5,4.,h+1.,Color("59404a") if i%3 else Color("382d44"),5,a)
 		if i%3==0:
 			land.cone(rock-dir*2.,SEA+h,3.8,3.4,.45,Color("ff8335"),5,a)
 		if i%2==0:
-			land.box(p+dir*44.,SEA+.1,1.2,5.+sin(a*7.),.15,Color("68d0d5"),a)
+			land.box(p+dir*(44.*ratio),SEA+.1,1.2,5.+sin(a*7.),.15,Color("68d0d5"),a)

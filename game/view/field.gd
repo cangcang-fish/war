@@ -15,7 +15,10 @@ const OX_EDGE = {
 const OX_RADIUS = .285
 var detailed = true
 var bar_mode=0
-const BAR_NAMES=["自动","全部","隐藏"]
+const BAR_NAMES=["常显","悬停","隐藏"]
+# Preserve positions and a pinned group across the HUD rebuild after a drop.
+# enter_battle clears this before a new board can reuse group IDs.
+var army_state={}
 var lens=preload("overview_lens.gd").new()
 var show_effects = true
 var highlight = -1
@@ -527,7 +530,7 @@ func sync(sim,after=0.0):
 				box("units",world(pt,0.12+age*0.62),Vector3.ONE*0.028,Color("fff299"))
 		if not front and s.attack>=0 and OX_EDGE.has(s.u.id): ox_strike(s,sim,after)
 		if detailed and models.pose(s,sim,after,front and not gallery and sim.winner<0):
-			var tone=(2 if tracked else 3) if highlight>=0 else s.team
+			var tone=2 if tracked else s.team
 			models.tint(s.id,tone if front and s.hp>0 else -1)
 			if s.hp>0 and not front: insignia(s.pos,s.team)
 			continue
@@ -538,7 +541,7 @@ func sync(sim,after=0.0):
 		if s.group.get("kind")=="king":
 			box("units",world(s.pos,0.18),Vector3(0.17,0.072,0.17),GOLD)
 		var h = 0.14+0.025*maxf(0,1-(sim.tick-s.attack)*0.35)
-		if front and highlight>=0: c=GOLD if tracked else c.darkened(.58)
+		if front and tracked: c=GOLD
 		box("units",world(s.pos,h/2),Vector3.ONE*h,c,atan2(s.facing.x,s.facing.y))
 		box("units",world(s.pos+s.facing*0.077,0.09),Vector3(0.06,0.065,0.04),Color("ffdf8b"),atan2(s.facing.x,s.facing.y))
 	if not gallery: aftermath.finish_frame(sim,after,overlay.show_grid or sim.dragging)

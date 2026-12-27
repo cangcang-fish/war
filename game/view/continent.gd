@@ -58,7 +58,8 @@ var radii=PackedFloat32Array()
 var sites={}
 var tags={}
 var royal=Rect2()
-var rivals={}
+var rivals={} # Combined exclusion bounds per city.
+var king_pins={} # Each visiting ruler has a separate, clickable pin.
 var dragon=Rect2()
 
 func _ready():
@@ -101,13 +102,14 @@ func bind_world(world,selected:int,state:Dictionary,watch=false):
 	hot=-1
 	moving=false
 	mouse_default_cursor_shape=Control.CURSOR_ARROW
-	if w!=world or snapshot!=world.map_snapshot:
+	if w!=world or snapshot!=world.map_snapshot or terrain.layout_id!=world.layout_id:
 		w=world
 		snapshot=w.map_snapshot.duplicate(true)
 		points.clear()
-		for node in w.map_snapshot.nodes:
-			points.append(Vector2(node.x,node.y*.65))
 		terrain.build(w,camera.get("detail",true))
+		for id in snapshot.nodes.size():
+			var p=terrain.point(id)
+			points.append(Vector2(p.x,p.z*.65))
 	else:
 		terrain.sync_cities(w)
 	focus_city=selected if selected>=0 and selected<points.size() else -1
@@ -157,6 +159,7 @@ func _ground(id:int)->Vector2:
 
 func _base_scale()->float:
 	# Additional sky room at overview keeps even the northern crown visible.
+	if terrain.atlas: return minf(size.x/1150.,size.y/(1000.*SLOPE+148.))
 	return minf(size.x/1000.0,size.y/(1000.0*SLOPE+128.0))
 
 func scale_factor()->float:
@@ -168,19 +171,26 @@ func _frame_home(id:int):
 	var origin=_ground(id)
 	var low=0.0
 	var high=terrain.radius(id)*SLOPE
+	var reach=0.
 	for neighbor in w.neighbors(id):
 		var delta=_ground(neighbor)-origin
+		reach=maxf(reach,absf(delta.x)+terrain.radius(neighbor))
 		low=minf(low,delta.y-_tower_height(neighbor))
 		high=maxf(high,delta.y+terrain.radius(neighbor)*SLOPE)
 	var tip=_tower_height(id)
 	var density=minf(size.y/202.0,(size.y-120.0)/(high+tip))
 	density=minf(density,(size.y-48.0)/(high-low))
+	if terrain.atlas and reach>0.:
+		# Keep the longer, diagonal opening routes clear of the side panel.
+		density=minf(density,size.x*.42/reach)
+		density=minf(density,(size.y-90.)/(high-low))
 	zoom=maxf(1.0,density/_base_scale())
 	var s=scale_factor()
 	# Leave the right-hand recruitment column clear on an eastern start too.
 	var x=size.x*(.25 if origin.x<500 else .60)
 	var minimum=maxf(84+tip*s,12-low*s)
 	var y=clampf(size.y*(.42 if origin.y<500*SLOPE else .64),minimum,maxf(minimum,size.y-36-high*s))
+	if terrain.atlas: y=clampf(y,maxf(25.-low*s,minimum),maxf(minimum,size.y-58.-high*s))
 	pan=Vector2(x,y)-origin*s
 
 func _tower_height(id:int)->float:
@@ -190,7 +200,7 @@ func _tower_height(id:int)->float:
 func _project(p:Vector3)->Vector2:
 	return lens.unproject_position(p)*size/Vector2(viewport.size)
 
-# Public map-space helpers use the original 1000 x 650 snapshot convention.
+# Public helpers use the 1000 x 650 display plane for both atlas and legacy maps.
 # Picking does not assume an affine transform of the old 2D art.
 func to_screen(world_point:Vector2)->Vector2:
 	return _project(Vector3(world_point.x,0,world_point.y/.65))
@@ -233,6 +243,7 @@ func _project_markers():
 	sites.clear()
 	royal=Rect2()
 	rivals.clear()
+	king_pins.clear()
 	dragon=Rect2()
 	var s=scale_factor()
 	for id in points.size():
@@ -243,7 +254,7 @@ func _project_markers():
 		radii.append(radius)
 		if terrain.habitats.has(id): sites[id]=_project(terrain.habitats[id].position)
 	var home=w.parties[w.player].king
-	if w.cities[home].owner==w.player:
+	if not w.parties[w.player].out and w.parties[w.player].counter<0:
 		var width=clampf(s*40.0,36.0,74.0)
 		# In overview a southern garrison can sit directly below another
 		# castle. Keep its crown clear of the northern city's click centre.
@@ -262,17 +273,18 @@ func _project_markers():
 			var party=w.parties[side]
 			var id=party.king
 			if side==w.player or party.out or party.counter>=0: continue
-			if id<0 or id>=bases.size() or w.cities[id].owner!=side: continue
-			rivals[id]=_pin_bounds(id,clampf(26*s,32,54))
-	terrain.set_detail(camera.get("detail",true) and s>=1.05)
+			if id<0 or id>=bases.size(): continue
+			var box=_pin_bounds(id,clampf(26*s,32,54))
+			king_pins[side]=box
+			rivals[id]=rivals[id].merge(box) if rivals.has(id) else box
+	terrain.set_detail(camera.get("detail",true),s>=1.05)
 	if not terrain.detailed: stop_motion()
 	_layout_tags()
 
 func enemy_seats()->Array:
 	var result=[]
-	for id in rivals:
-		var owner=w.cities[id].owner
-		if owner!=w.parties[w.player].ally: result.append(owner)
+	for side in king_pins:
+		if side!=w.parties[w.player].ally: result.append(side)
 	return result
 
 func over_rival(box:Rect2)->bool:
@@ -287,12 +299,17 @@ func _pin_bounds(id:int,width:float)->Rect2:
 	var cost=INF
 	for scale in [1.,.8,.65]:
 		var extent=Vector2(width,width*1.1)*scale
-		for dx in [0.,-1.,1.]:
+		for dx in [0.,-1.,1.,-1.35,1.35,-1.8,1.8]:
 			var pos=anchor+Vector2(extent.x*(dx-.5),-extent.y)
+			# Keep a second ruler beside the crown, even near the top HUD.
+			if Rect2(Vector2.ZERO,size).has_point(bases[id]):
+				pos.y=maxf(pos.y,4.)
 			var box=Rect2(pos,extent)
 			var score=absf(dx)*3+(1.-scale)*6
-			if box.position.y<2 and bases[id].y>0: score+=15
-			if box.intersects(royal) or box.intersects(dragon) or over_rival(box): score+=100
+			if box.position.x<2 or box.end.x>size.x-2: score+=15
+			if box.grow(radii[id]*.7).has_point(bases[id]): score+=22
+			if box.grow(4).intersects(royal) or over_rival(box.grow(3)): score+=500
+			if box.intersects(dragon): score+=100
 			for i in bases.size():
 				if i!=id and box.grow(5).has_point(bases[i]): score+=80
 			for site in sites.values():
@@ -337,7 +354,7 @@ func stop_motion():
 
 func toggle_detail():
 	camera.detail=not camera.get("detail",true)
-	terrain.set_detail(camera.detail and scale_factor()>=1.05)
+	terrain.set_detail(camera.detail,scale_factor()>=1.05)
 	if not camera.detail:
 		stop_motion()
 		skip_transfer()
@@ -367,8 +384,8 @@ func _site_size()->float:
 func _pick(at:Vector2)->int:
 	if w==null or not Rect2(Vector2.ZERO,size).has_point(at): return BLANK
 	if royal.has_point(at): return w.parties[w.player].king
-	for id in rivals:
-		if rivals[id].has_point(at): return id
+	for side in king_pins:
+		if king_pins[side].has_point(at): return w.parties[side].king
 	for id in marks.badges:
 		if marks.badges[id].has_point(at) or (marks.labels.has(id) and marks.labels[id].has_point(at)): return id
 	if over_lair(at): return DRAGON
@@ -421,12 +438,12 @@ func _hover_at(at:Vector2):
 
 func wild_text(id:int)->String:
 	if id==DRAGON:
-		var gate="国王驻己方核心城，消耗 2 点认领" if w.lair_gate<0 else "守城  "+w.cities[w.lair_gate].name
+		var gate="国王在己方核心城花 2 点占领" if w.lair_gate<0 else "守城  "+w.cities[w.lair_gate].name
 		var delay=maxi(0,w.dragon_ready-w.cycle)
 		return "龙巢  ·  "+w.db.units[w.DRAGON].name+"\n"+gate+("\n冷却 %d 轮"%delay if delay>0 else "\n库存可用")
 	var site=w.site_at(id)
-	var status="先占领 "+w.cities[id].name if w.cities[id].owner!=w.player else ("已认领" if site.claimed else "待认领  %d 金"%w.site_cost)
-	if site.sold: status+="  ·  本轮已售"
+	var status="先占领 "+w.cities[id].name if w.cities[id].owner!=w.player else ("已认领" if site.claimed else "%d 金解锁，另付卡价"%w.site_cost)
+	if site.sold: status="本轮已售 · 下轮恢复名额"
 	return site.name+"  ·  "+w.cities[id].name+"\n"+w.db.units[site.units[0]].name+" / "+w.db.units[site.units[1]].name+"\n"+status
 
 func _get_tooltip(at:Vector2)->String:
@@ -604,11 +621,12 @@ func _draw():
 			Marks.ring(self,bases[id],city_radius(id),SLOPE,Marks.GOLD if id==focus_city else Marks.CREAM,id==focus_city)
 	marks.draw(self)
 	if wild_hot!=-1: _wild_card()
-	for id in rivals:
+	for side in king_pins:
+		var id=w.parties[side].king
 		if id==terrain.changing and elapsed<.96: continue
-		var box=rivals[id]
+		var box=king_pins[side]
 		if not view.intersects(box): continue
-		var ally=w.parties[w.player].ally==w.cities[id].owner
+		var ally=w.parties[w.player].ally==side
 		var end=Vector2(box.get_center().x,box.end.y-4)
 		if absf(end.x-spires[id].x)>1:
 			draw_line(spires[id],end,Marks.INK,5,true)

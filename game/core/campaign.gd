@@ -6,6 +6,7 @@ func pact(side):
 	if p.ally==side and side>=0:
 		p.ally=-1
 		parties[side].ally=-1
+		_recall_visitors()
 		p.invited=true
 		note(cfg.races[turn]+" 解除与 "+cfg.races[side]+" 的盟约")
 		return true
@@ -26,7 +27,7 @@ func power(army):
 	return n
 
 func routes():
-	return roads.owned_paths(parties[turn].king,turn,cities)
+	return roads.owned_paths(parties[turn].king,turn,cities,parties[turn].ally)
 
 func expedition_power(reverse=false):
 	var p=parties[turn]
@@ -209,6 +210,7 @@ func leave_guard(choice):
 	if limit<=0 or choice.id<0 or not choice.path.is_empty(): return 0
 	var p=parties[turn]
 	var home=cities[p.king]
+	if home.owner!=turn: return 0
 	var risk=0.0
 	var threshold=int(cfg.ai.get("detach_repeats",0))
 	if p.get("repeat_count",0)<threshold: return 0

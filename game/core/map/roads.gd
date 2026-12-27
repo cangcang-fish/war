@@ -41,9 +41,12 @@ func distance(origin:int,destination:int)->int:
 	if destination<0 or destination>=links.size(): return -1
 	return distances(origin)[destination]
 
-func owned_paths(origin:int,side:int,cities:Array)->Dictionary:
+func _passable(owner:int,side:int,ally:int)->bool:
+	return owner==side or (ally>=0 and owner==ally)
+
+func owned_paths(origin:int,side:int,cities:Array,ally:int=-1)->Dictionary:
 	var paths={}
-	if origin<0 or origin>=cities.size() or cities[origin].owner!=side: return paths
+	if origin<0 or origin>=cities.size() or not _passable(cities[origin].owner,side,ally): return paths
 	paths[origin]=[]
 	var queue=[origin]
 	var cursor=0
@@ -51,7 +54,7 @@ func owned_paths(origin:int,side:int,cities:Array)->Dictionary:
 		var k=queue[cursor]
 		cursor+=1
 		for n in links[k]:
-			if cities[n].owner!=side or paths.has(n): continue
+			if not _passable(cities[n].owner,side,ally) or paths.has(n): continue
 			paths[n]=paths[k]+[n]
 			queue.append(n)
 	return paths

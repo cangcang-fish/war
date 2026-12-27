@@ -124,7 +124,6 @@ func sync(field,sim,after:float=0.0):
 			var ink = Color.TRANSPARENT
 			if front:
 				ink = ALLY if s.team==0 else ENEMY
-				if field.highlight>=0: ink.a=.09
 				if field.highlight>=0 and field.highlight==s.group.get("id",-1): ink = TRACKED
 			# Scale the artwork's .135/.109 footprints back from the staged
 			# model magnifications, without touching unit scale or collision.
