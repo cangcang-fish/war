@@ -1055,7 +1055,7 @@ func new_game(side):
 	var code=fresh.db.world.codes[side]
 	var map_seed=randi_range(0,2147483647)
 	var ai_seed=randi_range(1,1073741823)
-	if not fresh.start_regions(code,campaign_players,map_seed,ai_seed):
+	if not fresh.start_sandbox(code,campaign_players,map_seed,ai_seed):
 		menu_error(fresh.last_map_error)
 		return
 	fresh.pick_layout()
@@ -1123,6 +1123,24 @@ func watch_order(route:Array,action:String,details:String):
 	mode="ai"
 	return true
 
+func show_invitation():
+	mode="invite"
+	var role=w.personality(w.turn)
+	var realm=w.cfg.races[w.turn]
+	var shade=ui.rect(-ui.panel.position.x,-ui.panel.position.y,1440+2*ui.panel.position.x,900+2*ui.panel.position.y,Color("040c18aa"))
+	shade.mouse_filter=Control.MOUSE_FILTER_STOP
+	var box=ui.art("frame",382,291,676,318)
+	box.mouse_filter=Control.MOUSE_FILTER_STOP
+	var title=realm if role.is_empty() else realm+"  ·  "+role.name
+	ui.icon("flag",170,54,1.08,GOLD,box)
+	ui.text(title+"  邀请你结盟",192,22,460,64,29,HUD.SUN,0,box,"title")
+	ui.rect(40,92,596,1,Color("766444"),Color.TRANSPARENT,0,box)
+	var hint=role.get("hint","双方可借道盟城，仍各自管理军队和城池。")
+	ui.label(hint,42,100,592,65,18,ICE,1,box).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	ui.label("我方 %d 城     ·     %s %d 城     ·     每国只能有一位盟友"%[w.lands(w.player).size(),realm,w.lands(w.turn).size()],34,164,608,38,17,HUD.PALE,1,box)
+	ui.action("同意结盟",92,222,233,60,answer.bind(true),"gold","flag",20,box)
+	ui.action("拒绝",351,222,233,60,answer.bind(false),"plain","",20,box)
+
 func run_ai():
 	# A checkpoint can fall between two orders of the same kingdom.
 	if not w.can_continue():
@@ -1131,11 +1149,7 @@ func run_ai():
 		return
 	var invite=w.invitation()
 	if invite==w.player:
-		mode="invite"
-		ui.rect(416,319,608,213,INK,GOLD)
-		ui.label(w.cfg.races[w.turn]+" 邀请你结盟",420,345,600,76,26,GOLD)
-		ui.button("同意",487,440,210,60,answer.bind(true),ACTIVE,GOLD)
-		ui.button("拒绝",743,440,210,60,answer.bind(false))
+		show_invitation()
 		return
 	if invite>=0: w.pact(invite)
 	var party=w.parties[w.turn]
@@ -1238,7 +1252,9 @@ func pause_unsaved_order():
 
 func show_reply_error():
 	ui.clean()
-	ui.label(w.last_save_error+"，本次行动尚未保存",0,380,1440,100,25,PINK)
+	ui.rect(0,0,1440,900,INK)
+	ui.label(w.last_save_error+"，本次行动尚未保存",0,370,1440,80,25,PINK)
+	ui.label("重试只会保存已有结果。继续本局后，退出前请确保存档已恢复。",200,442,1040,40,18,HUD.PALE)
 	ui.button("重试存档",487,510,210,60,save_reply,ACTIVE,GOLD)
 	ui.button("继续本局",743,510,210,60,proceed)
 
@@ -1457,6 +1473,47 @@ func toggle_menu():
 	tab=-1
 	map_ui()
 
+func diplomacy_rows(box,p):
+	var styled=w.parties.any(func(other): return other.has("sandbox_role"))
+	var tip="悬停查看性格" if styled else ""
+	if w.living()<=2: tip="仅剩两国，不能结盟" if w.parties.size()>2 else "两国对战，不能结盟"
+	elif p.invited and p.ally<0: tip="本轮已处理外交"
+	ui.label(tip,103,236,280,40,15,MUTED,2,box)
+	for i in w.parties.size():
+		var other=w.parties[i]
+		var role=w.personality(i)
+		var state="敌对"
+		var active=false
+		if other.out: state="出局"
+		elif other.counter>=0: state="待反攻"
+		elif i==w.player: state="我方"
+		elif i==p.ally:
+			state="解盟"
+			active=true
+		elif other.ally>=0: state="有盟"
+		elif w.can_invite(i):
+			state="邀盟"
+			active=true
+		var row=ui.action("",23,285+i*58,363,48,diplomacy.bind(i),"plain","",16,box)
+		row.disabled=not active
+		row.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND if active else Control.CURSOR_ARROW
+		var color=ICE if i==w.player else (Color("7dedbd") if i==p.ally else HUD.PALE)
+		if other.out: color=MUTED
+		ui.label(REGION_NAMES[w.parties.size()][i],12,1,47,45,15,MUTED,1,row)
+		ui.text(w.cfg.races[i],58,1,57,45,17,color,1,row)
+		ui.label("%d 城"%w.lands(i).size(),117,1,62,45,16,color,1,row)
+		if not role.is_empty():
+			ui.art("tag",186,8,75,32,Color("877047"),row)
+			ui.text(role.name,186,7,75,34,16,HUD.SUN,1,row)
+		ui.rect(271,12,1,24,Color("597187"),Color.TRANSPARENT,0,row)
+		var action_color=(PINK if i==p.ally else HUD.AQUA) if active else color
+		ui.text(state,274,1,80,45,16,action_color,1,row)
+		var tips=PackedStringArray()
+		if other.ally>=0: tips.append("盟友为"+w.cfg.races[other.ally])
+		if not role.is_empty(): tips.append(role.name+" · "+role.hint)
+		if active and i==p.ally: tips.append("已结盟，点击解除盟约")
+		row.tooltip_text="\n".join(tips)
+
 func map_menu(p):
 	var box=side_frame("战役菜单","",false)
 	ui.action("行军手册  F1",23,93,175,46,show_guide,"plain","book",16,box)
@@ -1465,24 +1522,7 @@ func map_menu(p):
 	ui.action("分辨率",211,153,175,46,open_options,"plain","",16,box)
 	ui.label("其他王国全部出局即胜，无需占领中立城",17,203,376,34,15,ICE,1,box)
 	ui.text("外交",25,234,350,44,21,GOLD,0,box)
-	for i in w.parties.size():
-		var other=w.parties[i]
-		var title=REGION_NAMES[w.parties.size()][i]+"   "+w.cfg.races[i]+"   %d 城"%w.lands(i).size()
-		var disabled=true
-		if other.out: title+="  · 出局"
-		elif other.counter>=0: title+="  · 待反攻"
-		elif i==w.player: title+="  · 我方"
-		elif i==p.ally:
-			title+="  · 解盟"
-			disabled=false
-		elif other.ally>=0: title+="  · 有盟"
-		elif p.ally<0 and not p.invited and w.living()>=3 and p.counter<0 and other.counter<0:
-			title+="  · 邀盟"
-			disabled=false
-		else: title+="  · 敌对"
-		var btn=ui.action(title,23,287+i*60,363,46,diplomacy.bind(i),"on" if not disabled else "plain","",16,box)
-		btn.disabled=disabled
-		if other.ally>=0: btn.tooltip_text="盟友为"+w.cfg.races[other.ally]
+	diplomacy_rows(box,p)
 	if p.ally>=0:
 		ui.label("每步 1 点可借道盟城，不参与守城。\n解盟或借驻城失守，国王返回最近的己城。",17,517,376,58,15,ICE,1,box)
 	ui.label("地图 %s %d   ·   座次 %s"%[w.layout_id,w.map_snapshot.map_seed,w.seats],22,575,366,30,15,MUTED,1,box)
@@ -2033,11 +2073,17 @@ func purchase_card(city,code):
 	map_ui()
 
 func diplomacy(i):
-	if i!=w.player:
-		w.pact(i)
-		notice_text=w.logbook[0] if not w.logbook.is_empty() else ""
-		w.save()
-		map_ui()
+	if mode!="map" or w.turn!=w.player or i==w.player or i<0 or i>=w.parties.size(): return
+	var p=w.parties[w.player]
+	if p.ally!=i and not w.can_invite(i): return
+	# A refusal still spends this turn's invitation. Persist the outcome once.
+	w.pact(i)
+	notice_text=w.logbook[0] if not w.logbook.is_empty() else ""
+	if not w.save():
+		mode="save_reply"
+		show_reply_error()
+		return
+	map_ui()
 
 func invade():
 	if w.invade(selected):

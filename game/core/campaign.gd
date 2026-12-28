@@ -1,5 +1,23 @@
 extends "world.gd"
 
+func start_sandbox(code:String,players:int,map_seed:int,ai_seed:int):
+	if not SandboxAI.valid_rules(sandbox_rules):
+		last_map_error="沙盒性格配置无效，保留了原存档"
+		return false
+	if not start_regions(code,players,map_seed,ai_seed): return false
+	SandboxAI.deal(parties,player,campaign_seed)
+	return true
+
+func personality(side):
+	var id=parties[side].get("sandbox_role","")
+	return sandbox_rules.roles[id] if id!="" else {}
+
+func can_invite(side):
+	if side<0 or side>=parties.size() or side==turn or living()<3: return false
+	var p=parties[turn]
+	var other=parties[side]
+	return not p.out and not p.invited and p.counter<0 and p.ally<0 and not other.out and other.counter<0 and other.ally<0
+
 func pact(side):
 	var p=parties[turn]
 	if side<0 or side>=parties.size(): return false
@@ -10,14 +28,19 @@ func pact(side):
 		p.invited=true
 		note(cfg.races[turn]+" 解除与 "+cfg.races[side]+" 的盟约")
 		return true
-	if p.counter>=0 or parties[side].counter>=0 or side==turn or p.invited or living()<3 or p.ally>=0 or parties[side].ally>=0 or parties[side].out: return false
+	if not can_invite(side): return false
 	p.invited=true
 	var accept=side==player
-	for i in parties.size():
-		if i not in [turn,side] and lands(i).size()>=lands(side).size() and not parties[i].out: accept=true
+	if parties[side].has("sandbox_role"):
+		accept=SandboxAI.willing(self,side,turn,false)
+	else:
+		for i in parties.size():
+			if i not in [turn,side] and lands(i).size()>=lands(side).size() and not parties[i].out: accept=true
 	if accept:
 		p.ally=side
 		parties[side].ally=turn
+		for i in [turn,side]:
+			if parties[i].has("sandbox_role"): parties[i].pact_round=cycle
 	note(cfg.races[side]+(" 接受了 " if accept else " 拒绝了 ")+cfg.races[turn]+" 的盟约")
 	return accept
 
@@ -44,14 +67,20 @@ func reverse_siege(k):
 
 func target(betray=false,available=-1):
 	var p=parties[turn]
+	var role=personality(turn)
 	var full_strength=expedition_power()
 	var narrow_strength=expedition_power(true) if player>=0 else full_strength
 	var strongest=0
+	var weakest=cities.size()+1
+	var holdings=[]
 	for i in parties.size():
+		var count=lands(i).size()
+		holdings.append(count)
 		if i!=turn and (betray or i!=p.ally or map_snapshot.map_version==0):
-			strongest=maxi(strongest,lands(i).size())
+			strongest=maxi(strongest,count)
+			if count>0: weakest=mini(weakest,count)
 	var best={score=-INF,path=[],id=-1,guard=-1,threat=-1.0,guard_path=[]}
-	var paths=routes()
+	var paths=roads.travel_paths(p.king,turn,cities) if betray and not role.is_empty() else routes()
 	# Vary only exact ties in the selected profile. Do not reseed from wall time.
 	var rng=decision_rng(14) if map_snapshot.map_version==0 and campaign_seed and cfg.ai.get("target_ties",0)>0 else null
 	var tied=0
@@ -70,12 +99,18 @@ func target(betray=false,available=-1):
 			var strength=narrow_strength if reverse_siege(n) else full_strength
 			if c.owner>=0 or map_snapshot.map_version==0: threat+=enemy
 			if enemy>strength or strength<=0: continue
-			var score=cfg.ai.get("level_weight",2)*c.level+int((strength-enemy)/cfg.ai.get("power_divisor",100))-path.size()*cfg.ai.get("march_cost",3)
+			var margin=int((strength-enemy)/cfg.ai.get("power_divisor",100))
+			var score
+			if role.is_empty():
+				score=cfg.ai.get("level_weight",2)*c.level+margin-path.size()*cfg.ai.get("march_cost",3)
+				if c.owner>=0 and holdings[c.owner]==strongest: score+=cfg.ai.get("leader_bonus",6)
+			else:
+				var owner_size=holdings[c.owner] if c.owner>=0 else 0
+				score=SandboxAI.score(self,role,c,owner_size,strongest,weakest,margin,path.size())
 			# Optional research setting. The v0.2 four-term score is the default.
 			if cfg.ai.get("lair_priority",0)>0:
 				if n==lair_gate: score+=5
 				elif lair_gate<0 and has_lair() and n in Sites.cores(map_snapshot): score+=2
-			if c.owner>=0 and lands(c.owner).size()==strongest: score+=cfg.ai.get("leader_bonus",6)
 			var window=cfg.ai.get("retake_window",0) if map_snapshot.map_version==0 else 0
 			if window>0:
 				if cycle-p.get("taken",{}).get(str(n),-100)<=window: score-=cfg.ai.retake_cost
@@ -109,6 +144,7 @@ func target(betray=false,available=-1):
 func invitation():
 	if parties[turn].get("ai_prepared",false): return -1
 	if parties[turn].counter>=0 or living()<3 or parties[turn].ally>=0 or parties[turn].invited: return -1
+	if parties[turn].has("sandbox_role"): return SandboxAI.invitation(self)
 	var tied=[]
 	var low=cities.size()+1
 	for i in parties.size():
@@ -205,7 +241,7 @@ func fortify(owned,departing=false):
 			# An adjacent king and their visible army are public. Hidden cards are never read.
 			danger+=power(parties[enemy].army)
 		var staying=city.fixed+city.extra
-		var deficit=danger*cfg.ai.fortify_ratio-power(staying)
+		var deficit=danger*guard_ratio()-power(staying)
 		if deficit>0: vulnerable.append([deficit,k])
 	vulnerable.sort_custom(func(a,b): return a[0]>b[0] or (a[0]==b[0] and a[1]<b[1]))
 	for item in vulnerable:
@@ -218,6 +254,9 @@ func fortify(owned,departing=false):
 			var cost=db.units[selection[1]].price
 			budget-=before-p.gold
 			item[0]-=cost
+
+func guard_ratio():
+	return cfg.ai.get("fortify_ratio",.8)*(int(personality(turn).get("guard_pct",100))/100.0)
 
 # A departing king may leave real accompanying troops behind using exactly the
 # same transfer command as the player. Do not count the same group both ways.
@@ -242,7 +281,7 @@ func leave_guard(choice):
 		if radius>1: risk=maxf(risk,power(other.army))
 		else: risk+=power(other.army)
 	if risk<=0: return 0
-	var gap=risk*cfg.ai.get("fortify_ratio",.8)-power(home.fixed)-power(home.extra)
+	var gap=risk*guard_ratio()-power(home.fixed)-power(home.extra)
 	var spare=expedition_power(reverse_siege(choice.id))-power(defense(cities[choice.id]))
 	var left=0
 	while gap>0 and spare>0 and p.army.size()>1 and left<limit:
@@ -270,6 +309,7 @@ func prepare():
 		if lair_owner()==turn and cycle>=dragon_ready: buy(lair_gate,DRAGON)
 	var rng=decision_rng(10)
 	var minimum=int(cfg.ai.attack_groups)+reserve_count(turn)+int(cfg.ai.get("siege_retries",2))*int(p.get("losses",0))
+	minimum+=int(personality(turn).get("groups",0))
 	minimum+=int(cfg.ai.get("escalation",0))*int(p.get("repeat_count",0))
 	minimum=mini(23,minimum)
 	var goal=minimum if target().id>=0 else maxi(minimum,p.army.size()+cards(p)+2)
@@ -286,9 +326,13 @@ func prepare():
 	while p.army.size()+cards(p)<goal:
 		var selection=find_recruit(owned,(p.army.size()+cards(p))%2==1,p.gold,rng)
 		if not purchase_selection(selection): break
-	if p.ally>=0 and owned.size()*2>=cities.size():
-		var trial=target(true)
-		if trial.id>=0 and cities[trial.id].owner==p.ally: pact(p.ally)
+	if p.ally>=0:
+		var styled=p.has("sandbox_role")
+		var consider=SandboxAI.may_break(self,owned.size()) if styled else owned.size()*2>=cities.size()
+		if consider:
+			var trial=target(true,p.ap if styled else -1)
+			if trial.id>=0 and cities[trial.id].owner==p.ally and (not styled or trial.path.size()+2<=p.ap):
+				pact(p.ally)
 	if (living()==2 or cfg.ai.get("prepare_siege",0)>0) and p.get("losses",0)>0 and p.army.size()+cards(p)<minimum:
 		# A king who borrowed a road cannot recruit there. Regroup at the
 		# closest reachable home instead of repeatedly waiting on foreign land.
