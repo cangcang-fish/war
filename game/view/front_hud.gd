@@ -11,7 +11,7 @@ var pause
 var speeds=[]
 const Board=preload("../core/board.gd")
 var overview
-var marks
+var remaining=Vector2.ZERO
 var actions
 var status
 var extra
@@ -26,8 +26,6 @@ func build(app):
 	var ui=game.ui
 	var sim=game.b
 	mouse_filter=MOUSE_FILTER_IGNORE
-	marks=ui.place(preload("army_marks.gd").new(),0,0,1440,900,self)
-	marks.build(game)
 	var place="演武场" if game.training else game.w.cities[game.w.attack.city].name
 	var round_name="训练" if game.training else "第 %d 轮"%game.w.cycle
 	ui.icon("castle",37,31,.93,ui.SUN,self)
@@ -35,12 +33,14 @@ func build(app):
 	ui.text(round_name,187,3,93,54,17,ui.PALE,1,self)
 	# The crown menu keeps secondary controls off the battlefield.
 	menu_btn=ui.action("战况",302,10,82,39,_menu,"plain","crown",15,self)
-	ui.icon("shield",511,22,.78,ui.ICE,self)
-	ui.icon("swords",929,22,.78,ui.PINK,self)
 	for side in 2:
-		var tint=ui.PINK if side else ui.ICE
-		ui.label("敌军" if side else "我方",851 if side else 537,2,51,39,17,tint,1,self)
+		var tint=Color("ffcfbb") if side else Color("bcf2ff")
+		ui.icon("swords" if side else "shield",929 if side else 511,22,.78,tint,self)
+		var title=ui.label("敌军" if side else "我方",851 if side else 537,2,51,39,17,tint,1,self)
 		counts.append(ui.text("",793 if side else 586,0,61,45,26,ui.PALE,1,self,"number"))
+		for label in [title,counts[side]]:
+			label.add_theme_color_override("font_outline_color",Color("071222"))
+			label.add_theme_constant_override("outline_size",3)
 	clock=ui.text("",651,1,138,53,30,ui.PALE,1,self,"number")
 	pause=ui.action("Ⅱ",998,10,41,40,game.toggle_pause,"plain","",18,self)
 	pause.tooltip_text="暂停 / 继续   空格"
@@ -69,8 +69,7 @@ func build(app):
 	ui.action("行军手册  F1",19,69,127,43,game.show_guide,"plain","",15,actions)
 	ui.action("兵种图鉴",156,69,127,43,game.open_atlas,"plain","",15,actions)
 	extra=ui.label("",15,121,274,37,15,ui.ICE,1,actions)
-	ui.action("兵力  H",19,167,127,43,game.toggle_rosters,"plain","",15,actions)
-	ui.action("特效  F",156,167,127,43,game.toggle_effects,"plain","",15,actions)
+	ui.action("战斗特效  F",19,167,264,43,game.toggle_effects,"plain","",15,actions)
 	ui.action("收起",19,220,264,42,_menu,"on","",15,actions)
 	if game.training:
 		ui.action("布阵",19,272,75,40,game.exercise.bind(false,true),"plain","",14,actions)
@@ -106,9 +105,34 @@ func refresh():
 	overview.disabled=ended
 	if actions.visible:
 		status.text="演武场  ·  独立阵容" if game.training else ("国王   "+game.king_hp.text)
-		extra.text="兵力  %s       特效  %s"%["开" if game.show_rosters else "关","开" if game.field.show_effects else "关"]
+		extra.text="战斗特效已"+("开启" if game.field.show_effects else "关闭")
 	radar.sync(game.field,sim)
-	marks.sync()
+	# Each wing measures survivors against soldiers actually deployed on that side.
+	var deployed=Vector2.ZERO
+	for group in sim.groups:
+		if group.entered and group.kind!="king": deployed[group.team]+=group.hp.size()
+	var next=Vector2.ZERO
+	for side in 2:
+		if deployed[side]>0: next[side]=clampf(sim.counts[side]/deployed[side],0.,1.)
+	if next!=remaining:
+		remaining=next
+		queue_redraw()
+
+func draw_strength(side):
+	var ratio=remaining[side]
+	var light=Color("69d8fc") if side==0 else Color("ff8765")
+	var top=Color("2076ad") if side==0 else Color("b8412d")
+	var bottom=Color("103952") if side==0 else Color("602329")
+	# Mirror the slanted outer edge. Each half drains towards the clock.
+	var start=Vector2(-69,0)
+	var end=Vector2(-69,49)
+	var a=start.lerp(Vector2(-273,0),ratio)
+	var b=end.lerp(Vector2(-253,49),ratio)
+	if ratio>0.:
+		draw_polygon([start,a,b,end],[top,top,bottom,bottom])
+		if ratio<1.: draw_line(a,b,Color(light,.85),1.5,true)
+	draw_rect(Rect2(-249,44,180,3),Color("364353"))
+	if ratio>0.: draw_rect(Rect2(-69-180*ratio,44,180*ratio,3),light)
 
 func _draw():
 	var ink=Color("091427f5")
@@ -116,11 +140,11 @@ func _draw():
 	draw_line(Vector2(181,16),Vector2(181,43),Color("455974"))
 	var wing=[Vector2(446,0),Vector2(994,0),Vector2(974,50),Vector2(466,50),Vector2(446,0)]
 	draw_colored_polygon(wing,ink)
-	Art.line(self,wing,EDGE,1.7)
 	for side in 2:
 		draw_set_transform(Vector2(720,0),0,Vector2(-1 if side else 1,1))
-		Art.shape(self,[-241,44,-66,44,-66,47,-237,47],Color("69d8fc") if not side else Color("ff8765"))
+		draw_strength(side)
 	draw_set_transform(Vector2.ZERO)
+	Art.line(self,wing,EDGE,1.7)
 	Art.plate(self,Rect2(650,-12,140,78),Color("2b4561"),ink,Art.GOLD,10,1.7)
 	draw_line(Vector2(684,64),Vector2(756,64),Art.GOLD,1)
 	Art.gem(self,Vector2(720,64),7,Art.GOLD)

@@ -53,7 +53,6 @@ var hint
 var pause_btn
 const SPEED_FILE="user://battle_preferences.cfg"
 var speed_choice=Board.DEFAULT_SPEED
-var show_rosters=true
 var labels={}
 var card=""
 var origin=-1
@@ -234,7 +233,6 @@ func exercise(large,formation=false):
 
 func enter_battle():
 	b.speed=speed_choice
-	show_rosters=true
 	field.battle_fx.reset()
 	field.aftermath.reset()
 	after=0.
@@ -413,7 +411,7 @@ func battle_footer():
 	subhint=ui.label("",700,844,264,39,14,MUTED,0)
 	ui.action("行军手册  F1",970,706,187,43,show_guide,"plain","book",16)
 	ui.action("兵种图鉴",970,759,187,43,open_atlas)
-	ui.label("战中按 H 收起兵力",970,812,187,43,15,MUTED)
+	ui.label("顶栏颜色表示剩余兵力",964,812,199,43,15,MUTED)
 	if not b.running:
 		ui.action("开 战",1189,706,224,83,begin,"gold","swords",24)
 		if not training:
@@ -434,11 +432,6 @@ func toggle_ranks():
 	b.soft_ranks=not b.soft_ranks
 	hand_index=battle_hand.offset
 	battle_ui()
-
-func toggle_rosters():
-	if not field.front: return
-	show_rosters=not show_rosters
-	front_hud.refresh()
 
 func toggle_effects():
 	field.show_effects=not field.show_effects
@@ -751,7 +744,6 @@ func _input(event):
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode==KEY_HOME: reset_overview()
 		if event.keycode==KEY_SPACE: toggle_pause()
-		if event.keycode==KEY_H: toggle_rosters()
 		if event.keycode==KEY_F: toggle_effects()
 		if event.keycode==KEY_ESCAPE and field.front and front_hud.actions.visible: front_hud._menu()
 		if event.keycode==KEY_ESCAPE and b.dragging: release_pointer()
