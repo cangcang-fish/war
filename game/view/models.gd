@@ -497,7 +497,7 @@ func pose(s,sim,after=0.0,live_view=false):
 		if s.attack>=0 and elapsed+meta.hit<=meta.seconds.Attack:
 			clip="Attack"
 			time=meta.hit+elapsed
-		elif s.target>=0 and s.cooldown>=0 and s.cooldown*speed<=meta.hit:
+		elif s.target>=0 and s.cooldown>=0 and s.cooldown*speed<=meta.hit and not (s.station and s.station.held):
 			clip="Attack"
 			time=maxf(0.0,meta.hit-s.cooldown*speed)
 	# Only interpolate the brief swing. Never cross the hit marker early.

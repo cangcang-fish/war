@@ -359,15 +359,14 @@ static func rank_style(u:Dictionary)->int:
 func _coordinated(u:Dictionary,n:int,shape:int)->bool:
 	return soft_ranks and rank_stage>=1 and n>1 and u.tier>0 and u.range<2. and shape in [Style.LINE,Style.PIKE]
 
-# Relative to the deployment cell corner. INF delegates to the existing
-# preview layout, including for uncoordinated units and the off path.
+# Relative to the deployment cell corner. With ground ranks off the preview
+# keeps its original layout. With them on the preview and spawn agree.
 func rank_offset(code:String,index:int,count:int,team:int)->Vector2:
 	var u:Dictionary=db.units[code]
 	if u.get("airborne",false):
 		# Give wings room even with the optional ground formations off.
 		return Vector2(.5,.5)+Ranks.offset(index,count,team,.36,0.)
 	if not soft_ranks or rank_stage<1: return Vector2.INF
-	if not _coordinated(u,count,rank_style(u)): return Vector2.INF
 	return Vector2(.5,.5)+Ranks.offset(index,count,team,db.rules.diameter,Ranks.gap(u.route))
 
 func spawn(team,code,center,group={}):
@@ -383,8 +382,9 @@ func spawn(team,code,center,group={}):
 		formation=Formation.new()
 		formation.shape=rank_style(u)
 		if _coordinated(u,n,formation.shape) and group.get("kind")!="king" and not group.get("removed",false):
-			if not rank_plan: rank_plan=Ranks.new()
 			formation.line=Ranks.Line.new(soldiers.size(),n,int(u.count),team,center,rank_stage)
+		if not rank_plan and (formation.line or (rank_stage>=2 and u.range<2. and not u.get("airborne",false))):
+			rank_plan=Ranks.new()
 	for i in n:
 		var s = pool.acquire()
 		s.id = soldiers.size()
@@ -404,10 +404,13 @@ func spawn(team,code,center,group={}):
 		s.hp = group.hp[i] if group.has("hp") else u.hp
 		if s.airborne:
 			s.pos=center+rank_offset(code,i,n,team)-Vector2(.5,.5)
-		elif formation and formation.line:
+		elif formation and rank_stage>=1:
 			var ideal=Ranks.offset(i,n,team,db.rules.diameter,Ranks.gap(u.route))
-			formation.line.offsets.append(ideal)
-			s.station=Ranks.Station.new(i)
+			if formation.line:
+				formation.line.offsets.append(ideal)
+				s.station=Ranks.Station.new(i)
+			elif s.melee and rank_stage>=2:
+				s.station=Ranks.Station.new(-1)
 			s.pos=center+ideal
 		else:
 			var cols = mini(width,n-floori(float(i)/width)*width)
@@ -420,7 +423,7 @@ func spawn(team,code,center,group={}):
 			s.formation=formation
 			s.offset=s.pos-center
 			s.file_y=s.pos.y
-			s.gap=Ranks.gap(u.route)
+			if not s.airborne: s.gap=Ranks.gap(u.route)
 		s.facing = Vector2.RIGHT if team==0 else Vector2.LEFT
 		soldiers.append(s)
 		alive.append(s)
@@ -688,6 +691,12 @@ func choose(s:Soldier):
 					if offset.length_squared()<nearest*nearest:
 						nearest=offset.length()
 						choice=t.id
+	# A soldier stuck behind the front can take an exposed local opponent.
+	# Leave route locks above and all target-change bookkeeping intact.
+	if s.station and choice>=0 and (tick-s.station.blocked_tick<=period or s.station.relief_target>=0):
+		var preferred=choice
+		choice=rank_plan.open_enemy(self,s,preferred)
+		s.station.relief_target=choice if choice!=preferred else -1
 	# Count target changes even if the intervening shot never lands.
 	# A projectile already in flight retains its original sequence.
 	if choice!=s.target and (s.route==Route.U3 or s.route==Route.N02 or s.route==Route.N10):
@@ -704,6 +713,12 @@ func effective_speed(s:Soldier,dist:float)->float:
 	if aura[s.team]=="EK" and s.u.tier>0: speed*=1.06
 	return speed
 
+func _wait_for_space(s:Soldier):
+	s.station.held=true
+	s.station.blocked_tick=tick
+	s.moving=false
+	s.lane=0
+
 func steer(s:Soldier,b:Soldier,dist:float):
 	var dir:Vector2 = s.facing
 	var speed=effective_speed(s,dist)
@@ -716,11 +731,11 @@ func steer(s:Soldier,b:Soldier,dist:float):
 		if job.task!=Ranks.Task.NONE:
 			var delta=job.point-s.pos
 			if delta.length_squared()>.0000000001:
-				dir=delta.normalized()
+				dir=job.approach_dir if job.task==Ranks.Task.APPROACH else delta.normalized()
 				limit=minf(limit,delta.length())
 			else:
 				rank_plan.release(s,tick,&"passed")
-		elif line.live>1 and not s.group.get("removed",false) and job.released!=tick and job.retargeted!=tick and dir.x*line.forward>0.:
+		elif line and line.live>1 and not s.group.get("removed",false) and job.released!=tick and job.retargeted!=tick and dir.x*line.forward>0.:
 			var k=smoothstep(.08,.90,limit)*line.cohesion
 			var ideal=line.center+line.offsets[job.seat]
 			var y=lerpf(ideal.y,line.spawn_y+line.offsets[job.seat].y,.46)
@@ -731,10 +746,23 @@ func steer(s:Soldier,b:Soldier,dist:float):
 				var ahead=(s.pos.x-ideal.x)*line.forward
 				speed*=1.-clampf(1.7*ahead,0.,.33)*k
 	var flow:float = 0.0
+	var planned=s.station and s.station.task!=Ranks.Task.NONE
+	var close_in=s.station and rank_stage>=2 and limit<=Ranks.APPROACH_RANGE
 	for bucket:Array[Soldier] in vicinity[cell(s.pos)]:
+		if planned: break
 		for t:Soldier in bucket:
 			if s==t or b==t or s.airborne!=t.airborne: continue
 			var delta:Vector2 = t.pos-s.pos
+			# No free contact point. Leave space behind the fighting rank
+			# instead of shoving it into the enemy or orbiting the same foe.
+			if s.station and rank_stage>=2 and s.team==t.team:
+				if close_in or (t.station and t.station.held):
+					var margin:float=db.rules.diameter+s.gap+t.gap+.055
+					if delta.length_squared()<margin*margin and delta.dot(dir)>.03 and absf(dir.cross(delta))<margin*.77:
+						_wait_for_space(s)
+						return
+				elif t.moving and dir.dot(t.facing)>.75:
+					continue
 			if delta.length_squared()>0.067 or delta.dot(dir)<0.03: continue
 			var side:float = dir.cross(delta)
 			if absf(side)<0.155:
@@ -748,7 +776,7 @@ func steer(s:Soldier,b:Soldier,dist:float):
 		if s.pos.y<0.32 or s.pos.y>5.68: side=0
 		if side: dir=(dir+Vector2(0,side*0.65)).normalized()
 	var origin=s.pos
-	if s.formation and not s.station and s.bypass<=tick:
+	if s.formation and not s.formation.line and not planned and s.bypass<=tick:
 		var f=s.formation
 		if f.shape==Style.WING and dist>1.1 and s.hits==0:
 			if f.wing==0:
@@ -772,7 +800,11 @@ func steer(s:Soldier,b:Soldier,dist:float):
 			var ahead=(s.pos.x-center.x-s.offset.x)*(1 if s.team==0 else -1)
 			speed*=1.-clampf(ahead*1.7,0,.33)*strength
 			flow*=1.-strength*(.67 if f.shape==Style.PIKE else .5)
-	s.pos += dir.rotated(flow)*minf(limit,speed*dt)
+	var next=s.pos+dir.rotated(flow)*minf(limit,speed*dt)
+	if (planned or close_in) and not rank_plan.step_clear(self,s,next,not planned):
+		_wait_for_space(s)
+		return
+	s.pos=next
 	if during_actions and crowd_active[s.team]: crowd_grids[s.team].moved(s,origin)
 
 func damage(a:Soldier,b:Soldier,mult=1.0,dist=0.0,primary=true):
@@ -945,6 +977,7 @@ func impact(a,b,dist,aim:int=-1):
 
 func act(s:Soldier):
 	if tick<5 and alive.size()>200 and s.id%5>=tick: return
+	if s.station: s.station.held=false
 	if s.cooldown>0: s.cooldown-=dt
 	if s.target<0 or not can_strike(s,soldiers[s.target]) or (tick+s.id)%period==0:
 		var before=s.target
@@ -1015,8 +1048,11 @@ func step():
 		if rank_plan: rank_plan.plan(self)
 	for s:Soldier in alive:
 		if (tick+s.id)%tps==0:
-			if s.moving and s.pos.distance_squared_to(s.anchor)<0.01:
-				s.bypass = tick+tps
+			var waiting=s.station and s.station.held and s.station.task==Ranks.Task.NONE
+			if (s.moving or waiting) and s.pos.distance_squared_to(s.anchor)<0.01:
+				# A waiting reserve may need a different enemy, but must still
+				# be eligible for a newly vacant position on the next tick.
+				s.bypass = tick+(1 if waiting else tps)
 				if s.station: rank_plan.release(s,tick,&"bypass")
 				if s.bitten>=0: release_bite(s)
 				s.target = -1

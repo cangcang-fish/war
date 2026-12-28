@@ -8,7 +8,7 @@ const GRADE=preload("dusk_grade.gdshader")
 const STEPS=192
 const HITS=128
 const CHIPS=280
-const HOOF=["H2","E2","O5"]
+const QUIET_STRIDES=["H2","E2","O5"]
 var field
 var sun
 var camp=Camp.new()
@@ -146,20 +146,23 @@ func _puff(pool,at,w,h,t,duration,drift,kind,tint):
 	cursor[pool]=(idx+1)%mm.instance_count
 	used[pool]=mini(used[pool]+1,mm.instance_count)
 
-func _stride(s,t,busy):
-	var hoof=s.u.route in HOOF
-	if (s.id+last)%(3 if hoof else (9 if busy else 6))!=0: return
+func _stride(sim,s,t,busy):
+	# Galloping units used to stack several long-lived clouds per rider.
+	# Their charge reads through the lance and the actual contact burst.
+	if s.u.route in QUIET_STRIDES or (s.id+last)%(12 if busy else 9)!=0: return
+	if s.melee and s.target>=0:
+		var target=sim.soldiers[s.target]
+		var contact=s.reach+.55
+		if s.pos.distance_squared_to(target.pos)<contact*contact: return
 	var key=Vector2i((s.pos*3.6).floor())
 	if wake.has(key): return
 	wake[key]=true
 	var kick=sin(s.id*8.23+last)
-	var size=(.56 if hoof else .37)*(1.+kick*.22)
-	var p=s.pos-s.facing*(.067 if hoof else .045)
+	var size=.26*(1.+kick*.22)
+	var p=s.pos-s.facing*.045
 	var at=Vector3(p.x,.035,p.y+.042*kick)
-	var drift=-s.facing.x*(.24 if hoof else .105)+kick*.064
-	_puff(0,at,size,size*.54,t,.72+.13*kick,drift,0.,Color("e6b57d",.47 if hoof else .34))
-	if hoof and not busy:
-		_puff(2,at,.015,.019,t,.28,drift*.45,3.,Color("956243",.85))
+	var drift=-s.facing.x*.075+kick*.04
+	_puff(0,at,size,size*.42,t,.36+.06*kick,drift,0.,Color("e6b57d",.20))
 
 func _burst(p,t,hot,busy,seed_id):
 	var d=1.5 if hot else 1.
@@ -221,7 +224,7 @@ func sync(sim,fx):
 		wake.clear()
 		for s in sim.alive:
 			if s.hp<=0 or s.airborne: continue
-			if s.moving: _stride(s,t,busy)
+			if s.moving: _stride(sim,s,t,busy)
 		for i in 3: pools[i].visible_instance_count=used[i]
 	present(sim,fx.fraction)
 
