@@ -1,0 +1,26 @@
+{
+  "O84": {
+    "triangles": 12950,
+    "materials": 1,
+    "old_bytes": 1666564,
+    "bytes": 1666564,
+    "sha256": "4681338b79c5f5746fff39c84d129a5e6e49ee9d208c511cbc608df595368a3b",
+    "source_sha256": "63cea359f43518b94e86df191d5b3807d7d424dc2085768e3432a9c57bf6c87f"
+  },
+  "O15": {
+    "triangles": 6176,
+    "materials": 1,
+    "old_bytes": 839644,
+    "bytes": 839644,
+    "sha256": "f82a5e11c9f797b9d3586ed9eadc27e36a07a7ce8ce539c0d503691bc8e3c2df",
+    "source_sha256": "dd07e268fff6ae9cfc0e9ba971a23eebc05d7ee1715a17f655f60516fb439f16"
+  },
+  "U84": {
+    "triangles": 5952,
+    "materials": 1,
+    "old_bytes": 832060,
+    "bytes": 832060,
+    "sha256": "41bed74149636610a5e0c3b9bb85c05c989b9ac7586acc37b5b36f30848dac34",
+    "source_sha256": "435754a4042d28a1a27b4f705b15e1d21171f7b6dc018849cb8424bfa5e7cc48"
+  }
+}
