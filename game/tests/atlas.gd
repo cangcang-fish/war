@@ -14,6 +14,8 @@ func check():
 	var origin=game.field.camera.transform
 	game.open_atlas()
 	assert(game.mode=="atlas")
+	assert(game.field.models.used.is_empty())
+	game.atlas.toggle_gallery()
 	var count=0
 	for id in game.b.db.units:
 		game.atlas.select(id)
@@ -29,7 +31,7 @@ func check():
 		assert(game.field.models.used[0].code==id)
 		count+=1
 		if count%9==0: await process_frame
-	assert(count==112)
+	assert(count==120)
 	game.atlas.toggle_count()
 	game.atlas.select("U11")
 	game.atlas.choose_action(1)

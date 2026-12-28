@@ -5,8 +5,8 @@ func _initialize():
 	check.call_deferred()
 
 func control(panel,kind,text):
-	for node in panel.get_children():
-		if node.is_class(kind) and node.text==text: return node
+	for node in panel.find_children("*",kind,true,false):
+		if node.text.replace("\n","")==text: return node
 	return null
 
 # The atlas always lists the dragon, but only the two larger maps have a lair.
@@ -51,9 +51,8 @@ func check():
 	assert(atlas.db!=source and atlas.db.profile==profile and atlas.db.site_defs.size()==6)
 	control(panel,"Button","中立").pressed.emit()
 	assert(atlas.current=="N01")
-	assert(control(panel,"Label","中图和大图限定")!=null)
-	assert(control(panel,"Label","核心城 · 全尺寸")!=null and control(panel,"Label","边境城 · 全尺寸")!=null)
-	assert(control(panel,"Label","小图 2 方 32 块   /   中图 3 方 49 块   /   大图 4 方 65 块")!=null)
+	# The map totals moved to the tab hint. Habitat restrictions follow selection.
+	assert(control(panel,"Button","中立").tooltip_text=="小图 2 方 34 块   /   中图 3 方 52 块   /   大图 4 方 69 块")
 	var seen=[]
 	for site in atlas.db.site_defs:
 		assert(control(panel,"Label",site.name)!=null)
@@ -69,11 +68,18 @@ func check():
 			assert(button.get_child(0).texture==game.portraits.cache[code].get_texture())
 			button.pressed.emit()
 			assert(atlas.current==code and control(panel,"Label",u.name)!=null)
-			assert(control(panel,"Label",u.skill)!=null and control(panel,"Label",u.behavior)!=null)
+			for part in u.skill.split("｜"):
+				assert(control(panel,"Label",part.strip_edges())!=null)
+			assert(control(panel,"Label",u.behavior)!=null)
+			var habitat="中图和大图限定" if code=="N11" else ("核心城 · 全尺寸" if site.name=="草原" else "边境城 · 全尺寸")
+			assert(control(panel,"Label",habitat)!=null and control(panel,"Label","布阵建议")!=null)
 			assert(u.next=="" and control(panel,"Label","晋升路线")==null)
 			if code=="N11":
 				assert(u.tier==5 and u.count==1 and u.price==540)
 				assert(control(panel,"Label","龙巢    /    每方限有一条")!=null)
+			assert(game.field.models.used.is_empty())
+			control(panel,"Button","动作预览").pressed.emit()
+			assert(atlas.gallery and atlas.current==code)
 			assert(game.field.models.used.size()==1 and game.field.models.used[0].code==code)
 			assert(not game.field.models.manifest[code].has("alias"))
 			var model=game.field.models.used[0].node
@@ -89,6 +95,8 @@ func check():
 				game._process(.1)
 				assert(game.field.models.used[0].player.current_animation==atlas.CLIPS[i])
 			atlas.toggle_count()
+			control(panel,"Button","返回介绍").pressed.emit()
+			assert(not atlas.gallery and atlas.current==code)
 			await process_frame
 	assert(seen.size()==11)
 	check_distribution(atlas)
