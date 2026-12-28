@@ -185,6 +185,11 @@ func make_ui():
 		if idx==4 or air: tier+=" · 不晋升"
 		if air: source+=" · 空军"
 		ui.label("%s    /    %s    /    %s    /    %s"%[current,source,tier,u.role],394,176,652,32,18,PALE)
+	if air:
+		# The atlas is shared by menus and campaigns. No hand count here.
+		var face=ui.card(u,null,406,232,132)
+		face.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		face.focus_mode=Control.FOCUS_NONE
 	ui.label("按住模型左右拖动可旋转",393,674 if field.OX_EDGE.has(current) else 657,654,31,15,MUTED)
 	ui.rect(440,710,560,5,Color("25435b"))
 	marker=ui.rect(440,708,4,9,GOLD)
