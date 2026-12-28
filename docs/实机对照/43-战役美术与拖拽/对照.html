@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>军团征战 · 美术对照 43</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080f1b;color:#f1e8d7;font:15px/1.6 "Microsoft YaHei",sans-serif}main{width:min(96%,1376px);margin:18px auto 32px}header,nav,.switch,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #645737;padding-bottom:12px}h1{font:700 28px KaiTi,serif;margin:0;color:#ffdc91}h1 span,footer{font:14px "Microsoft YaHei",sans-serif;color:#a5b9cb}nav{padding:14px 0;gap:5px}button,select{font:inherit;color:#bbcfe0;background:#152337;border:1px solid #34495e;border-radius:4px;padding:6px 14px;cursor:pointer}button:hover,select:hover{color:#ffedbd;border-color:#b89654}button[aria-pressed=true]{border-color:#eac47b;background:#194062;color:#fff0c6}button:focus-visible,select:focus-visible{outline:2px solid #6ee0ed}button:disabled{opacity:.4;cursor:default}figure{margin:0;position:relative;background:#0b1d30;display:flex;justify-content:center;border:1px solid #695531}img{display:block;max-width:100%;width:auto;height:auto;max-height:calc(100dvh - 231px);min-height:220px;object-fit:contain}a{color:#92dfef}section{display:flex;align-items:center;gap:20px;padding:13px 0}strong{font-size:19px;white-space:nowrap;color:#ffe0a3}p{margin:0;color:#bbcede}footer{justify-content:space-between;line-height:1.5}#count{color:#efcb86;font-variant-numeric:tabular-nums}#origins{font-size:13px;color:#b5c1d1}img[hidden]{display:none}@media(max-width:760px){img{min-height:0;max-height:unset;width:100%}main{width:96%}section{display:block}header{gap:8px}nav{flex-wrap:nowrap;overflow:auto}button{white-space:nowrap;font-size:13px;padding:5px 9px}h1 span{display:none}}
+</style>
+<main>
+<header><h1>军团征战 <span> ／ 图 43　战役美术对照</span></h1>
+<div class="switch"><span id="count"></span><button id="old">试玩原图</button><button id="now">优化版</button><a id="open" target="_blank" rel="noopener">查看原尺寸 ↗</a></div></header>
+<nav aria-label="选择场景"></nav>
+<figure><img id="shot" alt="军团拖动演示"></figure>
+<section aria-live="polite"><strong id="title"></strong><p id="copy"></p></section>
+<footer><span id="origins"></span><span>← → 换场景　空格切换前后</span></footer>
+</main>
+<script>
+const scenes=[
+["拖动演示","军团拖动.webp","","王家猎手 · 7 人","按住 D2，经过 B5 空格、C4 友军和敌区，再回到 B5 松手。动图由实际拖动取帧组成，关键落点延长停留。"],
+["分类徽章","01-卡牌徽章.png","","左上角看职业","魔法用紫色法杖，飞行用青色羽翼，骑行用金色马头。飞行坐骑保留两枚。上排看细节，下排对照手牌大小。"],
+["移到空格","03-移到空格.png","原-拖动.png","D2 → B5","原格保留金边和提起标记。青色箭头指向落点，格内用实际存活人数显示队形。"],
+["交换站位","04-交换站位.png","原-换位.png","D2 ⇄ C4","经过铁壁剑士时出现双向金箭头。卡片写出换位，底栏显示对方兵种。"],
+["禁止放置","05-敌区禁放.png","","红色禁标","敌区、过渡列、国王进入备战位均说明原因。移出棋盘或按 Esc 取消。"],
+["布阵手牌","06-四种手牌.png","原-手牌.png","四种牌 · 共五张","同名叠张，四种同时显示。第五种起保留横翻。图中可直接看见萨满和两张逐风刀舞者。"],
+["拖牌部署","13-手牌拖入.png","","手牌 → B4","拖手牌仍从抬起的卡面出发。拖已有兵团则从原格出发，两种操作不混用。"],
+["招募","07-招募.png","原-招募.png","白枫谷 · Ⅳ 阶","同一存档的十二种商品。余额与税收分行，骑士整条路线用马头。新版城墙、等级与商店点位来自 v05.17。"],
+["骑兵详情","08-骑士详情.png","","金鬃骑士","小卡和详情大牌使用同一枚徽章，阶级、持有数量、价格仍可见。"],
+["魔法商店","09-魔法商店.png","","十种消耗牌","整排统一用法杖区分类别。原有的单兵、范围和连锁等目标类型仍保留在卡面上。"],
+["选王","10-选王.png","原-选王.png","盾冠王 · 小型","开局四团固定显示在下沿，城堡上方不再遮盖灰色文字框。新版有独立试玩存档，继续战役可用。"],
+["首占结算","11-首占结算预览.png","原-首占结算.png","铁桥镇 · 静态预览","使用原战场截图和真实战报渲染新面板。首占奖励只预告，原结算成功后才入手。"],
+["战役胜利","12-战役胜利.png","原-战役胜利.png","沉骨渡 · 第六轮","战役结算显示所选国王、四种幸存军团的标准卡面和原有统计。牌面人数为标准编制。"]
+];
+const $=id=>document.getElementById(id);
+let i=0,before=false;
+const buttons=scenes.map((item,j)=>{const b=document.createElement("button");b.textContent=item[0];b.onclick=()=>show(j);document.querySelector("nav").append(b);return b});
+function show(n,prior=false){
+i=(n+scenes.length)%scenes.length;
+const [name,after,old,title,desc]=scenes[i];
+before=Boolean(prior&&old);
+$("old").disabled=!old;
+$("old").setAttribute("aria-pressed",String(before));
+$("now").setAttribute("aria-pressed",String(!before));
+buttons.forEach((b,j)=>b.setAttribute("aria-pressed",String(j===i)));
+$("count").textContent=String(i+1).padStart(2,'0')+" / "+scenes.length;
+$("shot").src=$("open").href=before?old:after;
+$("shot").alt=name+(before?"试玩原图":"优化版");
+$("title").textContent=title;$("copy").textContent=desc;
+$("origins").textContent=(before?"试玩原图　Demo05 空军卡图版":"独立美术分支　基于 v05.17")+"　·　1152 × 720";
+}
+$("old").onclick=()=>show(i,true);$("now").onclick=()=>show(i);
+document.addEventListener("keydown",e=>{
+if(e.ctrlKey||e.metaKey||e.altKey)return;
+if(e.key==="ArrowRight")show(i+1);
+if(e.key==="ArrowLeft")show(i-1);
+if(e.code==="Space"&&scenes[i][2]){e.preventDefault();show(i,!before)}
+});
+show(0);
+</script>
+</html>

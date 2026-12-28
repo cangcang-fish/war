@@ -244,11 +244,12 @@ func _cell_index(value: float) -> int:
 	var edge = roundi(value)
 	return edge if absf(value-edge)<.000004 else floori(value)
 
-func set_preview(board,code: String,slot: int):
+func set_preview(board,code: String,slot: int,survivors: int=-1):
 	if code == "" or not board.legal(slot) or board.owner(slot)>=0:
 		preview.hide()
 		return
-	preview.place(code,int(board.db.units[code].count),_origin(slot),detailed,board,0)
+	var count=survivors if survivors>=0 else int(board.db.units[code].count)
+	preview.place(code,count,_origin(slot),detailed,board,0)
 
 func summon(slot: int):
 	if show_effects: overlay.flash(_origin(slot)+Vector2(.5,.5))

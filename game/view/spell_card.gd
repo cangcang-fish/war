@@ -3,6 +3,7 @@ extends Button
 # 图 39. The illustration, crest and frame are the artist's unlettered face.
 const Spells=preload("../core/spells.gd")
 const Art=preload("regalia.gd")
+const Marks=preload("card_marks.gd")
 static var textures={}
 var data
 var ui
@@ -52,7 +53,12 @@ func _draw():
 	if priced and (marked or hot):
 		Art.plate(self,Rect2(Vector2.ZERO,size).grow(6),Color("4d365e") if marked else Color("353555"),Color("27233c"),Art.SUN if marked else Color(data.color),8)
 	var texture=artwork(data.id)
-	if texture: draw_texture_rect(texture,box,false)
+	if texture:
+		draw_texture_rect(texture,box,false)
+		# Bridge the printed gold divider through the title with its neighbouring gradient.
+		var w=texture.get_width()
+		draw_texture_rect_region(texture,Rect2(box.size.x*.48,box.size.x*.907,box.size.x*.04,box.size.x*.159),Rect2(w*.44,w*.907,w*.04,w*.159))
+	Marks.paint(self,box.size.x,Marks.MAGIC,true)
 	_caption(data.kind,293,150,28,Color(data.color),ui.bold)
 	_caption(data.name,356,253,37,Art.SUN,ui.title_weight)
 	_caption(data.short,433,284,29,ui.PALE,ui.bold)
