@@ -15,19 +15,20 @@ var full_capacity=0
 var center_x=0.
 var compact=false
 var open_card
+var layout:Dictionary
 
 # Keep the pressed button alive throughout the transition into deployment.
 func set_compact(value:bool):
 	if compact==value: return
 	compact=value
 	open_card=null
-	step=112 if compact else 157
-	full_capacity=3 if compact else 2
-	center_x=720. if compact else 511.
-	position.y=788 if compact else 692
+	step=112 if compact else layout.step
+	full_capacity=3 if compact else layout.capacity
+	center_x=720. if compact else layout.center
+	position.y=788 if compact else layout.top
 	size.y=112 if compact else 196
 	for node in nodes.values():
-		node.size=Vector2(108,151.2) if compact else Vector2(141,197.4)
+		node.size=Vector2(108,151.2) if compact else Vector2(step-16,(step-16)*1.4)
 		node.folded=compact
 		node.queue_redraw()
 	if previous:
@@ -55,6 +56,7 @@ func build(hud,db,hand,count,spacing,start,drag=Callable()):
 	full_capacity=count
 	center_x=position.x+size.x*.5
 	step=spacing
+	layout={capacity=count,step=step,center=center_x,top=position.y,deployment=drag.is_valid()}
 	mouse_filter=MOUSE_FILTER_STOP
 	for id in hand:
 		if hand[id]<=0: continue
@@ -64,7 +66,7 @@ func build(hud,db,hand,count,spacing,start,drag=Callable()):
 		else: node.mouse_default_cursor_shape=CURSOR_ARROW
 		node.mouse_filter=MOUSE_FILTER_PASS
 		nodes[id]=node
-	if nodes.size()>=count:
+	if nodes.size()>=count or (layout.deployment and nodes.size()>=3):
 		previous=hud.action("‹",-25,77,24,44,shift.bind(-1),"plain","",20,self)
 		next=hud.action("›",size.x+1,77,24,44,shift.bind(1),"plain","",20,self)
 		page=hud.label("",0,-17,size.x,17,12,hud.SUN,1,self)
@@ -78,7 +80,8 @@ func build(hud,db,hand,count,spacing,start,drag=Callable()):
 func resize_strip():
 	# A panel can be detached and awaiting deletion during a window resize.
 	if not is_inside_tree(): return
-	capacity=full_capacity-1 if get_window().size.x<1050 else full_capacity
+	# Battle HUD always has at least 1440 logical units, even in smaller windows.
+	capacity=full_capacity-1 if not layout.deployment and get_window().size.x<1050 else full_capacity
 	if compact: capacity=mini(capacity,maxi(nodes.size(),1))
 	size.x=step*capacity-(4 if compact else 16)
 	position.x=center_x-size.x*.5

@@ -1,6 +1,8 @@
 extends Button
 # Card composition uses the supplied 360 x 504 design grid, independent of HUD scale.
 const Deco=preload("regalia.gd")
+const Marks=preload("card_marks.gd")
+var marks=0
 const PAPER=Color("fff4d8")
 const SUN=Color("ffe8ae")
 const AQUA=Color("75faff")
@@ -31,6 +33,7 @@ static func artwork(code):
 
 func configure(data,count,body,digits):
 	unit=data
+	marks=Marks.for_unit(unit)
 	stock=count
 	bold=body
 	numbers=digits
@@ -51,7 +54,7 @@ static func skill_text(data):
 	return data.skill
 
 func restore_tooltip():
-	var role="空军 · "+unit.role if unit.get("airborne",false) else unit.role
+	var role=(Marks.describe(marks)+" · " if marks else "")+unit.role
 	tooltip_text="%s　%s\n%s\n%s"%[unit.name,role,unit.behavior,skill_text(unit)]
 
 func lettering(value,x,y,px,width,color,font):
@@ -77,6 +80,7 @@ func _draw():
 			Deco.plate(self,Rect2(box.position*s,box.size*s),Color("17293e"),Deco.INK,Deco.GOLD,4,1)
 		draw_line(Vector2(32,407)*s,Vector2(328,407)*s,Deco.GOLD,1)
 	lettering(["","I","II","III","IV","V"][int(unit.tier)],48,53,40,56,PAPER,numbers)
+	Marks.paint(self,size.x,marks)
 	if stock!=null: lettering("×"+str(int(stock)),309,53,36,65,PAPER,bold)
 	if folded:
 		Deco.plate(self,Rect2(-1,80,size.x+2,33),Color("122137f7"),Deco.INK,Deco.GOLD,4,1)

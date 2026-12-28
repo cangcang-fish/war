@@ -8,6 +8,8 @@ const Guide=preload("view/field_guide.gd")
 const Continent=preload("view/continent.gd")
 const TurnWatch=preload("view/turn_watch.gd")
 const Deploy=preload("view/deploy.gd")
+const FormationDrag=preload("view/formation_drag.gd")
+const Outcome=preload("view/outcome.gd")
 const HandStrip=preload("view/hand_strip.gd")
 const Recruitment=preload("view/recruitment.gd")
 const FrontHUD=preload("view/front_hud.gd")
@@ -60,6 +62,7 @@ var origin=-1
 var hover=-1
 var expected=-1
 var marker
+var formation_drag
 var battle_hand
 var grid_labels: Control
 var view_mode=0
@@ -293,8 +296,9 @@ func battle_ui():
 	marker=Deploy.new()
 	ui.place(marker,0,0,1440,900)
 	marker.hide()
-	result=ui.text("",507,303,426,87,27,HUD.SUN,1,null,"title")
-	result.add_theme_stylebox_override("normal",ui.frame(Color("0c1927ee"),GOLD))
+	formation_drag=ui.place(FormationDrag.new(),0,0,1440,900)
+	result=ui.place(Control.new(),467,0,506,391)
+	result.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	result.hide()
 	refresh_battle()
 
@@ -406,7 +410,7 @@ func battle_footer():
 		if king_group:
 			ui.rect(171,803,132,12,INK)
 			king_meter=ui.rect(173,805,128,8,Color("63d3aa"),Color.TRANSPARENT,0)
-			ui.label("国王锁格",171,827,152,31,15,MUTED,0)
+			ui.label("战中锁格" if b.running else "国王不能备战",171,827,152,31,15,MUTED,0)
 		else:
 			portrait.modulate=Color("777c8a")
 			king_hp.text="未参战"
@@ -416,19 +420,32 @@ func battle_footer():
 		ui.text("演武训练",126,725,185,50,23,HUD.SUN,0,null,"title")
 		ui.label("独立阵容 · 不计战损",126,785,190,46,16,MUTED,0)
 	ui.rect(327,700,1,178,Color("4c647b"),Color.TRANSPARENT,0)
-	battle_hand=ui.place(HandStrip.new(),362,692,298,196)
-	battle_hand.build(ui,b.db,b.hand,2,157,hand_index,start_drag)
 	var count=0
-	for n in b.hand.values(): count+=n
-	ui.icon("cards",719,731,.84)
-	ui.text("手牌   %d 张"%count,746,709,207,44,19,HUD.PALE,0)
-	hint=ui.text("",700,752,257,91,16,HUD.AQUA,0)
+	var kinds=0
+	for n in b.hand.values():
+		count+=n
+		if n>0: kinds+=1
+	var expanded=kinds>=3
+	var capacity=clampi(kinds,2,4)
+	var spacing=132 if capacity==4 else 157
+	var width=capacity*spacing-16
+	battle_hand=ui.place(HandStrip.new(),(618-width*.5) if expanded else 362,710 if capacity==4 else 692,width,196)
+	battle_hand.build(ui,b.db,b.hand,capacity,spacing,hand_index,start_drag)
+	var detail_x=907 if expanded else 700
+	ui.icon("cards",detail_x+17,712 if expanded else 731,.84)
+	ui.text("手牌   %d 张"%count,detail_x+41,690 if expanded else 709,151,44,19,HUD.PALE,0)
+	hint=ui.text("",detail_x,731 if expanded else 752,259,91,16,HUD.AQUA,0)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_constant_override("line_spacing",0)
-	subhint=ui.label("",700,844,264,39,14,MUTED,0)
-	ui.action("行军手册  F1",970,706,187,43,show_guide,"plain","book",16)
-	ui.action("兵种图鉴",970,759,187,43,open_atlas)
-	air_hint=ui.label("",960,808,206,52,15,HUD.ICE)
+	subhint=ui.label("",detail_x,812 if expanded else 844,264,32,14,MUTED,0)
+	if expanded:
+		ui.action("手册 F1",906,846,119,38,show_guide,"plain","book",15)
+		ui.action("兵种图鉴",1032,846,131,38,open_atlas,"plain","",15)
+		air_hint=ui.label("",1051,683,134,55,12,HUD.ICE)
+	else:
+		ui.action("行军手册  F1",970,706,187,43,show_guide,"plain","book",16)
+		ui.action("兵种图鉴",970,759,187,43,open_atlas)
+		air_hint=ui.label("",960,808,206,52,15,HUD.ICE)
 	if not b.running:
 		ui.action("开 战",1189,706,224,83,begin,"gold","swords",24)
 		if not training:
@@ -483,7 +500,9 @@ func cover_text():
 	return "\n".join(lines) if lines else "顶栏颜色表示剩余兵力"
 
 func update_info():
-	if not b.running: air_hint.text=cover_text()
+	if not b.running:
+		air_hint.text=cover_text()
+		if battle_hand.full_capacity>=3 and air_hint.text=="顶栏颜色表示剩余兵力": air_hint.text=""
 	pause_btn.text="继续" if b.paused else "暂停"
 	pause_btn.disabled=not b.running or b.winner>=0
 	info.text="布 阵" if not b.running else ("结 束" if b.winner>=0 else ("暂 停" if b.paused else "交 战"))
@@ -532,7 +551,7 @@ func update_observation():
 	if g:
 		var u=b.db.units[g.code]
 		var advance=""
-		if g.kind=="king": advance="国王锁格"
+		if g.kind=="king": advance="战中锁格" if b.running else "国王不能备战"
 		elif g.kind=="fixed": advance="固定守军"
 		elif u.race=="中立": advance="不晋升"
 		elif u.next=="": advance="满阶"
@@ -540,7 +559,7 @@ func update_observation():
 		hint.text="%s  ·  %s  %d/%d 人\n生命 %d/%d   %s\n%s"%[slot_name(observed),u.name,g.live,u.count,remaining_hp(g),u.hp*u.count,advance,u.get("skill_rule",u.skill)]
 		hint.add_theme_font_size_override("font_size",13 if hint.text.length()>60 else 14)
 		subhint.text=""
-		hint.size.y=127
+		hint.size.y=111 if battle_hand.full_capacity>=3 else 127
 	else:
 		hint.add_theme_font_size_override("font_size",16)
 		hint.size.y=91
@@ -595,8 +614,7 @@ func refresh_battle():
 	if not field.front:
 		for k in labels: update_tag(k,b.slots.get(k),plan)
 	if b.winner>=0 and not result.visible:
-		result.text=["我方胜利","敌军胜利","双方同灭"][b.winner]+"     %.1f 秒"%(b.tick*b.dt)
-		result.show()
+		Outcome.show_battle(self,result)
 		field.highlight=-1
 		if b.dragging: cancel_drag()
 		if aiming(): spell_hand.cancel()
@@ -607,7 +625,7 @@ func begin():
 	if b.begin(): battle_ui()
 	else: hint.text="至少部署一个普通军团才能开战"
 
-func start_drag(code):
+func start_drag(code,at=Vector2.ZERO):
 	if b.winner>=0 or b.dragging or aiming(): return
 	b.dragging=true
 	card=code
@@ -623,6 +641,9 @@ func start_drag(code):
 		raised=battle_hand.lift(code)
 		ui.panel.move_child(marker,-1)
 		position_card()
+	else:
+		var group=b.slots[origin]
+		formation_drag.lift(ui,group,b.db.units[group.code],field.cell_corners(origin),at)
 	hint.size.y=91
 	hint.add_theme_font_size_override("font_size",17)
 	update_drag_hint()
@@ -656,9 +677,46 @@ func target_state():
 	if hover>=48 or not b.running or b.slots[hover].kind=="king": return "invalid"
 	return "replace"
 
+func formation_hint(state):
+	var group=b.slots[origin]
+	var at_origin=hover==origin
+	var valid=state=="move" and not at_origin
+	var swap=valid and expected>=0
+	var action="origin" if at_origin else ("invalid" if not valid else ("swap" if swap else "move"))
+	var route=slot_name(origin)
+	var caption="拖至己方格位"
+	var prompt="拖动军团，松手落位"
+	var corners=PackedVector2Array()
+	var center=Vector2.ZERO
+	if hover>=0:
+		corners=field.cell_corners(hover)
+		center=ui.cell_center(hover)
+	if valid:
+		route+=(" ⇄ " if swap else " → ")+slot_name(hover)
+		caption=route+("  换位" if swap else ("  备战" if hover>=48 else "  移动"))
+		prompt="与%s换位"%b.db.units[b.slots[hover].code].name if swap else "松手移至"+slot_name(hover)
+	elif not at_origin:
+		if state=="stale": caption="目标已变化"
+		elif hover<0: caption="松手取消"
+		elif b.legal(hover): caption="国王不能备战"
+		elif hover%8==4: caption="过渡列不可放置"
+		else: caption="敌区不可放置"
+		prompt="松手返回"+route
+	else: caption=route+"  已选中"
+	hint.text=prompt
+	hint.add_theme_color_override("font_color",FormationDrag.SWAP if swap else (PINK if action=="invalid" else HUD.AQUA))
+	subhint.text="Esc  取消"
+	field.highlight=-1
+	marker.hide()
+	field.set_preview(b,group.code if valid and not swap else "",hover,group.live)
+	formation_drag.aim(center,corners,action,caption)
+
 func update_drag_hint():
 	var state=target_state()
-	var valid=state in ["move","replace","empty"]
+	if card=="":
+		formation_hint(state)
+		return
+	var valid=state in ["replace","empty"]
 	field.highlight=expected if valid else -1
 	marker.visible=valid or state=="invalid"
 	field.set_preview(b,card if state=="empty" else "",hover)
@@ -673,18 +731,16 @@ func update_drag_hint():
 		hint.text="目标已变化  ·  移开后重新选择" if state=="stale" else "拖至己方格位，松手部署"
 		return
 	position_card()
-	var tail=raised.position+Vector2(raised.size.x/2,0) if card!="" else ui.cell_center(origin)
+	var tail=raised.position+Vector2(raised.size.x/2,0)
 	marker.update_target(tail,ui.cell_center(hover),field.cell_corners(hover),state)
 	var g=b.slots.get(hover)
 	var action=""
 	match state:
 		"invalid":
 			if not b.legal(hover): action="过渡列不可部署" if hover%8==4 else "不能在敌区部署"
-			elif card=="": action="国王不能进入备战位"
 			elif hover>=48: action="备战位已占用"
 			elif g.kind=="king": action="国王位置锁定"
 			else: action="布阵时请先移开原军团"
-		"move": action="松手调整阵形"
 		"replace":
 			action="替换 %s\n剩余 %d 人，生命 %d"%[b.db.units[g.code].name,g.live,remaining_hp(g)]
 			subhint.text="旧团战后移除    Esc 取消"
@@ -697,6 +753,7 @@ func update_drag_hint():
 
 func cancel_drag():
 	b.dragging=false
+	formation_drag.clear()
 	if is_instance_valid(raised):
 		raised.hide()
 		raised.queue_free()
@@ -792,19 +849,26 @@ func _input(event):
 		if event.keycode==KEY_ESCAPE and field.front and front_hud.actions.visible: front_hud._menu()
 		if event.keycode==KEY_ESCAPE and b.dragging: release_pointer()
 	if event is InputEventMouseMotion:
-		if b.dragging: point(ui.slot_at(event.position-ui.panel.position))
+		if b.dragging:
+			if card=="": formation_drag.follow(event.position-ui.panel.position)
+			point(ui.slot_at(event.position-ui.panel.position))
 		elif b.winner<0 and not field.front: observe(ui.slot_at(event.position-ui.panel.position))
 	if not event is InputEventMouseButton or event.button_index!=MOUSE_BUTTON_LEFT: return
 	var k=ui.slot_at(event.position-ui.panel.position)
 	if event.pressed:
-		if not b.running and b.legal(k) and b.slots.has(k):
+		if not b.running and b.winner<0 and not b.dragging and b.legal(k) and b.slots.has(k):
 			origin=k
-			start_drag("")
+			start_drag("",event.position-ui.panel.position)
 			point(k)
 	elif b.dragging:
 		point(k)
 		var moving=card==""
 		var state=target_state()
+		var other=origin if moving and expected>=0 else -1
+		if moving and k==origin:
+			cancel_drag()
+			observe(k)
+			return
 		var ok=false
 		if state=="move": ok=b.swap(origin,k)
 		elif state in ["empty","replace"]: ok=b.drop(card,k,expected)
@@ -812,6 +876,8 @@ func _input(event):
 			get_viewport().set_input_as_handled()
 			hand_index=battle_hand.offset
 			battle_ui()
+			if moving:
+				formation_drag.land(field.cell_corners(k),field.cell_corners(other) if other>=0 else PackedVector2Array())
 			if not moving and (not b.running or (k>=48 and b.slots.has(k))): field.summon(k)
 		else:
 			# Leave the original button alive to release mouse capture.
@@ -832,6 +898,9 @@ func window_changed():
 			shade.size=map_view.size
 		position_popup()
 	elif mode=="battle" and b.dragging and is_instance_valid(marker) and marker.is_inside_tree():
+		if card=="":
+			formation_drag.reproject(field.cell_corners(origin))
+			formation_drag.follow(ui.panel.get_local_mouse_position())
 		point(ui.slot_at(ui.panel.get_local_mouse_position()))
 		update_drag_hint()
 
@@ -873,7 +942,7 @@ func _process(delta):
 	if b.dragging:
 		position_card()
 		if marker.visible:
-			marker.update_target(raised.position+Vector2(raised.size.x/2,0) if card!="" else ui.cell_center(origin),ui.cell_center(hover),field.cell_corners(hover),target_state())
+			marker.update_target(raised.position+Vector2(raised.size.x/2,0),ui.cell_center(hover),field.cell_corners(hover),target_state())
 	var rate=0.5 if aiming() and not b.paused and b.winner<0 else b.rate()
 	if rate>0.0:
 		# A slow frame can leave complete steps in the accumulator. Pause
@@ -1027,24 +1096,7 @@ func proceed():
 	if w.ended>=0:
 		ui.clean()
 		mode="end"
-		ui.rect(0,0,1440,900,INK)
-		var won=w.ended==w.player
-		var color=HUD.SUN if won else PINK
-		var history=w.parties[w.player].ledger
-		var box=ui.art("frame",275,154,890,592)
-		ui.icon("crown" if won else "banner",445,77,1.85,color,box)
-		ui.text("战役胜利" if won else "王国覆灭",0,115,890,80,50,color,1,box,"title")
-		ui.label("其他王国已全部出局" if won else "我方已失去最后一座城池",0,201,890,42,20,HUD.PALE,1,box)
-		ui.rect(82,268,726,1,Color("b99353"),Color.TRANSPARENT,0,box)
-		var stats=[w.cycle,w.lands(w.player).size(),history.conquests,history.holds,history.supply]
-		for i in stats.size():
-			var x=70+150*i
-			ui.label(["战役轮数","现有城池","攻城胜次","守城胜次","补给耗金"][i],x,290,150,34,17,MUTED,1,box)
-			ui.text(str(stats[i]),x,326,150,52,31,HUD.SUN,1,box,"number")
-		ui.rect(82,402,726,1,Color("b99353"),Color.TRANSPARENT,0,box)
-		var report=not w.last_report.is_empty()
-		if report: ui.action("最后一战",193,462,233,60,show_report,"plain","",20,box)
-		ui.action("返回选王",464 if report else 329,462,233,60,menu,"gold","",20,box)
+		Outcome.campaign(self)
 	elif w.turn==w.player:
 		selected=w.parties[w.player].king
 		tab=-1
@@ -1245,8 +1297,14 @@ func map_ui():
 	var warning=w.last_save_error if w.last_save_error!="" else notice_text
 	if warning=="" and p.counter>=0: warning="仅可反攻"+w.cities[p.counter].name+"，放弃或失利将退出战役"
 	if warning!="":
-		var banner=ui.art("tag",200,82,704,42,PINK if w.last_save_error!="" else GOLD)
-		ui.label(warning,9,1,686,40,16,HUD.PALE,1,banner)
+		var banner_width=clampf(ui.font.get_string_size(warning,0,-1,16).x+54,322,704)
+		var crown=map_view.crown_rect()
+		crown.position+=map_view.position
+		var bx=720-banner_width*.5
+		if crown.grow(8).intersects(Rect2(bx,82,banner_width,42)):
+			bx=32 if crown.get_center().x>=720 else 1408-banner_width
+		var banner=ui.art("tag",bx,82,banner_width,42,PINK if w.last_save_error!="" else GOLD)
+		ui.label(warning,9,1,banner_width-18,40,16,HUD.PALE,1,banner)
 		if w.last_save_error=="" and p.counter<0:
 			var tween=banner.create_tween()
 			tween.tween_interval(2.0)
@@ -1266,10 +1324,10 @@ func map_header(p):
 	ui.label("第",180,14,30,43,17,MUTED)
 	ui.text(str(w.cycle),210,8,62,52,28,GOLD,1,null,"number")
 	ui.label("轮",273,14,30,43,17,MUTED)
-	ui.icon("coin",357,36,1.06)
-	ui.text(str(p.gold),376,13,83,45,24 if p.gold<10000 else 19,GOLD,0,null,"number")
+	ui.icon("coin",350,34,1.06)
+	ui.text("%d"%p.gold,374,3,117,35,25 if p.gold<100000 else 21,HUD.SUN,0,null,"number")
 	var income=int(p.get("tax_base",0))+int(p.get("tax_lands",0))
-	ui.label("-%d"%purchase_cost if purchase!="" else "+%d"%income,431 if p.gold<1000 else 449,15,62 if p.gold<1000 else 47,43,15 if p.gold<1000 else 13,PINK if purchase!="" else Color("7dedbd"))
+	ui.label("购入  −%d"%purchase_cost if purchase!="" else "税收  +%d"%income,374,38,119,25,15,PINK if purchase!="" else Color("7dedbd"),0)
 	ui.icon("ap",537,35,.96,ICE)
 	ui.text(str(p.ap),558,14,36,43,21,HUD.PALE,1,null,"number")
 	ui.label("/  %d"%w.cfg.ap,597,14,47,43,18,MUTED)
@@ -1318,7 +1376,7 @@ func map_footer(p):
 	ui.rect(404,698,1,179,Color("4c647b"),Color.TRANSPARENT,0)
 	ui.icon("cards",435,757,.81)
 	ui.text("手牌",454,740,64,36,18,HUD.SUN)
-	ui.text(str(w.cards(p)),412,789,69,51,30,HUD.PALE,1,null,"number")
+	ui.text("%d"%w.cards(p),412,789,69,51,30,HUD.PALE,1,null,"number")
 	ui.label("张",479,791,27,46,16,MUTED)
 	map_hand=ui.place(HandStrip.new(),540,691,446,194)
 	map_hand.build(ui,w.db,p.hand,3,154,map_offset)
@@ -2013,7 +2071,8 @@ func show_ledger():
 			var y=195+i*71
 			ui.rect(x,y,626,69,Color("142638") if i%2==0 else Color("183043"))
 			ui.label(table[i][0],x+25,y,372,68,22,HUD.PALE,0)
-			ui.label(str(table[i][1]),x+388,y,209,68,24,GOLD if i==7 else ICE,2)
+			var amount=table[i][1]
+			ui.label(str(amount) if amount is String else "%d"%amount,x+388,y,209,68,24,GOLD if i==7 else ICE,2)
 	ui.label("收入按回合开始时的领地结算。旧版存档从首次载入时起记账。",82,771,1220,54,18,MUTED,0)
 
 func show_report():

@@ -2,6 +2,7 @@ extends Control
 
 const Isles=preload("kingdom_isles.gd")
 const Art=preload("regalia.gd")
+const Face=preload("card_face.gd")
 const GOLD=Color("f3cd83")
 const SUN=Color("ffe8af")
 const DIM=Color("adbfcb")
@@ -12,6 +13,7 @@ const RESUME=Rect2(69,752,310,68)
 const TRAIN=Rect2(58,852,153,56)
 const ATLAS=Rect2(218,852,176,56)
 const GUIDE=Rect2(1367,52,172,43)
+const LINEUP=Rect2(480,891,1069,79)
 var stage=Isles.new()
 var app
 var ui
@@ -53,13 +55,19 @@ func build(game):
 		view.texture=layer.get_texture()
 		view.show_behind_parent=true
 		add_child(view)
-	var world=app.w.db.world
+	# A resumed save can use an older unit profile. Preview what new_game will load.
+	var roster=app.w.db
+	if roster.profile!=app.default_preset: roster=preload("../core/catalog.gd").new(app.default_preset)
+	var world=roster.world
 	for i in 4:
 		var code=Isles.CODES[i]
 		var side=world.codes.find(code)
-		var king=app.w.db.units[code+"K"]
+		var king=roster.units[code+"K"]
 		var pt=Isles.center(i)+Vector2(-95,105)
-		kings.append({side=side,race=world.races[side],title=king.name,face=pt,plate=Rect2(pt+Vector2(-12,-34),Vector2(244,68)),tip=king.skill+" · "+king.behavior+"\n开局随军为四种本族一级兵。每回合 4 点行动力，行军消耗 1 点，攻城消耗 2 点。"})
+		var army=[]
+		for u in roster.units.values():
+			if u.tier==1 and u.id[0]==code: army.append(u)
+		kings.append({side=side,race=world.races[side],title=king.name,face=pt,plate=Rect2(pt+Vector2(-12,-34),Vector2(244,68)),army=army,behavior=king.behavior})
 		var face=TextureRect.new()
 		face.mouse_filter=MOUSE_FILTER_IGNORE
 		face.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
@@ -93,7 +101,7 @@ func select_scale(players):
 	queue_redraw()
 
 func _pick(p:Vector2)->int:
-	if p.x<437 or GUIDE.has_point(p) or Rect2(827,48,379,59).has_point(p): return -1
+	if p.x<437 or GUIDE.has_point(p) or LINEUP.has_point(p) or Rect2(827,48,379,59).has_point(p): return -1
 	for i in 4:
 		var k=kings[i]
 		if p.distance_to(k.face)<=61 or k.plate.has_point(p): return i
@@ -103,10 +111,6 @@ func _pick(p:Vector2)->int:
 		if ((v+Vector2(0,36))/Vector2(143,129)).length()<1 or Rect2(-9,-199,54,61).has_point(v): return i
 	var hit=stage.plot(p)
 	return int(hit.y) if hit.x>=0 and hit.y<4 else -1
-
-func _get_tooltip(p):
-	var i=_pick(p)
-	return kings[i].tip if i>=0 else ""
 
 func highlight(i):
 	if hot==i: return
@@ -218,13 +222,41 @@ func _ornament():
 		_txt(ch,x,181,78,Color("c48238"),ui.title_weight)
 		_txt(ch,x,177,78,Color("ffda86"),ui.title_weight)
 
+func _lineup():
+	# Keep the preview on the water margin, outside all four castle hit areas.
+	var k=kings[hot]
+	var edge=TINT[hot]
+	Art.plate(self,LINEUP,BASE[hot].darkened(.39),Color("071224"),GOLD,8)
+	Art.emblem(self,"shield",Vector2(516,930),1.13,edge)
+	_txt("开局随军",590,917,21,SUN)
+	_txt("点击领地出征" if resume_button.disabled else "确认后出征",590,945,16,DIM,ui.font)
+	for i in k.army.size():
+		var u=k.army[i]
+		var x=677+i*216
+		draw_line(Vector2(x-12,907),Vector2(x-12,953),Color("dabe8057"))
+		var image=Face.artwork(u.id)
+		if image:
+			var w=image.get_width()
+			var box=Rect2(x,902,56,56)
+			draw_texture_rect_region(image,box,Rect2(w*.13,w*.14,w*.73,w*.73))
+			draw_rect(box,GOLD,false,1.7)
+		_txt(u.name,x+131,916,20,WHITE)
+		_txt("%d 人"%u.count,x+131,945,18,edge)
+	if not is_instance_valid(app.menu_message) or app.menu_message.text=="":
+		_txt("每轮 %d 点   ·   行军 1   ·   攻城 2"%app.w.turn_rules.ap,220,705,17,WHITE)
+
 func _draw():
 	if not current: return
 	for i in 4: _badge(i)
 	var dark=Color("0a1729f3")
 	Art.plate(self,Rect2(827,48,379,59),dark,dark,GOLD,8)
-	Art.emblem(self,"crown",Vector2(899,78),.98)
-	_txt("选择国王出征",1038,78,26,SUN)
+	if hot>=0:
+		Art.emblem(self,"crown",Vector2(859,78),.97,TINT[hot])
+		_txt(kings[hot].title,938,78,23,SUN)
+		_txt("目标 · "+kings[hot].behavior,1110,78,18,WHITE)
+	else:
+		Art.emblem(self,"crown",Vector2(899,78),.98)
+		_txt("选择国王出征",1038,78,26,SUN)
 	var hover=ui.panel.get_node("OpenGuide").is_hovered()
 	Art.plate(self,GUIDE,Color("243850") if hover else dark,dark,SUN if hover else Color("bf914d"))
 	Art.emblem(self,"book",Vector2(1394,75),.8,SUN)
@@ -251,3 +283,4 @@ func _draw():
 	_banner(RESUME,"继续战役","flag","Continue")
 	_banner(TRAIN,"演武场","swords","Exercise")
 	_banner(ATLAS,"军团图鉴","cards","Atlas")
+	if hot>=0: _lineup()

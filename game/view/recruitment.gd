@@ -37,10 +37,11 @@ class ShopCard extends "card_face.gd":
 				Deco.plate(self,Rect2(box.position*s,box.size*s),Color("17293e"),Deco.INK,Deco.GOLD,4,1)
 		if priced and (sold or shortfall>0):
 			draw_rect(Rect2(6*s,6*s,348*s,330*s),Color("051322a8") if sold else Color("07142676"))
-			var y=169 if sold else 247
-			draw_rect(Rect2(6*s,(y-44)*s,348*s,88*s),Color("111925ed") if sold else Color("301723ec"))
+			var y=277 if marks else (169 if sold else 247)
+			draw_rect(Rect2(6*s,(y-40)*s,348*s,80*s),Color("111925ed") if sold else Color("301723ec"))
 			lettering("本轮已售" if sold else "缺 %d 金"%shortfall,180,y,46,328,PAPER if sold else HUD.PINK,bold)
 		lettering(["","I","II","III","IV","V"][int(unit.tier)],48,53,42,60,PAPER,numbers)
+		Marks.paint(self,size.x,marks)
 		if stock>0: lettering("×%d"%stock,309,53,41,69,MINT,bold)
 		lettering(unit.name,180,375,44,268,PAPER,bold)
 		if not priced:
@@ -96,6 +97,9 @@ class StockStrip extends Control:
 					icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
 					var edge=61 if compact else 71
 					hud.place(icon,(node.size.x-edge)*.5,7,edge,edge,node)
+					var flags=HUD.CardFace.Marks.for_unit(u)
+					if flags:
+						icon.draw.connect(HUD.CardFace.Marks.paint.bind(icon,edge,flags))
 				if compact:
 					hud.text("×%d"%p.hand[id],1,70,node.size.x-2,27,16,MINT,1,node)
 				else:
@@ -184,7 +188,7 @@ func build(game,c,p):
 		tile.pressed.connect(_choose.bind(u.id))
 		tiles[u.id]=tile
 	ui.text("手牌",26,638,70,39,18,HUD.SUN,1,self)
-	ui.text(str(app.w.cards(p)),22,675,78,45,28,MINT,1,self,"number")
+	ui.text("%d"%app.w.cards(p),22,675,78,45,28,MINT,1,self,"number")
 	hand=ui.place(StockStrip.new(),114,643,divider-153,109,self)
 	hand.build(ui,app.w.db,p,wide,app.map_offset)
 	app.map_hand=hand
@@ -214,7 +218,7 @@ func _header(count,wide):
 	for i in 3:
 		ui.action(["守军","招募","驻防"][i],(451 if wide else 231)+i*86,22,80,44,app.select.bind(city.id,i),"on" if i==1 else "plain","",16,self)
 	ui.icon("coin",size.x-171,44,.97,HUD.GOLD,self)
-	ui.text(str(party.gold),size.x-152,16,80,55,24 if party.gold<10000 else 18,HUD.SUN,1,self,"number")
+	ui.text("%d"%party.gold,size.x-152,16,80,55,24 if party.gold<10000 else 18,HUD.SUN,1,self,"number")
 	ui.action("×",size.x-67,22,44,43,app.close_panel,"plain","",24,self)
 	ui.rect(16,82,size.x-32,1,Color("647389"),Color("647389"),0,self)
 
@@ -271,7 +275,7 @@ func _choose(code):
 	ui.label("手牌",43,471,46,35,15,HUD.MUTED,0,detail)
 	ui.text("%d → %d 张"%[tile.stock,tile.stock+1] if available else "%d 张"%tile.stock,89,471,138,35,17,MINT,2,detail)
 	ui.label("金币",43,507,46,35,15,HUD.MUTED,0,detail)
-	ui.text("%d → %d"%[party.gold,party.gold-u.price] if available else str(party.gold),85,507,142,35,16 if party.gold>9999 else 18,HUD.SUN,2,detail,"number")
+	ui.text("%d → %d"%[party.gold,party.gold-u.price] if available else "%d"%party.gold,85,507,142,35,16 if party.gold>9999 else 18,HUD.SUN,2,detail,"number")
 	var buy=ui.action("购买   %d"%u.price if available else reason,22,572,227,67,_buy.bind(code),"gold","",22,detail)
 	buy.disabled=not available
 	if u.tier==5: ui.label("本城每轮限购 1 团",10,640,251,23,14,HUD.MUTED,1,detail)
