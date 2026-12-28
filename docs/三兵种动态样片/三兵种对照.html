@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>军团征战 · 三兵种攻势演示</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 40% -20%,#202b40,#0b101a 70%);color:#eceff6;min-height:100vh;font:15px/1.6 "Microsoft YaHei",sans-serif;--accent:#ffb45d}main{margin:auto;width:min(95vw,1480px);padding:28px 12px}header,nav,footer,.line{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header,footer{justify-content:space-between}h1{font-weight:600;font-size:clamp(22px,2.5vw,34px);margin:0}small,.label{font:12px/1.7 ui-monospace,Consolas,monospace;letter-spacing:.14em;color:var(--accent)}a{color:#b4c9ee;text-underline-offset:4px}button{font:inherit;background:#121c2b;color:#dae4f7;border:1px solid #34415a;border-radius:8px;padding:8px 14px;cursor:pointer}button:hover{border-color:var(--accent)}button[aria-pressed=true]{color:#121822;background:var(--accent);border-color:var(--accent);font-weight:600}nav{margin:17px 0 22px}section{display:grid;grid-template-columns:minmax(0,1fr) 278px;gap:24px}article{min-width:0}video{background:#080e1b;aspect-ratio:16/9;width:100%;display:block;border-radius:10px;border:1px solid #34415a}.line{margin-top:12px}input{flex:1 1 85px;min-width:70px;accent-color:var(--accent)}output{font:14px ui-monospace,monospace}aside{border-left:1px solid #34415a;padding-left:24px}p{color:#b5bfd4;margin:.38em 0 1.4em}h2{margin:.1em 0 .52em;font-size:24px}b{color:#f8e1b9}footer{font-size:13px;color:#92a0b8;padding-top:20px;margin-top:24px;border-top:1px solid #2b3649}#speeds{margin-left:auto;display:flex;gap:6px}.switch{display:flex;flex-wrap:wrap;gap:5px}nav button{padding:10px 20px}aside button{width:100%;margin-bottom:16px}@media(max-width:980px){section{display:block}aside{margin-top:25px;border:0;padding:0}#speeds{margin:0}nav button{padding:7px 10px}main{padding:18px 0}}
+</style>
+<main><header><div><small>军团征战　/　角色美术试制　01</small><h1>武器、光照与攻击动作</h1></div><a href="三兵种攻击演示.mp4">播放完整合集 ↗</a></header>
+<nav id="units"><button>O84　开山斧卫</button><button>O15　风暴大萨满</button><button>U84　冥河执灯者</button></nav>
+<section><article>
+<video muted autoplay loop playsinline preload="auto" controls aria-label="兵种攻击动画"></video>
+<div class="line"><button id="toggle">暂停</button><input aria-label="逐帧查看" type=range id="scrub" min=0 value=0><output id="clock"></output></div>
+<div class="line"><div class="switch" id="takes"><button>新版近景</button><button>原材质对照</button><button>56° 俯视</button></div>
+<div id="speeds"><button>¼ 倍</button><button>½ 倍</button><button>原速</button></div></div>
+</article><aside>
+<div class="label" id="id"></div><h2 id="title"></h2>
+<b>看动作</b><p id="action"></p><button id="hit"></button>
+<b>建模师留意</b><p id="notes"></p><a id="still" target="_blank">打开命中画面 ↗</a>
+</aside></section><footer><div>独立演示场景 · 原版 GLB 攻击片段 · 1280 × 720 / 60 帧 · 无声音<br>对照使用原材质和基础光照，关闭攻击特效。俯视为双人展示比例。切换同一兵种的视角保留动作进度。</div><a href="动作慢放.webp">查看循环慢放 ↗</a></footer></main>
+<script>
+const $=id=>document.getElementById(id), vid=document.querySelector('video')
+const units=[
+['O84','开山斧卫',.7955,111,'#ffb45d','斧头举过牛角时，刃缘接住暖光。下劈带出短弧，触地时火星和石屑散开。','看举斧时斧背与角尖的距离，以及斧刃最低点和地面的关系。保留 Haft 骨与 Greataxe 网格。'],
+['O15','风暴大萨满',.7525,105,'#aabfff','杖头晶体先聚集细小电弧，主雷击穿两人之间的空间，短暂停顿后回击。','法杖跟随 Hand.R。出手时晶体靠近脸部，建议让杖头更靠身体外侧。重做晶体后重新标注放电点。'],
+['U84','冥河执灯者',.7525,105,'#60e9ca','灯芯投出青绿冷光，魂丝向前探出，再盘绕盾兵身体，光点沿丝线回流。','保留 Coldflame 与 Lantern 的相对位置。抬灯时检查灯框遮挡，收势时检查灯链与袖口。']
+]
+const files=['hero','original','high'],rates=[.25,.5,1]
+let index=0,mode=0,speed=1,rev=0,run=true
+const mark=(name,val)=>[...$(name).children].forEach((b,j)=>b.setAttribute('aria-pressed',j===val))
+function onoff(play){run=play;if(play)vid.play().catch(()=>{});else vid.pause()}
+function change(u,m){
+ const n=++rev,ts=index===u?vid.currentTime:0
+ index=u;mode=m
+ const [id,name,hit,frames,ink,act,help]=units[index]
+ document.body.style.setProperty('--accent',ink)
+ $('id').textContent=id+'　/　'+(frames/60).toFixed(2)+' s'
+ $('title').textContent=name;$('action').textContent=act;$('notes').textContent=help
+ $('hit').textContent='定位出手　'+hit.toFixed(4)+' 秒'
+ $('still').href=id+'-key.png';$('scrub').max=frames-1
+ vid.onloadedmetadata=()=>{if(n!==rev)return;vid.playbackRate=rates[speed];vid.currentTime=Math.min(ts,(frames-1)/60);onoff(run)}
+ vid.autoplay=run;vid.muted=true;vid.src=id+'_'+files[m]+'.mp4'
+ mark('units',index);mark('takes',mode);mark('speeds',speed)
+}
+function seek(t){onoff(false);vid.currentTime=Math.max(0,Math.min(t,(units[index][3]-1)/60))}
+$('scrub').oninput=e=>seek(+e.target.value/60)
+$('hit').onclick=()=>seek(units[index][2])
+$('toggle').onclick=()=>onoff(vid.paused)
+vid.onplay=()=>{run=true;$('toggle').textContent='暂停'}
+vid.onpause=()=>{if(vid.readyState>=2)run=false;$('toggle').textContent='播放'}
+for(const [key,fn] of Object.entries({units:i=>change(i,0),takes:i=>change(index,i),speeds:i=>{speed=i;vid.playbackRate=rates[i];mark('speeds',i)}})){
+ [...$(key).children].forEach((b,i)=>b.onclick=()=>fn(i))
+}
+function sync(){$('clock').textContent=(vid.currentTime||0).toFixed(3)+' s';$('scrub').value=Math.floor(vid.currentTime*60+.0001);$('toggle').textContent=vid.paused?'播放':'暂停';requestAnimationFrame(sync)}
+document.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();seek(vid.currentTime+(e.key==='ArrowLeft'?-1:1)/60)}}
+change(0,0);sync()
+</script></html>
