@@ -129,7 +129,7 @@ func text(value,x,y,w,h,sz=18,color=PALE,align=1,parent=null,face="bold"):
 		node.add_theme_constant_override("outline_size",3)
 	return node
 
-func action(caption,x,y,w,h,callback,skin="plain",glyph="",sz=17,parent=null):
+func action(caption,x,y,w,h,callback,skin="plain",glyph="",sz=17,parent=null,ap_cost:int=0):
 	var btn=Button.new()
 	btn.text=caption
 	btn.focus_mode=Control.FOCUS_NONE
@@ -137,6 +137,7 @@ func action(caption,x,y,w,h,callback,skin="plain",glyph="",sz=17,parent=null):
 	btn.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	btn.set_meta("skin",skin)
 	btn.set_meta("glyph",glyph)
+	if ap_cost>0: btn.set_meta("ap_cost",ap_cost)
 	for mode in ["normal","hover","pressed","disabled","hover_pressed","focus"]:
 		btn.add_theme_stylebox_override(mode,StyleBoxEmpty.new())
 	btn.add_theme_font_size_override("font_size",sz)

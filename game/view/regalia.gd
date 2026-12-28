@@ -99,6 +99,27 @@ static func emblem(n,key,p,s,c=GOLD):
 			emblem(n,"shield",p,s*1.1,SUN)
 	n.draw_set_transform(Vector2.ZERO)
 
+# Use the same lightning silhouette as the action-point balance. Measure
+# the entire group so the bolt follows the caption at every UI scale.
+static func ap_caption(n,title:String,cost:int,glyph:String,center:Vector2,width:float,f:Font,px:int,ink:Color,accent:Color):
+	var amount=str(cost)
+	var prefix=1.48 if glyph!="" else 0.
+	var span=0.
+	var caption=0.
+	while true:
+		caption=f.get_string_size(title,0,-1,px).x
+		span=caption+(prefix+1.60)*px+f.get_string_size(amount,0,-1,px).x
+		if span<=width or px<=11: break
+		px-=1
+	var x=center.x-span*.5
+	var base=center.y+(f.get_ascent(px)-f.get_descent(px))*.5
+	if glyph!="": emblem(n,glyph,Vector2(x+px*.53,center.y),px/26.,ink)
+	x+=prefix*px
+	n.draw_string(f,Vector2(x,base).round(),title,HORIZONTAL_ALIGNMENT_LEFT,-1,px,ink)
+	x+=caption
+	emblem(n,"ap",Vector2(x+px,center.y),px/27.,accent)
+	n.draw_string(f,Vector2(x+1.60*px,base).round(),amount,HORIZONTAL_ALIGNMENT_LEFT,-1,px,ink)
+
 static func action_face(n):
 	var key="off" if n.disabled else n.get_meta("skin")
 	if n.is_hovered() and not n.disabled: key="gold" if key=="on" else ("on" if key=="plain" else key)
@@ -113,6 +134,10 @@ static func action_face(n):
 	var f=n.get_theme_font("font")
 	var px=n.get_theme_font_size("font_size")
 	var icon=n.get_meta("glyph")
+	if n.has_meta("ap_cost"):
+		var ink=Color(style[3])
+		ap_caption(n,n.text,n.get_meta("ap_cost"),icon,r.get_center(),n.size.x-32,f,px,ink,ink if key in ["gold","off"] else Color("80dafa"))
+		return
 	var extra=px*1.8 if icon!="" else 0
 	while px>11 and f.get_string_size(n.text,0,-1,px).x+extra>n.size.x-16: px-=1
 	var extent=f.get_string_size(n.text,0,-1,px)

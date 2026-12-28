@@ -31,6 +31,7 @@ var map_view
 var turn_watch
 var map_camera={}
 var map_status
+var map_costs
 var kingdom_menu
 var menu_message
 var campaign_players=4
@@ -1139,7 +1140,9 @@ func map_ui():
 	map_header(p)
 	if tab!=1 or menu_open: map_footer(p)
 	hover_panel=ui.art("tag",0,0,328,106,GOLD)
-	map_status=ui.label("",8,3,312,100,15,HUD.PALE,1,hover_panel)
+	map_status=ui.label("",8,5,312,62,15,HUD.PALE,1,hover_panel)
+	map_costs=ui.text("",8,65,312,32,15,HUD.MUTED,1,hover_panel)
+	map_costs.draw.connect(draw_order_costs.bind(map_costs))
 	hover_city(-1)
 	if menu_open: map_menu(p)
 	elif tab==4 and w.has_lair(): lair_panel(p)
@@ -1300,6 +1303,16 @@ func open_options(developer=false):
 	options=DisplaySettings.new()
 	options.open(self,developer)
 
+func draw_order_costs(row):
+	var actions=row.get_meta("orders",[])
+	if actions.is_empty(): return
+	var width=120. if actions.size()==2 else row.size.x
+	for i in actions.size():
+		var item=actions[i]
+		var center=row.size*.5+Vector2((i-(actions.size()-1)*.5)*width,0)
+		var ink=HUD.PALE if item[1].legal else Color("8998aa")
+		HUD.Deco.ap_caption(row,item[0],item[1].cost,"",center,width,ui.bold,16,ink,HUD.ICE if item[1].legal else ink)
+
 func hover_city(id:int):
 	if mode!="map" or not is_instance_valid(map_status): return
 	var k=selected if id<0 else id
@@ -1310,22 +1323,25 @@ func hover_city(id:int):
 		if w.parties[side].king==k: guests.append(w.db.units[w.cfg.codes[side]+"K"].name)
 	if guests.size()==1: ruler+="  ·  "+guests[0]
 	var order=w.action_at(k)
-	var action=order.reason
-	if order.legal: action="行军 1 点" if order.cost==1 else ("反攻 2 点" if order.kind=="counter" else "攻城 2 点")
-	if c.owner==-1 and order.kind=="invade":
-		var step=w.action_at(k,true)
-		if step.legal:
-			action="行军 1 点  ·  "+("攻城 2 点" if order.legal else "暂不可攻城 · "+order.reason)
-		elif k==w.parties[w.player].king:
-			action="我王借驻  ·  "+("就地攻城 2 点" if order.legal else order.reason)
-	if c.owner>=0 and c.owner==w.parties[w.player].ally:
-		if order.legal: action="借道盟城 1 点  ·  可继续行军"
-		elif k==w.parties[w.player].king: action="我王借驻  ·  可沿道路继续行动"
+	var actions=[]
+	var here=k==w.parties[w.player].king
+	if c.owner==-1 and order.kind=="invade" and not here:
+		actions.append(["行军",w.action_at(k,true)])
+		actions.append(["攻城",order])
+	elif order.kind=="march":
+		actions.append(["行军" if c.owner==w.player else "借道盟城",order])
+	elif order.kind=="invade":
+		actions.append(["就地攻城" if here else "出兵攻城",order])
+	elif order.kind=="counter":
+		actions.append(["反攻末城",order])
+	map_costs.text=order.reason if actions.is_empty() else ""
+	map_costs.set_meta("orders",actions)
+	map_costs.queue_redraw()
 	if guests.size()>1: ruler+=" · %d 王同城"%guests.size()
 	var affiliation=Continent.Landmark.allegiance(w,c.owner)
 	var owner=Continent.Insignia.LABELS[affiliation]+(" · "+ruler if c.owner>=0 else "")
 	if c.owner==-1 and guests.size()>0: owner+=" · "+(guests[0]+"借驻" if guests.size()==1 else "%d 王借驻"%guests.size())
-	map_status.text="%s  %s    ·    %s\n本地兵源  %s     守军 %d 团     军力 %d\n%s"%[c.name,Continent.TIERS[c.level],owner,w.cfg.races[c.local],w.defense(c).size(),roundi(w.power(w.defense(c))),action]
+	map_status.text="%s  %s    ·    %s\n本地兵源  %s     守军 %d 团     军力 %d"%[c.name,Continent.TIERS[c.level],owner,w.cfg.races[c.local],w.defense(c).size(),roundi(w.power(w.defense(c)))]
 	hover_panel.visible=id>=0 and (tab<0 or selected!=id)
 	if hover_panel.visible:
 		place_near(hover_panel,id,false)
@@ -1400,28 +1416,28 @@ func attack_panel(c):
 	var mover=w.parties[w.player]
 	if c.owner==-1 and orders.kind=="invade" and selected!=mover.king:
 		var step=w.action_at(selected,true)
-		var pass_btn=ui.action("行军 1 点",20,146,128,44,march,"on","flag",16,box)
+		var pass_btn=ui.action("行军",20,146,128,44,march,"on","flag",17,box,step.cost)
 		pass_btn.disabled=not step.legal
 		pass_btn.tooltip_text="只赶路，不战斗、不占城。可停留或继续行军。" if step.legal else step.reason
-		var siege_btn=ui.action("攻城 2 点",156,146,128,44,invade,"gold","swords",16,box)
+		var siege_btn=ui.action("攻城",156,146,128,44,invade,"gold","swords",17,box,orders.cost)
 		siege_btn.disabled=not orders.legal
 		siege_btn.tooltip_text="与守军交战，获胜后占城。" if orders.legal else orders.reason
 		position_popup()
 		return
 	if c.owner>=0 and c.owner==mover.ally:
 		var visiting=mover.king==selected and mover.counter<0
-		var label="借道盟城    1 点" if orders.legal else ("我王借驻  ·  不参与守城" if visiting else orders.reason)
-		var move_btn=ui.action(label,20,146,264,44,march,"on","",18,box)
+		var label="借道盟城" if orders.kind=="march" else ("我王借驻  ·  不参与守城" if visiting else orders.reason)
+		var move_btn=ui.action(label,20,146,264,44,march,"on","flag" if orders.kind=="march" else "",18,box,orders.cost if orders.kind=="march" else 0)
 		move_btn.disabled=not orders.legal or orders.kind!="march"
 		move_btn.tooltip_text="只借道，不接管城池或参与守城。\n解盟或此城失守，借驻国王返回最近的己城。"
 		position_popup()
 		return
 	var action="反攻末城" if orders.kind=="counter" else ("就地攻城" if c.owner==-1 and selected==mover.king else "出兵攻城")
-	var btn=ui.action(action+"       "+str(orders.cost) if orders.legal else orders.reason,20,146,264,44,invade,"gold","swords" if orders.legal else "",18,box)
+	var btn=ui.action(action if orders.cost>0 else orders.reason,20,146,264,44,invade,"gold","swords" if orders.cost>0 else "",18,box,orders.cost)
 	btn.disabled=not orders.legal
-	if orders.legal: ui.icon("ap",208,168,.66,INK,box)
 	btn.tooltip_text="随军军力 %d  ·  城内可见军力 %d\n双方均可用全局手牌增援"%[roundi(w.power(w.parties[w.player].army)),roundi(w.power(troops))]
-	if c.owner==-1: btn.tooltip_text="与本城守军交战，获胜后占城。" if orders.legal else orders.reason
+	if not orders.legal: btn.tooltip_text=orders.reason
+	elif c.owner==-1: btn.tooltip_text="与本城守军交战，获胜后占城。"
 	position_popup()
 
 func side_frame(title,level,home):
@@ -1495,7 +1511,7 @@ func garrison_panel(box,c,p):
 	for g in army:
 		if g.kind!="fixed": total+=Legion.cost(g,w.db)
 	ui.label("守备 %d 团  ·  军力 %d  ·  %s兵源"%[army.size(),roundi(w.power(army)),w.cfg.races[c.local]],20,137,370,38,17,ICE,1,box)
-	ui.action("行军 1 点" if order.legal else order.reason,20,186,115,41,march,"on","",15,box).disabled=not order.legal or order.kind!="march"
+	ui.action("行军" if order.kind=="march" else order.reason,20,186,115,41,march,"on","",16,box,order.cost if order.kind=="march" else 0).disabled=not order.legal or order.kind!="march"
 	ui.action(up,143,186,121,41,upgrade,"on","",15,box).disabled=fee==0 or p.gold<fee or c.up==w.cycle or not w.can_manage(selected)
 	ui.action("全补 %d"%total if total else "无需补给",271,186,117,41,supply_all,"on","",15,box).disabled=total<=0 or total>p.gold or not w.can_manage(selected)
 	var area=ui.place(ScrollContainer.new(),22,249,367,442,box)
@@ -1606,9 +1622,9 @@ func lair_panel(p):
 		ui.action(prefix+c.name,21+i%2*188,440+(i>>1)*48,180,41,select.bind(id,0),"on" if c.owner==w.player else "plain","",16,box)
 	var eligible=p.king in core_ids and w.can_manage(p.king)
 	var claim="派国王驻守任一己方核心城"
-	if eligible: claim="从"+w.cities[p.king].name+"占领   ·   2 行动力" if p.ap>=2 else "行动力不足，需 2 点"
+	if eligible: claim="从"+w.cities[p.king].name+"占领" if p.ap>=2 else "行动力不足"
 	if ruler>=0: claim="守住"+w.cities[w.lair_gate].name if held else "夺取"+w.cities[w.lair_gate].name+"，解除对方控制"
-	ui.action(claim,21,552,369,49,bind_lair,"on","",16,box).disabled=ruler>=0 or not eligible or p.ap<2
+	ui.action(claim,21,552,369,49,bind_lair,"on","",16,box,2 if ruler<0 else 0).disabled=ruler>=0 or not eligible or p.ap<2
 	var note=ui.label("占领花 2 点行动力，招募另付 %d 金。国王可离开，失去守城才会失去龙巢。全图每 3 轮可招一只，每方限一只。"%u.price,23,622,365,125,16,MUTED,0,box)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 

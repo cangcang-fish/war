@@ -499,9 +499,9 @@ func _get_tooltip(at:Vector2)->String:
 	var ruler=w.cfg.races[c.owner] if c.owner>=0 else "中立"
 	var order=orders[id]
 	var hint=order.reason
-	if order.legal: hint=("行军" if order.cost==1 else "攻城")+" · %d 点"%order.cost
+	if order.legal: hint=("行军" if order.cost==1 else "攻城")+"  ⚡ %d"%order.cost
 	if c.owner==-1 and w.action_at(id).legal:
-		hint="行军 1 点 / 攻城 2 点" if order.legal else "就地攻城 2 点"
+		hint="行军 ⚡ 1 / 攻城 ⚡ 2" if order.legal else "就地攻城 ⚡ 2"
 	var adj=[]
 	for k in w.neighbors(id): adj.append(w.cities[k].name)
 	return "%s  %s级  ·  %s\n驻军 %d 团   军力 %d     %s\n直达  %s"%[c.name,TIERS[c.level],ruler,w.defense(c).size(),roundi(w.power(w.defense(c))),hint,"、".join(adj)]
