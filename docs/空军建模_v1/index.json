@@ -1,0 +1,388 @@
+{
+  "H94": {
+    "id": "H94",
+    "name": "王家隼骑",
+    "high": 0.46,
+    "low": 0.18,
+    "width": 0.34,
+    "cycle": 1.05,
+    "triangles": 7792,
+    "clips": {
+      "Idle": {
+        "seconds": 1.05
+      },
+      "Move": {
+        "seconds": 1.05
+      },
+      "Attack": {
+        "seconds": 1.4,
+        "releaseFrame": 37,
+        "releaseTime": 0.6
+      },
+      "Death": {
+        "seconds": 1.35
+      },
+      "IdleLow": {
+        "seconds": 1.05
+      },
+      "MoveLow": {
+        "seconds": 1.05
+      },
+      "AttackLow": {
+        "seconds": 1.4,
+        "releaseFrame": 37,
+        "releaseTime": 0.6
+      },
+      "Descend": {
+        "seconds": 3.0
+      },
+      "Ascend": {
+        "seconds": 0.35
+      }
+    },
+    "sockets": {
+      "Socket_Release": "Bow",
+      "Socket_Hit": "Body"
+    },
+    "sha256": "3fb440ab606ed78486d605b472c36b140489b3eb58439b9d3e9b4cdaa6ac3834"
+  },
+  "HA4": {
+    "id": "HA4",
+    "name": "铁甲炮艇",
+    "high": 0.53,
+    "low": 0.22,
+    "width": 0.44,
+    "cycle": 2.8,
+    "triangles": 5054,
+    "clips": {
+      "Idle": {
+        "seconds": 2.8
+      },
+      "Move": {
+        "seconds": 2.8
+      },
+      "Attack": {
+        "seconds": 2.2,
+        "releaseFrame": 58,
+        "releaseTime": 0.95
+      },
+      "Death": {
+        "seconds": 1.35
+      },
+      "IdleLow": {
+        "seconds": 2.8
+      },
+      "MoveLow": {
+        "seconds": 2.8
+      },
+      "AttackLow": {
+        "seconds": 2.2,
+        "releaseFrame": 58,
+        "releaseTime": 0.95
+      },
+      "Descend": {
+        "seconds": 3.0
+      },
+      "Ascend": {
+        "seconds": 0.35
+      }
+    },
+    "sockets": {
+      "Socket_Release": "Barrel",
+      "Socket_Hit": "Body"
+    },
+    "sha256": "526fa925b1f9c8222151afaa5e1f2fbcbf0dcc52786b0b91454ba12e965d49d0"
+  },
+  "O94": {
+    "id": "O94",
+    "name": "赤牙飞骑",
+    "high": 0.43,
+    "low": 0.17,
+    "width": 0.36,
+    "cycle": 0.83,
+    "triangles": 5666,
+    "clips": {
+      "Idle": {
+        "seconds": 0.8333333333333334
+      },
+      "Move": {
+        "seconds": 0.8333333333333334
+      },
+      "Attack": {
+        "seconds": 1.35,
+        "releaseFrame": 36,
+        "releaseTime": 0.5833333333333334
+      },
+      "Death": {
+        "seconds": 1.35
+      },
+      "IdleLow": {
+        "seconds": 0.8333333333333334
+      },
+      "MoveLow": {
+        "seconds": 0.8333333333333334
+      },
+      "AttackLow": {
+        "seconds": 1.35,
+        "releaseFrame": 36,
+        "releaseTime": 0.5833333333333334
+      },
+      "Descend": {
+        "seconds": 3.0
+      },
+      "Ascend": {
+        "seconds": 0.35
+      },
+      "AttackHeavy": {
+        "seconds": 1.35,
+        "releaseFrame": 36,
+        "releaseTime": 0.5833333333333334
+      },
+      "AttackHeavyLow": {
+        "seconds": 1.35,
+        "releaseFrame": 36,
+        "releaseTime": 0.5833333333333334
+      }
+    },
+    "sockets": {
+      "Socket_Release": "Hand_R",
+      "Socket_Hit": "Body"
+    },
+    "sha256": "d39f4ec5e32ae77ca255d4f694a1c31c9872101a6a600a881d266f3147d5d838"
+  },
+  "OA4": {
+    "id": "OA4",
+    "name": "雷鹏战鼓手",
+    "high": 0.52,
+    "low": 0.21,
+    "width": 0.5,
+    "cycle": 1.4,
+    "triangles": 8740,
+    "clips": {
+      "Idle": {
+        "seconds": 1.4
+      },
+      "Move": {
+        "seconds": 1.4
+      },
+      "Attack": {
+        "seconds": 2.0,
+        "releaseFrame": 53,
+        "releaseTime": 0.8666666666666667
+      },
+      "Death": {
+        "seconds": 1.35
+      },
+      "IdleLow": {
+        "seconds": 1.4
+      },
+      "MoveLow": {
+        "seconds": 1.4
+      },
+      "AttackLow": {
+        "seconds": 2.0,
+        "releaseFrame": 53,
+        "releaseTime": 0.8666666666666667
+      },
+      "Descend": {
+        "seconds": 3.0
+      },
+      "Ascend": {
+        "seconds": 0.35
+      }
+    },
+    "sockets": {
+      "Socket_Release": "Drum",
+      "Socket_Hit": "Drum"
+    },
+    "sha256": "95aa6066c6d9096259586e536eb197a0c71728e37cf759ef620c3d2e5cc6c3ef"
+  },
+  "E94": {
+    "id": "E94",
+    "name": "蜂群游侠",
+    "high": 0.39,
+    "low": 0.15,
+    "width": 0.3,
+    "cycle": 0.28,
+    "triangles": 4762,
+    "clips": {
+      "Idle": {
+        "seconds": 0.2833333333333333
+      },
+      "Move": {
+        "seconds": 0.2833333333333333
+      },
+      "Attack": {
+        "seconds": 1.0,
+        "releaseFrame": 27,
+        "releaseTime": 0.43333333333333335
+      },
+      "Death": {
+        "seconds": 1.35
+      },
+      "IdleLow": {
+        "seconds": 0.2833333333333333
+      },
+      "MoveLow": {
+        "seconds": 0.2833333333333333
+      },
+      "AttackLow": {
+        "seconds": 1.0,
+        "releaseFrame": 27,
+        "releaseTime": 0.43333333333333335
+      },
+      "Descend": {
+        "seconds": 3.0
+      },
+      "Ascend": {
+        "seconds": 0.35
+      }
+    },
+    "sockets": {
+      "Socket_Release": "Needle",
+      "Socket_Hit": "Body"
+    },
+    "sha256": "95a6f1ac16647f7ce63aed24cfee3118c678943d6c47a4b89eaa678483c3d6ff"
+  },
+  "EA4": {
+    "id": "EA4",
+    "name": "长尾月蛾",
+    "high": 0.48,
+    "low": 0.18,
+    "width": 0.46,
+    "cycle": 1.7,
+    "triangles": 4618,
+    "clips": {
+      "Idle": {
+        "seconds": 1.7
+      },
+      "Move": {
+        "seconds": 1.7
+      },
+      "Attack": {
+        "seconds": 1.65,
+        "releaseFrame": 44,
+        "releaseTime": 0.7166666666666667
+      },
+      "Death": {
+        "seconds": 1.35
+      },
+      "IdleLow": {
+        "seconds": 1.7
+      },
+      "MoveLow": {
+        "seconds": 1.7
+      },
+      "AttackLow": {
+        "seconds": 1.65,
+        "releaseFrame": 44,
+        "releaseTime": 0.7166666666666667
+      },
+      "Descend": {
+        "seconds": 3.0
+      },
+      "Ascend": {
+        "seconds": 0.35
+      }
+    },
+    "sockets": {
+      "Socket_Release": "Tongue",
+      "Socket_Hit": "Body"
+    },
+    "sha256": "be57be1b7250730f4e547e6452958337f9861446c37cd80dfca61dbfe048dc80"
+  },
+  "U94": {
+    "id": "U94",
+    "name": "冥鸦",
+    "high": 0.42,
+    "low": 0.16,
+    "width": 0.32,
+    "cycle": 0.68,
+    "triangles": 4530,
+    "clips": {
+      "Idle": {
+        "seconds": 0.6833333333333333
+      },
+      "Move": {
+        "seconds": 0.6833333333333333
+      },
+      "Attack": {
+        "seconds": 1.25,
+        "releaseFrame": 33,
+        "releaseTime": 0.5333333333333333
+      },
+      "Death": {
+        "seconds": 1.35
+      },
+      "IdleLow": {
+        "seconds": 0.6833333333333333
+      },
+      "MoveLow": {
+        "seconds": 0.6833333333333333
+      },
+      "AttackLow": {
+        "seconds": 1.25,
+        "releaseFrame": 33,
+        "releaseTime": 0.5333333333333333
+      },
+      "Descend": {
+        "seconds": 3.0
+      },
+      "Ascend": {
+        "seconds": 0.35
+      }
+    },
+    "sockets": {
+      "Socket_Release": "Skull",
+      "Socket_Hit": "Body"
+    },
+    "sha256": "872b295b28b212aad435dc647e705f87c008d6ca1dfdde3e9f5705c749c810ce"
+  },
+  "UA4": {
+    "id": "UA4",
+    "name": "守墓丧钟",
+    "high": 0.51,
+    "low": 0.2,
+    "width": 0.42,
+    "cycle": 2.2,
+    "triangles": 5348,
+    "clips": {
+      "Idle": {
+        "seconds": 2.2
+      },
+      "Move": {
+        "seconds": 2.2
+      },
+      "Attack": {
+        "seconds": 1.9,
+        "releaseFrame": 50,
+        "releaseTime": 0.8166666666666667
+      },
+      "Death": {
+        "seconds": 1.35
+      },
+      "IdleLow": {
+        "seconds": 2.2
+      },
+      "MoveLow": {
+        "seconds": 2.2
+      },
+      "AttackLow": {
+        "seconds": 1.9,
+        "releaseFrame": 50,
+        "releaseTime": 0.8166666666666667
+      },
+      "Descend": {
+        "seconds": 3.0
+      },
+      "Ascend": {
+        "seconds": 0.35
+      }
+    },
+    "sockets": {
+      "Socket_Release": "Bell",
+      "Socket_Hit": "Bell"
+    },
+    "sha256": "cd63795dc17075a31413ad58db0e9d1408c13e729cf4c5779781f575ffdd7fd2"
+  }
+}

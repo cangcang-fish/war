@@ -1,0 +1,46 @@
+{
+  "id": "E94",
+  "name": "蜂群游侠",
+  "high": 0.39,
+  "low": 0.15,
+  "width": 0.3,
+  "cycle": 0.28,
+  "triangles": 4762,
+  "clips": {
+    "Idle": {
+      "seconds": 0.2833333333333333
+    },
+    "Move": {
+      "seconds": 0.2833333333333333
+    },
+    "Attack": {
+      "seconds": 1.0,
+      "releaseFrame": 27,
+      "releaseTime": 0.43333333333333335
+    },
+    "Death": {
+      "seconds": 1.35
+    },
+    "IdleLow": {
+      "seconds": 0.2833333333333333
+    },
+    "MoveLow": {
+      "seconds": 0.2833333333333333
+    },
+    "AttackLow": {
+      "seconds": 1.0,
+      "releaseFrame": 27,
+      "releaseTime": 0.43333333333333335
+    },
+    "Descend": {
+      "seconds": 3.0
+    },
+    "Ascend": {
+      "seconds": 0.35
+    }
+  },
+  "sockets": {
+    "Socket_Release": "Needle",
+    "Socket_Hit": "Body"
+  }
+}

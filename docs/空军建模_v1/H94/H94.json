@@ -1,0 +1,46 @@
+{
+  "id": "H94",
+  "name": "王家隼骑",
+  "high": 0.46,
+  "low": 0.18,
+  "width": 0.34,
+  "cycle": 1.05,
+  "triangles": 7792,
+  "clips": {
+    "Idle": {
+      "seconds": 1.05
+    },
+    "Move": {
+      "seconds": 1.05
+    },
+    "Attack": {
+      "seconds": 1.4,
+      "releaseFrame": 37,
+      "releaseTime": 0.6
+    },
+    "Death": {
+      "seconds": 1.35
+    },
+    "IdleLow": {
+      "seconds": 1.05
+    },
+    "MoveLow": {
+      "seconds": 1.05
+    },
+    "AttackLow": {
+      "seconds": 1.4,
+      "releaseFrame": 37,
+      "releaseTime": 0.6
+    },
+    "Descend": {
+      "seconds": 3.0
+    },
+    "Ascend": {
+      "seconds": 0.35
+    }
+  },
+  "sockets": {
+    "Socket_Release": "Bow",
+    "Socket_Hit": "Body"
+  }
+}

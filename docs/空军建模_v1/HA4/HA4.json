@@ -1,0 +1,46 @@
+{
+  "id": "HA4",
+  "name": "铁甲炮艇",
+  "high": 0.53,
+  "low": 0.22,
+  "width": 0.44,
+  "cycle": 2.8,
+  "triangles": 5054,
+  "clips": {
+    "Idle": {
+      "seconds": 2.8
+    },
+    "Move": {
+      "seconds": 2.8
+    },
+    "Attack": {
+      "seconds": 2.2,
+      "releaseFrame": 58,
+      "releaseTime": 0.95
+    },
+    "Death": {
+      "seconds": 1.35
+    },
+    "IdleLow": {
+      "seconds": 2.8
+    },
+    "MoveLow": {
+      "seconds": 2.8
+    },
+    "AttackLow": {
+      "seconds": 2.2,
+      "releaseFrame": 58,
+      "releaseTime": 0.95
+    },
+    "Descend": {
+      "seconds": 3.0
+    },
+    "Ascend": {
+      "seconds": 0.35
+    }
+  },
+  "sockets": {
+    "Socket_Release": "Barrel",
+    "Socket_Hit": "Body"
+  }
+}

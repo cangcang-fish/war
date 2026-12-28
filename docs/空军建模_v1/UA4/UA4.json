@@ -1,0 +1,46 @@
+{
+  "id": "UA4",
+  "name": "守墓丧钟",
+  "high": 0.51,
+  "low": 0.2,
+  "width": 0.42,
+  "cycle": 2.2,
+  "triangles": 5348,
+  "clips": {
+    "Idle": {
+      "seconds": 2.2
+    },
+    "Move": {
+      "seconds": 2.2
+    },
+    "Attack": {
+      "seconds": 1.9,
+      "releaseFrame": 50,
+      "releaseTime": 0.8166666666666667
+    },
+    "Death": {
+      "seconds": 1.35
+    },
+    "IdleLow": {
+      "seconds": 2.2
+    },
+    "MoveLow": {
+      "seconds": 2.2
+    },
+    "AttackLow": {
+      "seconds": 1.9,
+      "releaseFrame": 50,
+      "releaseTime": 0.8166666666666667
+    },
+    "Descend": {
+      "seconds": 3.0
+    },
+    "Ascend": {
+      "seconds": 0.35
+    }
+  },
+  "sockets": {
+    "Socket_Release": "Bell",
+    "Socket_Hit": "Bell"
+  }
+}

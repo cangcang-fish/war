@@ -1,0 +1,46 @@
+{
+  "id": "OA4",
+  "name": "雷鹏战鼓手",
+  "high": 0.52,
+  "low": 0.21,
+  "width": 0.5,
+  "cycle": 1.4,
+  "triangles": 8740,
+  "clips": {
+    "Idle": {
+      "seconds": 1.4
+    },
+    "Move": {
+      "seconds": 1.4
+    },
+    "Attack": {
+      "seconds": 2.0,
+      "releaseFrame": 53,
+      "releaseTime": 0.8666666666666667
+    },
+    "Death": {
+      "seconds": 1.35
+    },
+    "IdleLow": {
+      "seconds": 1.4
+    },
+    "MoveLow": {
+      "seconds": 1.4
+    },
+    "AttackLow": {
+      "seconds": 2.0,
+      "releaseFrame": 53,
+      "releaseTime": 0.8666666666666667
+    },
+    "Descend": {
+      "seconds": 3.0
+    },
+    "Ascend": {
+      "seconds": 0.35
+    }
+  },
+  "sockets": {
+    "Socket_Release": "Drum",
+    "Socket_Hit": "Drum"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "id": "EA4",
+  "name": "长尾月蛾",
+  "high": 0.48,
+  "low": 0.18,
+  "width": 0.46,
+  "cycle": 1.7,
+  "triangles": 4618,
+  "clips": {
+    "Idle": {
+      "seconds": 1.7
+    },
+    "Move": {
+      "seconds": 1.7
+    },
+    "Attack": {
+      "seconds": 1.65,
+      "releaseFrame": 44,
+      "releaseTime": 0.7166666666666667
+    },
+    "Death": {
+      "seconds": 1.35
+    },
+    "IdleLow": {
+      "seconds": 1.7
+    },
+    "MoveLow": {
+      "seconds": 1.7
+    },
+    "AttackLow": {
+      "seconds": 1.65,
+      "releaseFrame": 44,
+      "releaseTime": 0.7166666666666667
+    },
+    "Descend": {
+      "seconds": 3.0
+    },
+    "Ascend": {
+      "seconds": 0.35
+    }
+  },
+  "sockets": {
+    "Socket_Release": "Tongue",
+    "Socket_Hit": "Body"
+  }
+}

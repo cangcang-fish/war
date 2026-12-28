@@ -1,0 +1,56 @@
+{
+  "id": "O94",
+  "name": "赤牙飞骑",
+  "high": 0.43,
+  "low": 0.17,
+  "width": 0.36,
+  "cycle": 0.83,
+  "triangles": 5666,
+  "clips": {
+    "Idle": {
+      "seconds": 0.8333333333333334
+    },
+    "Move": {
+      "seconds": 0.8333333333333334
+    },
+    "Attack": {
+      "seconds": 1.35,
+      "releaseFrame": 36,
+      "releaseTime": 0.5833333333333334
+    },
+    "Death": {
+      "seconds": 1.35
+    },
+    "IdleLow": {
+      "seconds": 0.8333333333333334
+    },
+    "MoveLow": {
+      "seconds": 0.8333333333333334
+    },
+    "AttackLow": {
+      "seconds": 1.35,
+      "releaseFrame": 36,
+      "releaseTime": 0.5833333333333334
+    },
+    "Descend": {
+      "seconds": 3.0
+    },
+    "Ascend": {
+      "seconds": 0.35
+    },
+    "AttackHeavy": {
+      "seconds": 1.35,
+      "releaseFrame": 36,
+      "releaseTime": 0.5833333333333334
+    },
+    "AttackHeavyLow": {
+      "seconds": 1.35,
+      "releaseFrame": 36,
+      "releaseTime": 0.5833333333333334
+    }
+  },
+  "sockets": {
+    "Socket_Release": "Hand_R",
+    "Socket_Hit": "Body"
+  }
+}
