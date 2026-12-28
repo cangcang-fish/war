@@ -986,7 +986,7 @@ func new_game(side):
 	var code=fresh.db.world.codes[side]
 	var map_seed=randi_range(0,2147483647)
 	var ai_seed=randi_range(1,1073741823)
-	if not fresh.start_regions(code,campaign_players,map_seed,ai_seed):
+	if not fresh.start_sandbox(code,campaign_players,map_seed,ai_seed):
 		menu_error(fresh.last_map_error)
 		return
 	fresh.pick_layout()
@@ -1081,7 +1081,11 @@ func run_ai():
 	if invite==w.player:
 		mode="invite"
 		ui.rect(416,319,608,213,INK,GOLD)
-		ui.label(w.cfg.races[w.turn]+" 邀请你结盟",420,345,600,76,26,GOLD)
+		var role=w.personality(w.turn)
+		var title=w.cfg.races[w.turn]
+		if not role.is_empty(): title+=" · "+role.name
+		ui.label(title+" 邀请你结盟",420,345,600,76,26,GOLD)
+		if not role.is_empty(): ui.label(role.hint,427,404,586,26,15,ICE)
 		ui.button("同意",487,440,210,60,answer.bind(true),ACTIVE,GOLD)
 		ui.button("拒绝",743,440,210,60,answer.bind(false))
 		return
@@ -1410,6 +1414,8 @@ func map_menu(p):
 	for i in w.parties.size():
 		var other=w.parties[i]
 		var title=REGION_NAMES[w.parties.size()][i]+"   "+w.cfg.races[i]+"   %d 城"%w.lands(i).size()
+		var role=w.personality(i)
+		if not role.is_empty(): title+="  "+role.name
 		var disabled=true
 		if other.out: title+="  · 出局"
 		elif other.counter>=0: title+="  · 待反攻"
@@ -1425,6 +1431,9 @@ func map_menu(p):
 		var btn=ui.action(title,23,287+i*60,363,46,diplomacy.bind(i),"on" if not disabled else "plain","",16,box)
 		btn.disabled=disabled
 		if other.ally>=0: btn.tooltip_text="盟友为"+w.cfg.races[other.ally]
+		if not role.is_empty():
+			if btn.tooltip_text!="": btn.tooltip_text+="\n"
+			btn.tooltip_text+=role.name+" · "+role.hint
 	if p.ally>=0:
 		ui.label("每步 1 点可借道盟城，不参与守城。\n解盟或借驻城失守，国王返回最近的己城。",17,517,376,58,15,ICE,1,box)
 	ui.label("地图 %s %d   ·   座次 %s"%[w.layout_id,w.map_snapshot.map_seed,w.seats],22,575,366,30,15,MUTED,1,box)

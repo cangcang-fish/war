@@ -37,7 +37,10 @@ func present(ui,board,stops:Array,activity:String,details:String):
 	for id in route: names.append(w.cities[id].name)
 	var head=ui.art("tag",541,23,358,56,ink,self)
 	ui.icon("flag",37,28,1.12,ink,head)
-	ui.text(w.cfg.races[w.turn],62,1,134,54,26,ink,0,head,"title")
+	var role=w.personality(w.turn)
+	var realm=w.cfg.races[w.turn]
+	if not role.is_empty(): realm+=" · "+role.name
+	ui.text(realm,62,1,134,54,26 if role.is_empty() else 21,ink,0,head,"title")
 	ui.text("第 %d 轮"%w.cycle,201,1,136,54,19,ui.PALE,1,head)
 	var bar=ui.art("tag",248,780,944,94,ui.GOLD,self)
 	emblem=ui.icon("swords" if not w.attack.is_empty() else ("flag" if route.size()>1 else "shield"),49,47,1.32,ink,bar)

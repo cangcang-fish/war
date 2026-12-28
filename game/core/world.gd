@@ -10,6 +10,7 @@ const Regions = preload("map/regions.gd")
 const Sites = preload("map/sites.gd")
 const Guards = preload("map/garrisons.gd")
 const Shops = preload("map/shops.gd")
+const SandboxAI = preload("sandbox_ai.gd")
 const site_cost = 80
 var save_name = "campaign"
 var b = Board.new()
@@ -81,6 +82,7 @@ var guard_rules=db.read("profiles/campaign/garrisons_v1")
 var regional_guards=false
 var captures={}
 var shop_rules=db.read("profiles/campaign/shops_v1")
+var sandbox_rules=db.read("profiles/campaign/sandbox_ai_v1")
 var specialties=[]
 
 # Presentation only. Neither the logical graph nor its generation stream changes.
@@ -905,6 +907,7 @@ func validate_state(state,library,snapshot):
 	if not state.cities is Array or not state.parties is Array or not state.logbook is Array: return false
 	if state.cities.size()!=n or state.parties.size()!=side_count: return false
 	if not integer_between(state.turn,0,side_count-1) or not integer_between(state.player,0,side_count-1): return false
+	if not SandboxAI.valid_parties(state.parties,state.player,regional,sandbox_rules): return false
 	if not integer_between(state.get("first_seat",0),0,side_count-1): return false
 	if not integer_between(state.ended,-1,4) or not integer_between(state.cycle,1) or not integer_between(state.serial,1): return false
 	if not integer_between(state.get("seed",0),0,1073741823) or not integer_between(state.get("pending",-1),-1,n-1): return false
@@ -961,6 +964,8 @@ func validate_state(state,library,snapshot):
 		if not valid_spells(p.get("spells",[])): return false
 		if (not regional or state.ended>=0) and not p.get("spells",[]).is_empty(): return false
 		if not p.get("ai_prepared",false) is bool: return false
+		if p.has("sandbox_role") and p.ally>=0 and not p.has("pact_round"): return false
+		if p.has("pact_round") and (not p.has("sandbox_role") or not integer_between(p.pact_round,1,state.cycle)): return false
 		if not p.out is bool or not p.invited is bool or not p.army is Array or not valid_inventory(p.hand,library): return false
 		# Last tax reflects the start of this side's turn, before conquests or losses.
 		if state.version==3 or p.has("tax_base") or p.has("tax_lands"):
