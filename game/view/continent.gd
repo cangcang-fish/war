@@ -117,7 +117,7 @@ func bind_world(world,selected:int,state:Dictionary,watch=false):
 	focus_city=selected if selected>=0 and selected<points.size() else -1
 	links=w.neighbors(focus_city) if focus_city>=0 else []
 	orders.clear()
-	for i in points.size(): orders.append(w.action_at(i))
+	for i in points.size(): orders.append(w.action_at(i,true))
 	var home=w.parties[w.player].king
 	if not camera.has("center"):
 		_frame_home(home)
@@ -500,6 +500,8 @@ func _get_tooltip(at:Vector2)->String:
 	var order=orders[id]
 	var hint=order.reason
 	if order.legal: hint=("行军" if order.cost==1 else "攻城")+" · %d 点"%order.cost
+	if c.owner==-1 and w.action_at(id).legal:
+		hint="行军 1 点 / 攻城 2 点" if order.legal else "就地攻城 2 点"
 	var adj=[]
 	for k in w.neighbors(id): adj.append(w.cities[k].name)
 	return "%s  %s级  ·  %s\n驻军 %d 团   军力 %d     %s\n直达  %s"%[c.name,TIERS[c.level],ruler,w.defense(c).size(),roundi(w.power(w.defense(c))),hint,"、".join(adj)]

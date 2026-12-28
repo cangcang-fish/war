@@ -1051,7 +1051,7 @@ func launch_order(details=""):
 	var origin=w.parties[w.turn].king
 	var city=w.attack.city
 	var route=[origin] if city==origin else [origin,city]
-	var action="反攻" if city==origin else ("进攻我城" if w.attack.reverse else "攻城")
+	var action="反攻" if w.parties[w.turn].counter>=0 else ("进攻我城" if w.attack.reverse else "攻城")
 	var watching=watch_order(route,action,details)
 	if w.undefended():
 		if not watching: concede()
@@ -1312,12 +1312,19 @@ func hover_city(id:int):
 	var order=w.action_at(k)
 	var action=order.reason
 	if order.legal: action="行军 1 点" if order.cost==1 else ("反攻 2 点" if order.kind=="counter" else "攻城 2 点")
+	if c.owner==-1 and order.kind=="invade":
+		var step=w.action_at(k,true)
+		if step.legal:
+			action="行军 1 点  ·  "+("攻城 2 点" if order.legal else "暂不可攻城 · "+order.reason)
+		elif k==w.parties[w.player].king:
+			action="我王借驻  ·  "+("就地攻城 2 点" if order.legal else order.reason)
 	if c.owner>=0 and c.owner==w.parties[w.player].ally:
 		if order.legal: action="借道盟城 1 点  ·  可继续行军"
 		elif k==w.parties[w.player].king: action="我王借驻  ·  可沿道路继续行动"
-	if guests.size()>1: action+="  ·  "+"、".join(guests)+"同城"
+	if guests.size()>1: ruler+=" · %d 王同城"%guests.size()
 	var affiliation=Continent.Landmark.allegiance(w,c.owner)
 	var owner=Continent.Insignia.LABELS[affiliation]+(" · "+ruler if c.owner>=0 else "")
+	if c.owner==-1 and guests.size()>0: owner+=" · "+(guests[0]+"借驻" if guests.size()==1 else "%d 王借驻"%guests.size())
 	map_status.text="%s  %s    ·    %s\n本地兵源  %s     守军 %d 团     军力 %d\n%s"%[c.name,Continent.TIERS[c.level],owner,w.cfg.races[c.local],w.defense(c).size(),roundi(w.power(w.defense(c))),action]
 	hover_panel.visible=id>=0 and (tab<0 or selected!=id)
 	if hover_panel.visible:
@@ -1391,6 +1398,16 @@ func attack_panel(c):
 	ui.text(str(roundi(w.power(troops))),198,103,80,31,17,PINK,2,box,"number")
 	box.tooltip_text="\n".join(summary)
 	var mover=w.parties[w.player]
+	if c.owner==-1 and orders.kind=="invade" and selected!=mover.king:
+		var step=w.action_at(selected,true)
+		var pass_btn=ui.action("行军 1 点",20,146,128,44,march,"on","flag",16,box)
+		pass_btn.disabled=not step.legal
+		pass_btn.tooltip_text="只赶路，不战斗、不占城。可停留或继续行军。" if step.legal else step.reason
+		var siege_btn=ui.action("攻城 2 点",156,146,128,44,invade,"gold","swords",16,box)
+		siege_btn.disabled=not orders.legal
+		siege_btn.tooltip_text="与守军交战，获胜后占城。" if orders.legal else orders.reason
+		position_popup()
+		return
 	if c.owner>=0 and c.owner==mover.ally:
 		var visiting=mover.king==selected and mover.counter<0
 		var label="借道盟城    1 点" if orders.legal else ("我王借驻  ·  不参与守城" if visiting else orders.reason)
@@ -1399,11 +1416,12 @@ func attack_panel(c):
 		move_btn.tooltip_text="只借道，不接管城池或参与守城。\n解盟或此城失守，借驻国王返回最近的己城。"
 		position_popup()
 		return
-	var action="反攻末城" if orders.kind=="counter" else "出兵攻城"
+	var action="反攻末城" if orders.kind=="counter" else ("就地攻城" if c.owner==-1 and selected==mover.king else "出兵攻城")
 	var btn=ui.action(action+"       "+str(orders.cost) if orders.legal else orders.reason,20,146,264,44,invade,"gold","swords" if orders.legal else "",18,box)
 	btn.disabled=not orders.legal
 	if orders.legal: ui.icon("ap",208,168,.66,INK,box)
 	btn.tooltip_text="随军军力 %d  ·  城内可见军力 %d\n双方均可用全局手牌增援"%[roundi(w.power(w.parties[w.player].army)),roundi(w.power(troops))]
+	if c.owner==-1: btn.tooltip_text="与本城守军交战，获胜后占城。" if orders.legal else orders.reason
 	position_popup()
 
 func side_frame(title,level,home):
@@ -1612,11 +1630,21 @@ func done(ok):
 
 func march():
 	if mode!="map" or w.turn!=w.player: return
-	var moved=w.march(selected)
-	if moved and w.cities[selected].owner!=w.player:
+	var p=w.parties[w.player]
+	var origin=p.king
+	var ap=p.ap
+	if not w.march(selected):
+		done(false)
+		return
+	if not w.save():
+		p.king=origin
+		p.ap=ap
+	elif w.cities[selected].owner!=w.player:
 		tab=-1
-		notice_text="已借驻"+w.cities[selected].name+("  ·  选择相邻城池可继续行动" if w.parties[w.player].ap>0 else "  ·  下回合可继续行动")
-	done(moved)
+		notice_text="已借驻"+w.cities[selected].name+("  ·  城池仍为中立" if w.cities[selected].owner==-1 else "")
+		if p.ap==0: notice_text+="  ·  下回合可继续行动"
+	map_ui()
+
 func upgrade(): done(w.upgrade(selected))
 func transfer(g): done(w.transfer(selected,g))
 func supply(groups):

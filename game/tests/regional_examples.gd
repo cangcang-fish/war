@@ -166,9 +166,17 @@ func play(w,scale):
 	# stock, diplomacy, tax and save transactions all go through the game.
 	if allies:
 		w.cities[1].owner=1
-		check(not w.action_at(1).legal and not w.march(1),"no allied passage")
+		check(w.action_at(1).kind=="march" and not w.invade(1),"allied passage only")
+		w.cities[1].owner=-1
+	var guards=w.cities[1].fixed.duplicate(true)
+	check(w.action_at(1,true).cost==turn.move_ap and w.march(1),"neutral passage")
+	check(w.attack.is_empty() and w.cities[1].owner==-1 and w.cities[1].fixed==guards,"peaceful transit")
+	check(w.parties[0].king==1 and w.parties[0].ap==turn.ap-turn.move_ap and not w.can_manage(1),"neutral stop")
+	w=reload_slot(w,"neutral_stop")
+	if w==null: return
+	check(not w.march(1) and w.action_at(1).kind=="invade" and w.action_at(1).cost==turn.attack_ap,"local siege")
+	check(w.action_at(3,true).legal and w.action_at(3,true).kind=="march","onward travel")
 	w.cities[1].owner=0
-	check(w.march(1) and w.parties[0].ap==turn.ap-turn.move_ap,"march")
 	w.cities[3].owner=0
 	var p = w.parties[0]
 	var balance = p.gold

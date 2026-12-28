@@ -64,7 +64,7 @@ func map_rules():
 	start()
 	w.cities[3].owner=0
 	w.cities[22].owner=0
-	assert(not w.routes().has(22))
+	assert(w.routes()[22]==[1,3,22]) # Neutral city 1 is a valid transit stop.
 	w.cities[1].owner=0
 	assert(w.routes()[22]==[1,3,22])
 	w.cities[0].owner=2
@@ -229,12 +229,12 @@ func regression():
 	for g in w.b.groups: assert(g.id!=stay.id)
 	force_loss(1)
 	assert(w.finish() and w.cities[2].extra[0].hp.size()==2)
-	# 13. One pact, no passage. Identity and enemy hands cannot affect the score.
+	# 13. One pact, peaceful passage. Identity and enemy hands cannot affect the score.
 	start()
 	assert(w.target().id==1 and w.target().score==5)
 	assert(w.pact(1) and not w.pact(2))
 	w.cities[1].owner=1
-	assert(not w.invade(1) and w.action_at(1).reason=="盟友城池")
+	assert(not w.invade(1) and w.action_at(1).kind=="march" and w.action_at(1).legal)
 	assert(w.target().id==2 and w.pact(1))
 	var choice=w.target()
 	w.parties[1].hand={"O25":30}

@@ -406,7 +406,9 @@ func transfer(k,g):
 	dest.append(g)
 	return true
 
-func action_at(k:int)->Dictionary:
+# Neutral towns have two distinct orders. Siege callers retain the original
+# attack quote, even if the cheaper travel order is the only affordable one.
+func action_at(k:int,pass_neutral:bool=false)->Dictionary:
 	var result={kind="none",cost=0,reason="",legal=false}
 	if k<0 or k>=cities.size() or ended>=0 or not attack.is_empty():
 		result.reason="当前不可行动"
@@ -419,13 +421,13 @@ func action_at(k:int)->Dictionary:
 			return result
 		result.kind="counter"
 		result.cost=2
-	elif k==p.king:
+	elif k==p.king and (c.owner>=0 or pass_neutral):
 		result.reason="国王驻地"
 		return result
-	elif k not in neighbors(p.king):
+	elif k!=p.king and k not in neighbors(p.king):
 		result.reason="未连通"
 		return result
-	elif c.owner==turn or (p.ally>=0 and c.owner==p.ally):
+	elif (c.owner>=0 or pass_neutral) and Roads.passable(c.owner,turn,p.ally):
 		result.kind="march"
 		result.cost=1
 	else:
@@ -438,7 +440,7 @@ func action_at(k:int)->Dictionary:
 	return result
 
 func march(k):
-	var order=action_at(k)
+	var order=action_at(k,true)
 	if not order.legal or order.kind!="march": return false
 	var p=parties[turn]
 	p.king=k
@@ -637,7 +639,7 @@ func _recall_visitors():
 		var p=parties[side]
 		if p.out or p.counter>=0: continue
 		var host=cities[p.king].owner
-		if host==side or (host>=0 and host==p.ally): continue
+		if Roads.passable(host,side,p.ally): continue
 		var home=roads.closest(p.king,lands(side))
 		if home<0: continue
 		p.king=home
@@ -849,7 +851,7 @@ func validate_state(state,library,snapshot):
 		alive.append(i)
 		var home=state.cities[int(p.king)]
 		if p.counter<0:
-			if not owned[i] or (home.owner!=i and (p.ally<0 or home.owner!=p.ally)): return false
+			if not owned[i] or not Roads.passable(int(home.owner),i,int(p.ally)): return false
 		elif owned[i] or p.counter!=p.king or home.owner<0 or (p.army.is_empty() and cards(p)==0): return false
 	if alive.is_empty(): return false
 	if regional and alive.size()<=2:
@@ -866,7 +868,10 @@ func validate_state(state,library,snapshot):
 		if p.army.is_empty() and cards(p)==0: return false
 		if city.owner==state.turn or (city.owner>=0 and p.ally==city.owner) or p.ap<2 or p.out or state.ended>=0: return false
 		var graph=Roads.new(n,snapshot.edges)
-		if (p.counter>=0 and k!=p.counter) or (p.counter<0 and k not in graph.neighbors(int(p.king))): return false
+		var local_siege=city.owner==-1 and k==p.king
+		if p.counter>=0:
+			if k!=p.counter: return false
+		elif not local_siege and k not in graph.neighbors(int(p.king)): return false
 	for entry in lists:
 		var army=entry[0]
 		var guard_tiers={}

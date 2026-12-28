@@ -27,7 +27,7 @@ func power(army):
 	return n
 
 func routes():
-	return roads.owned_paths(parties[turn].king,turn,cities,parties[turn].ally)
+	return roads.travel_paths(parties[turn].king,turn,cities,parties[turn].ally)
 
 func expedition_power(reverse=false):
 	var p=parties[turn]
@@ -58,7 +58,12 @@ func target(betray=false):
 	for k in paths:
 		var path=paths[k]
 		var threat=0.0
-		for n in neighbors(k):
+		var targets=neighbors(k)
+		# A neutral host can be besieged in place. Do not route back to it
+		# through a neighbour, or march through a target to attack it.
+		if k==p.king and cities[k].owner==-1: targets=targets+[k]
+		for n in targets:
+			if n in path or (n==p.king and k!=p.king): continue
 			var c=cities[n]
 			if c.owner==turn or (not betray and c.owner>=0 and c.owner==p.ally): continue
 			var enemy=power(defense(c))
@@ -87,6 +92,7 @@ func target(betray=false):
 				best.score=score
 				best.id=n
 				best.path=path
+		if cities[k].owner!=turn: continue
 		if threat>best.threat or (threat==best.threat and (path.size()<best.guard_path.size() or (path.size()==best.guard_path.size() and k<best.guard))):
 			best.threat=threat
 			best.guard=k
