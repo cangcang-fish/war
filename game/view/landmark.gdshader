@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, ambient_light_disabled, specular_disabled;
 uniform bool colored = false;
+uniform bool broad_base = false;
 uniform vec3 dye : source_color;
 uniform int kind = 0;
 uniform float rise = 1.0;
@@ -11,6 +12,16 @@ varying vec3 tint;
 
 void vertex() {
 	vec3 rgb = COLOR.rgb;
+	// Clear the forecourt and move the stair run out to the new gate.
+	if (broad_base) {
+		if (VERTEX.z > -.30 && VERTEX.y > .165) {
+			VERTEX.y = .145;
+		}
+		if (abs(VERTEX.x)<.19 && VERTEX.z>.57 && VERTEX.y>=.08) {
+			VERTEX.x *= 1.25;
+			VERTEX.z = mix(.91,1.17,clamp((VERTEX.z-.57)/.60,0.,1.));
+		}
+	}
 	float phase = clock + MODEL_MATRIX[3].x * .03;
 	// Local coordinates are relative to the GLB's Keep and Habitat pivots.
 	if (kind == 1) {

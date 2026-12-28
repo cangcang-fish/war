@@ -16,7 +16,7 @@ func check_distribution(atlas):
 		var sites=Sites.create(layout)
 		var lair=Sites.supports_lair(layout)
 		assert(lair==(players>2))
-		assert(players*12+sites.size()+int(lair)==[32,49,65][players-2])
+		assert(players*13+sites.size()+int(lair)==[34,52,69][players-2])
 		var available={}
 		for sector in players:
 			var local={}
@@ -116,5 +116,5 @@ func check():
 	atlas.select("N02")
 	atlas.close()
 	assert(game.mode=="map" and before==JSON.stringify([game.w.parties,game.w.cities,game.w.sites]))
-	print("Neutral atlas OK: 32/49/65 parcels, 11 creature previews, 3 clips, full squads, battle and campaign isolation")
+	print("Neutral atlas OK: 34/52/69 parcels, 11 creature previews, 3 clips, full squads, battle and campaign isolation")
 	quit()

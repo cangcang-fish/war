@@ -4,6 +4,7 @@ extends Control
 signal city_pressed(id:int)
 signal site_pressed(id:int)
 signal lair_pressed
+signal spell_pressed(zone:int)
 signal blank_pressed
 signal camera_changed
 signal hover_changed(id:int)
@@ -18,6 +19,8 @@ const LAIR=EXTENT*.5
 const Landmark=preload("landmark.gd")
 const Insignia=preload("map_insignia.gd")
 var marks=Insignia.new()
+var route_preview=[]
+var stalls=preload("spell_stalls.gd").new()
 var motion=preload("map_motion.gd").new()
 var wild_hot=-1
 var elapsed=0.
@@ -98,6 +101,7 @@ func bind_world(world,selected:int,state:Dictionary,watch=false):
 	font=get_theme_default_font()
 	if terrain.changing>=0: skip_transfer()
 	wild_hot=-1
+	stalls.hot=-1
 	observing=watch
 	mouse_filter=Control.MOUSE_FILTER_IGNORE if watch else Control.MOUSE_FILTER_STOP
 	camera=state
@@ -119,6 +123,10 @@ func bind_world(world,selected:int,state:Dictionary,watch=false):
 	orders.clear()
 	for i in points.size(): orders.append(w.action_at(i,true))
 	var home=w.parties[w.player].king
+	route_preview=[]
+	if not observing and w.turn==w.player and w.parties[w.player].counter<0 and focus_city>=0:
+		var path=w.routes().get(focus_city,[])
+		if path.size()<=w.parties[w.player].ap: route_preview=path
 	if not camera.has("center"):
 		_frame_home(home)
 	else:
@@ -287,6 +295,7 @@ func _project_markers():
 	king_pins.clear()
 	dragon=Rect2()
 	var s=scale_factor()
+	terrain.fit_forts(s)
 	for id in points.size():
 		var base=_project(terrain.point(id))
 		bases.append(base)
@@ -429,6 +438,8 @@ func _pick(at:Vector2)->int:
 	if royal.has_point(at): return w.parties[w.player].king
 	for side in king_pins:
 		if king_pins[side].has_point(at): return w.parties[side].king
+	var stall=stalls.hit(at)
+	if stall!=BLANK: return stall
 	for id in marks.badges:
 		if marks.badges[id].has_point(at) or (marks.labels.has(id) and marks.labels[id].has_point(at)): return id
 	if over_lair(at): return DRAGON
@@ -460,6 +471,7 @@ func over_lair(at:Vector2)->bool:
 func exit_hover():
 	if not moving:
 		wild_hot=-1
+		stalls.hot=-1
 		set_hover(-1)
 		queue_redraw()
 
@@ -472,6 +484,10 @@ func set_hover(id:int):
 
 func _hover_at(at:Vector2):
 	var id=_pick(at)
+	var shop=stalls.KEY-id if id<=stalls.KEY else -1
+	if shop!=stalls.hot:
+		stalls.hot=shop
+		queue_redraw()
 	var hit=id-points.size() if id>=points.size() else (DRAGON if id==DRAGON else -1)
 	if hit!=wild_hot:
 		wild_hot=hit
@@ -551,7 +567,8 @@ func _gui_input(event):
 		_hover_at(event.position)
 		if dragged or event.button_index!=MOUSE_BUTTON_LEFT or id!=down_id: return
 		if pressed_at.distance_squared_to(event.position)>25 or not Rect2(Vector2.ZERO,size).has_point(event.position): return
-		if id==DRAGON: lair_pressed.emit()
+		if id<=stalls.KEY: spell_pressed.emit(stalls.KEY-id)
+		elif id==DRAGON: lair_pressed.emit()
 		elif id==BLANK: blank_pressed.emit()
 		elif id>=points.size(): site_pressed.emit(id-points.size())
 		else: city_pressed.emit(id)
@@ -649,6 +666,15 @@ func _draw():
 	if observing:
 		if royal.has_area(): Marks.crown(self,royal)
 		return
+	if not route_preview.is_empty():
+		var start=home
+		for stop in route_preview:
+			var road=road_line(start,stop)
+			var zone=w.shop_zone(stop)
+			if road.size()>1:
+				draw_polyline(road,Color("131c33ad"),5.5,true)
+				draw_polyline(road,Color("cca8ff") if zone>=0 else Color("ffda77"),2.4,true)
+			start=stop
 	if motion.active: motion.draw(self)
 	elif wild_hot!=-1:
 		var city=w.lair_gate if wild_hot==DRAGON else wild_hot
@@ -666,6 +692,7 @@ func _draw():
 		if id>=0:
 			Marks.ring(self,bases[id],city_radius(id),SLOPE,Marks.GOLD if id==focus_city else Marks.CREAM,id==focus_city)
 	marks.draw(self)
+	stalls.draw(self)
 	if wild_hot!=-1: _wild_card()
 	for side in king_pins:
 		var id=w.parties[side].king

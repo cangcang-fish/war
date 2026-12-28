@@ -163,7 +163,7 @@ func make_ui():
 	ui.rect(1056,86,384,814,DEEP,EDGE,0)
 	ui.label("军团图鉴",24,13,187,56,31,GOLD,0)
 	var title="四族 40 条路线   /   116 种形态（含空军 8 种）"
-	if idx==4: title="小图 2 方 32 块   /   中图 3 方 49 块   /   大图 4 方 65 块"
+	if idx==4: title="小图 2 方 34 块   /   中图 3 方 52 块   /   大图 4 方 69 块"
 	elif show_sites: title+="   /   中立野兽 11 种"
 	ui.label(title,198,15,540,54,18,MUTED,0)
 	ui.label("当前数值  ·  "+db.profile_name,794,15,446,54,18,ICE,2)

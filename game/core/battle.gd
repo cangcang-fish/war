@@ -5,6 +5,8 @@ extends RefCounted
 enum Route { NONE,H1,H2,H3,H4,H5,H6,H7,H8,O1,O2,O3,O4,O5,O6,O7,O8,E1,E2,E3,E4,E5,E6,E7,E8,U1,U2,U3,U4,U5,U6,U7,U8,N01,N02,N03,N04,N05,N06,N07,N08,N09,N10,N11,H9,HA,O9,OA,E9,EA,U9,UA }
 const Pool = preload("pool.gd")
 const Ranks = preload("soft_ranks.gd")
+const Spells = preload("spells.gd")
+var magic=Spells.new()
 # Board.setup enables ranks for both sides. Raw simulations keep the baseline.
 var soft_ranks=false
 # Internal cut points: 0 legacy, 1 files, 2 approaches, 3 replacements.
@@ -75,7 +77,20 @@ class Soldier:
 	var bitten:int = -1 # victim marked by this wolf, if any
 	var slowed_until:int = 0
 	var pollen_until:int = 0
+	var frost_until:int = 0
+	var stun_until:int = 0
+	var root_until:int = 0
+	var shred_until:int = 0
+	var silence_until:int = 0
+	func clear_spells():
+		frost_until=0
+		stun_until=0
+		root_until=0
+		shred_until=0
+		silence_until=0
+
 	func clear():
+		clear_spells()
 		airborne=false
 		high=false
 		descending=false
@@ -277,6 +292,7 @@ func _init():
 		vicinity.append(around)
 
 func reset():
+	magic.bind_battle(0,[],[],false,false)
 	soft_ranks=false
 	rank_plan=null
 	on_contact=Callable()
@@ -680,8 +696,10 @@ func choose(s:Soldier):
 	s.target=choice
 
 func effective_speed(s:Soldier,dist:float)->float:
+	if tick<s.stun_until or tick<s.root_until: return 0.
 	var speed:float = s.mobility if dist>1 else s.u.speed
-	if tick<s.slowed_until: speed*=0.70
+	if tick<s.frost_until: speed*=0.60
+	elif tick<s.slowed_until: speed*=0.70
 	elif tick<s.pollen_until: speed*=0.80
 	if aura[s.team]=="EK" and s.u.tier>0: speed*=1.06
 	return speed
@@ -763,6 +781,7 @@ func damage(a:Soldier,b:Soldier,mult=1.0,dist=0.0,primary=true):
 	if not tuning.is_empty(): mult*=tuning.get(a.u.id[0],1.0)
 	var armor = b.u.armor
 	if aura[b.team]=="HK" and b.u.tier>0: armor+=4
+	if tick<b.shred_until: armor=maxf(0.,armor-18.)
 	if a.u.tier>0 and ((aura[a.team]=="OK" and a.u.range<2) or (aura[a.team]=="UK" and a.u.range>=2)): mult*=1.06
 	if primary and a.airborne:
 		match a.route:
@@ -946,10 +965,14 @@ func act(s:Soldier):
 		elif s.station.task==Ranks.Task.APPROACH and s.station.target_pos.distance_to(b.pos)>.120001:
 			rank_plan.release(s,tick,&"target_moved")
 	if s.moving:
-		steer(s,b,dist)
+		if tick<s.stun_until or tick<s.root_until:
+			s.moving=false
+		else: steer(s,b,dist)
 	elif s.cooldown==-1.0:
 		s.cooldown = s.interval
 	elif s.cooldown<=0.00001:
+		# Reload still runs under control. On release at most one shot is due.
+		if tick<s.stun_until or (not s.melee and tick<s.silence_until): return
 		s.cooldown = s.interval
 		s.attack = tick
 		if s.melee:
@@ -968,6 +991,7 @@ func act(s:Soldier):
 func step():
 	if winner>=0: return
 	casualties=false
+	if magic.ai[0] or magic.ai[1]: magic.think(self)
 	tick+=1
 	during_actions=true
 	crowd_active.fill(false)
@@ -1000,6 +1024,7 @@ func step():
 		act(s)
 	during_actions=false
 	separate()
+	if not magic.pending.is_empty(): magic.resolve(self)
 	for i in range(alive.size()-1,-1,-1):
 		var s:Soldier = alive[i]
 		if s.pending==0: continue
@@ -1028,5 +1053,7 @@ func evaluate():
 	for team in 2: update_flight(team)
 	if counts[0]==0 or counts[1]==0:
 		winner = 2 if counts[0]==counts[1] else int(counts[0]==0)
+		if not magic.events.is_empty():
+			for s in soldiers: s.clear_spells()
 
 
