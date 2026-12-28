@@ -45,6 +45,14 @@ def revision(rel):
     return max(map(int,re.findall(r'(?i)v(\d+)',rel)),default=1)
 
 
+WEAPON_WAVES = {
+    '武器试样_v8': ('revised.json', ('O84','O15','U84')),
+    '武器试样_v9': ('anchors.json', ('O84','O15','U84')),
+    '武器试样_v10': ('anchors.json', ('E11','U25','H84')),
+    '武器试样_v11': ('anchors.json', ('H11','E12','E13','E14','E15')),
+}
+
+
 def discover():
     options = defaultdict(list)
     index = {}
@@ -66,8 +74,12 @@ def discover():
         code = match[1].upper() if match else entry['id']
         if entry and code!=entry.get('id'): raise ValueError(f'Mismatched id in {path}')
         rel = path.relative_to(ART).as_posix()
-        # v10 H11 is still a candidate. Only sync the three approved rigs.
-        if path.parent.parent.name=='武器试样_v10' and code not in ('E11','U25','H84'):
+        # Unreviewed weapon drafts may already be in 模型交付. Select the
+        # approved wave for each rig, including the revised v11 shield.
+        wave=path.parent.parent.name
+        if wave in WEAPON_WAVES and code not in WEAPON_WAVES[wave][1]:
+            continue
+        if wave.startswith('武器试样_v') and wave not in WEAPON_WAVES:
             continue
         rev = revision(rel)
         # A published collection has priority over an older stand-alone preview.
@@ -162,9 +174,9 @@ def main():
                  'yaw':overrides.get(code,{}).get('yaw',meta.get('yaw',19 if code[:2]=='H8' else 0))}
             if not 0<rec['scale']<=100 or not 0<rec['height']<=1000 or not math.isfinite(rec['yaw']):
                 raise ValueError(f'{code}: invalid dimensions or orientation')
-            anchor_file={'武器试样_v8':'revised.json','武器试样_v9':'anchors.json','武器试样_v10':'anchors.json'}.get(path.parent.parent.name)
-            if anchor_file:
-                rec['pins']=read(path.parent.parent/anchor_file)[code]
+            wave=WEAPON_WAVES.get(path.parent.parent.name)
+            if wave:
+                rec['pins']=read(path.parent.parent/wave[0])[code]
             manifest[code]=rec
             counts[rank[0]]+=1
             if not target.exists() or hashlib.sha256(target.read_bytes()).hexdigest()!=digest:

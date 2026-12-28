@@ -67,16 +67,19 @@ func sync(board):
 		if age>.4: break
 		var actor=sim.soldiers[e.actor]
 		var code=actor.u.id
-		if code=="E11" or not field.models.ELEMENTS.has(code): continue
+		if e.route=="E1" or not field.models.ELEMENTS.has(code): continue
 		contacts.append(e)
 		if not e.has("weapon"):
 			e.weapon=code
-			if code!="O84":
+			if code!="O84" and code!="H11":
 				var shot=flights.get(e.actor)
 				e.source=shot.start if shot and shot.target==e.target and shot.due==e.tick else _source(actor,e.origin)
 				var victim=sim.soldiers[e.target]
 				if not victim.airborne and victim.hp>0 and field.models.used.has(victim.id):
 					e.at=field.models.socket(victim)+field.world(e.point-field.models.displayed(victim),0.)
+		if code=="H11":
+			if age<.11: _lamp(e.at,HONEY,.85*(1.-age/.11))
+			continue
 		if age<.21:
 			var power=2.55*(1.-age/.21)
 			_lamp(e.get("ground",e.at),field.models.ELEMENTS[code],power)
@@ -95,7 +98,8 @@ func sync(board):
 		if not entry.has("release_pin") or entry.release_pin[0]<0: continue
 		var p=field.models.pin_position(entry,"release_pin",Vector3.ZERO)
 		charges.append({item=entry,point=p,amount=level,code=entry.code})
-		_lamp(p,field.models.ELEMENTS[entry.code],level*(.34 if entry.code=="E11" else 1.38))
+		var strength=.37 if entry.has("arrow") else (.49 if entry.code=="H11" else 1.38)
+		_lamp(p,field.models.ELEMENTS[entry.code],level*strength)
 	for i in range(budget,lights.size()): lights[i].hide()
 	queue_redraw()
 
@@ -245,7 +249,22 @@ func _impact_round(e,p,t,a):
 		if j%3==0: draw_circle(x,2.5*k*(1.-f),Color("503536",a))
 		else: draw_line(x,x-d*k*6.,Color(HONEY if j%2 else FIRE,a*(1.-f)),1.4*k,true)
 
+func _sword_hit(e,age,p,a):
+	var t=age/.12
+	if t>=1.: return
+	var power=(1.-t)*a
+	_glow(p,10.*k,HONEY,.83*power)
+	var incoming=host._px(field.world(e.origin,.12)).direction_to(p)
+	if incoming.is_zero_approx(): incoming=Vector2.RIGHT
+	for j in (3 if host.busy else 5):
+		var d=incoming.rotated((j-2.)*.78+.28*sin(e.actor+j*11.))
+		var end=p+k*(d*(2.+sqrt(t)*(7.+4.*sin(j*4.2+e.target)))+Vector2.DOWN*(t*t*9.-t*12.))
+		draw_line(end-d*k*(1.7+2.*power),end,Color(HONEY if j%2 else Color("fff1c6"),power),1.15*k,true)
+
 func _hit(e,age,p,a):
+	if e.weapon=="H11":
+		_sword_hit(e,age,p,a)
+		return
 	if e.weapon=="H84":
 		_impact_round(e,p,age,a)
 		return
@@ -296,8 +315,23 @@ func _draw():
 		var a=_gain(p,0)*e.amount
 		if a<.06: continue
 		var c=field.models.ELEMENTS[e.code]
-		if e.code=="E11":
-			_glow(p,7.*k,c,.35*a)
+		if e.item.has("arrow"):
+			# A short reflection at the arrow rest, with no added projectile.
+			if not e.item.arrow.visible: continue
+			var rest=host._px(field.models.pin_position(e.item,"rest_pin",e.point))
+			var edge=p.direction_to(rest).orthogonal()*k
+			_glow(rest,8.*k,c,.49*a)
+			if not host.busy and e.code!="E11":
+				var span=edge*(1.5+2.4*a)
+				draw_line(rest-span,rest+span,Color(c,.72*a),1.,true)
+				if e.code=="E14" or e.code=="E15":
+					var beam=span.orthogonal()*.58
+					draw_line(rest-beam,rest+beam,Color(c,.64*a),1.,true)
+			continue
+		if e.code=="H11":
+			if a>.58:
+				var root=host._px(field.models.pin_position(e.item,"blade_base_pin",e.point))
+				draw_line(root.lerp(p,.47),p,Color("fff1ca",.65*a),1.05*k,true)
 			continue
 		_glow(p,14.*k,c,.8*a)
 		if e.code=="U25":

@@ -8,6 +8,10 @@ const INITIAL_CAPACITY=128
 var origins=PackedVector3Array()
 var launches={}
 var shafts=PackedVector3Array()
+var tints=PackedColorArray()
+var shown_tints=PackedColorArray()
+var guard_points={}
+var guard_tick=-1
 var targets=PackedInt32Array()
 var ages=PackedInt32Array()
 var durations=PackedInt32Array()
@@ -20,12 +24,16 @@ func _ready():
 	quad.size=Vector2.ONE
 	multimesh=MultiMesh.new()
 	multimesh.transform_format=MultiMesh.TRANSFORM_2D
+	multimesh.use_colors=true
 	multimesh.mesh=quad
 	_reserve(INITIAL_CAPACITY)
 
 func _reserve(capacity:int):
 	origins.resize(capacity)
 	shafts.resize(capacity)
+	tints.resize(capacity)
+	shown_tints.resize(capacity)
+	shown_tints.fill(Color.TRANSPARENT)
 	targets.resize(capacity)
 	ages.resize(capacity)
 	durations.resize(capacity)
@@ -49,12 +57,14 @@ func _arrow_texture():
 
 func clear():
 	launches.clear()
+	guard_points.clear()
+	guard_tick=-1
 	count=0
 	if multimesh: multimesh.visible_instance_count=0
 
 func sample(shot,tick:int,field,caster):
 	if count==origins.size(): _reserve(count*2)
-	if caster.u.id=="E11":
+	if caster.u.route=="E1":
 		var saved=launches.get(shot.a)
 		if not saved or saved.tick!=shot.fired:
 			var basis=field.models.launch(caster,shot.start)
@@ -62,7 +72,9 @@ func sample(shot,tick:int,field,caster):
 			launches[shot.a]=saved
 		origins[count]=saved.start
 		shafts[count]=saved.shaft
+		tints[count]=Color.WHITE.lerp(field.models.ELEMENTS.get(caster.u.id,Color.WHITE),.42)
 	else:
+		tints[count]=Color.WHITE
 		shafts[count]=Vector3.ZERO
 		origins[count]=Vector3(shot.start.x,.135,shot.start.y)
 	targets[count]=shot.b
@@ -81,6 +93,9 @@ func present(field,sim,fraction:float,unit_px:float):
 	var size_px=maxf(1./pixels.y,minf(unit_px,1.65))
 	var bounds=Rect2(Vector2.ZERO,viewport_size).grow(40.*size_px/pixels.y)
 	var tail_ticks:float=TRAIL_SECONDS/sim.dt
+	if guard_tick!=sim.tick:
+		guard_points.clear()
+		guard_tick=sim.tick
 	var used=0
 	for i in count:
 		var target=sim.soldiers[targets[i]]
@@ -93,6 +108,12 @@ func present(field,sim,fraction:float,unit_px:float):
 		var age=ages[i]+fraction
 		var f=age/durations[i]
 		var goal=Vector3(end.x,.135+rise,end.y)
+		if field.detailed and target.u.id=="H11" and shafts[i]!=Vector3.ZERO:
+			var origin=Vector2(origins[i].x,origins[i].z)
+			var key=2*target.id+int((origin-target.pos).dot(target.facing)>0.)
+			if not guard_points.has(key):
+				guard_points[key]=field.models.guard_contact(target,origin)
+			goal=guard_points[key]
 		var head=origins[i].lerp(goal,f)
 		var p=camera.unproject_position(head+Vector3.UP*.11*sin(PI*f))
 		if not bounds.has_point(p): continue
@@ -105,6 +126,9 @@ func present(field,sim,fraction:float,unit_px:float):
 		var direction=delta/length
 		var along=direction*minf(length,40.*size_px)
 		var across=Vector2(-direction.y,direction.x)*6.*size_px
+		if shown_tints[used]!=tints[i]:
+			multimesh.set_instance_color(used,tints[i])
+			shown_tints[used]=tints[i]
 		multimesh.set_instance_transform_2d(used,Transform2D(along,across,offset+p*pixels-along*.5))
 		used+=1
 	multimesh.visible_instance_count=used

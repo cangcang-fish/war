@@ -92,14 +92,17 @@ var tints=[]
 const WeaponSurface=preload("res://view/weapon_surface.gdshader")
 const CrystalMask=preload("res://view/O15_CoreMask.png")
 const FrostMask=preload("res://view/U25_CoreMask.png")
-const PARTS={"Greataxe":1,"StormStaff":2,"ColdFlame":3,"Longbow":4,"IceCrystal":5,"Barrel":6}
-const ELEMENTS={"E11":Color("5bd8a4"),"U25":Color("76dfff"),"H84":Color("ff852a"),"O84":Color("ff782b"),"O15":Color("839aff"),"U84":Color("2df5ca")}
+const PARTS={"Greataxe":1,"StormStaff":2,"ColdFlame":3,"Longbow":4,"IceCrystal":5,"Barrel":6,"Sword":7,"Shield":8}
+const ELEMENTS={
+	"H11":Color("ffca78"),"E11":Color("5bd8a4"),"E12":Color("e8b674"),
+	"E13":Color("80eb9d"),"E14":Color("a1b9ff"),"E15":Color("69eeec"),
+	"U25":Color("76dfff"),"H84":Color("ff852a"),"O84":Color("ff782b"),"O15":Color("839aff"),"U84":Color("2df5ca")}
 var surfaces={}
 var charging=[]
 var windups=[]
 var swings=[]
 
-# The v10 bow has no built-in projectile. A single shared mesh follows
+# The v10 and v11 bows have no built-in projectile. A single shared mesh follows
 # Nock and Bow in display poses; only the volley batch draws flying arrows.
 var shaft_mesh:ArrayMesh
 
@@ -155,7 +158,7 @@ func launch(s,origin:Vector2):
 	var bone=item.rig.global_transform*item.rig.get_bone_global_pose(item.release_pin[0])
 	dir=(bone.basis*Vector3(axis[0],axis[1],axis[2])).normalized()
 	tip+=Vector3(origin.x-item.node.position.x,0.,origin.y-item.node.position.z)
-	if s.u.id=="E11": tip+=dir*1.047*item.node.global_basis.x.length()
+	if item.has("arrow"): tip+=dir*1.047*item.node.global_basis.x.length()
 	if saved!=item.meta.hit: player.seek(saved,true)
 	return [tip,dir]
 
@@ -172,7 +175,14 @@ func attach_weapon(item):
 			idx=sk.find_bone(pin.bone)
 			offset=Vector3(pin.offset[0],pin.offset[1],pin.offset[2])
 		item[key+"_pin"]=[idx,offset]
-	if item.code=="E11":
+	if item.meta.pins.has("shield"):
+		for key in ["shield","blade_base"]:
+			var pin=item.meta.pins[key]
+			var v=pin.offset
+			item[key+"_pin"]=[sk.find_bone(pin.bone),Vector3(v[0],v[1],v[2])]
+		var n=item.meta.pins.shield.direction
+		item.shield_normal=Vector3(n[0],n[1],n[2])
+	if item.meta.pins.has("arrow_rest"):
 		var rest=item.meta.pins.arrow_rest
 		var a=rest.offset
 		item.rest_pin=[sk.find_bone(rest.bone),Vector3(a[0],a[1],a[2])]
@@ -196,7 +206,8 @@ func attach_weapon(item):
 			mat.set_shader_parameter("element",ELEMENTS[item.code])
 			mat.set_shader_parameter("part",role)
 			surfaces[key]=mat
-		if role!=0:
+		# Shield and cloth have no per-fighter charge. Only the blade flashes.
+		if role!=0 and role!=8:
 			item.weapon=surfaces[key].duplicate()
 			mesh.material_override=item.weapon
 		else: mesh.material_override=surfaces[key]
@@ -206,6 +217,19 @@ func pin_position(item,key:String,fallback:Vector3)->Vector3:
 	var pin=item[key]
 	if pin[0]<0: return fallback
 	return item.rig.global_transform*(item.rig.get_bone_global_pose(pin[0])*pin[1])
+
+# The shield normal changes with the wrist. Bias the contact to the
+# face of the shield, leaving hits from behind on the torso.
+func guard_contact(target,source:Vector2)->Vector3:
+	var item=used.get(target.id)
+	var chest=socket(target)
+	if not item or not item.has("shield_pin") or item.shield_pin[0]<0: return chest
+	var delta=source-target.pos
+	if delta.dot(target.facing)<=0.: return chest
+	var local=item.shield_pin
+	var pose=item.rig.global_transform*item.rig.get_bone_global_pose(local[0])
+	var normal=(pose.basis*item.shield_normal).normalized()
+	return pose*local[1]+normal*.004+Vector3.UP*.009
 
 func clear_charge():
 	for material in charging: material.set_shader_parameter("charge",0.)

@@ -195,6 +195,8 @@ func _contact(field,target,attacker):
 	var item = field.models.used.get(target.id) if field.detailed else null
 	if item:
 		var route = item.meta.get("proxy",item.code).left(2)
+		if item.has("shield_pin"):
+			return field.models.guard_contact(target,attacker.pos)
 		if SHIELDS.has(route):
 			var sk = item.node.find_child("Skeleton3D",true,false) as Skeleton3D
 			if sk:

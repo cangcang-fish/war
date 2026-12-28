@@ -104,6 +104,8 @@ func sync(board,after):
 				var t=sim.soldiers[e.extra_ids[i]]
 				e.extra_at.append(field.models.socket(t) if t.airborne else field.world(e.extra[i],.09))
 			e.at=field.models.socket(b) if b.airborne else field.world(e.point,.095)
+			if e.route=="E1" and b.u.id=="H11" and field.detailed:
+				e.at=field.models.guard_contact(b,e.origin)+field.world(e.point-b.pos,0.)
 			if a.melee:
 				if not b.airborne: e.at=field.front_fx._contact(field,b,a)+field.world(e.point-b.pos,0)
 				var item=field.models.used.get(e.actor)
@@ -242,6 +244,12 @@ func _trace(actor,item,stamp,phase,gain):
 	var space=stamp.get("space",sk.global_transform)
 	var end=clampi(roundi(phase*rig.SAMPLES),1,rig.SAMPLES)
 	var head=_px(space*path[end]) if stamp.is_empty() else _px(stamp.at)
+	# H11's shield contact and blade are in different depth planes.
+	# Let sparks mark contact while the stroke stays on the sampled sword.
+	var steel=item.code=="H11"
+	if steel:
+		var tip=space*path[end]
+		head=_px(field.models.pin_position(item,"release_pin",tip) if stamp.is_empty() else tip)
 	if route in LANCE:
 		if phase<.79: return
 		var bone=sk.find_bone(rig.WEAPONS[route][0])
@@ -256,14 +264,14 @@ func _trace(actor,item,stamp,phase,gain):
 		_glow(head,9*unit_px,WARM,gain)
 		_beam(head-Vector2(4,1),head+Vector2(4,1),HOT,1.,gain)
 		return
-	var start=maxi(0,end-(22 if heavy else 13))
+	var start=maxi(0,end-(22 if heavy else (7 if steel else 13)))
 	var prev=head
 	var distance=0.
 	var pts=PackedVector2Array([head])
 	var arc=PackedFloat32Array([0.])
 	for i in range(end-1,start-1,-1):
 		var p=_px(space*path[i])
-		if not stamp.is_empty(): p=p.lerp(head,smoothstep(.6,1.,float(i)/rig.SAMPLES))
+		if not steel and not stamp.is_empty(): p=p.lerp(head,smoothstep(.6,1.,float(i)/rig.SAMPLES))
 		if p.distance_squared_to(prev)<.09: continue
 		distance+=p.distance_to(prev)
 		pts.append(p)
@@ -275,10 +283,12 @@ func _trace(actor,item,stamp,phase,gain):
 	while half<arc.size()-1 and arc[half]<distance*.5: half+=1
 	var mid=pts[half-1].lerp(pts[half],inverse_lerp(arc[half-1],arc[half],distance*.5))
 	var handle=2*mid-(prev+head)*.5
-	if route=="H1": handle.y-=minf(distance*.32,16.*unit_px)
+	if steel:
+		gain*=.62
+	elif route=="H1": handle.y-=minf(distance*.32,16.*unit_px)
 	if item.code=="O84": gain*=.66
-	var color=AXE if heavy else WARM
-	var width=(8. if heavy else 3.4)*maxf(unit_px,5./field.lens.distance)
+	var color=AXE if heavy else (Color("ffd382") if steel else WARM)
+	var width=(8. if heavy else (2.55 if steel else 3.4))*maxf(unit_px,5./field.lens.distance)
 	var line=PackedVector2Array()
 	var rim=PackedVector2Array()
 	var outer=PackedColorArray()
@@ -428,7 +438,7 @@ func _draw():
 		var p=_px(e.at)
 		var route=e.route
 		if e.has("weapon"):
-			if e.weapon=="O84" and age<.125 and field.detailed:
+			if e.weapon in ["O84","H11"] and age<.125 and field.detailed:
 				var actor=sim.soldiers[e.actor]
 				var item=field.models.used.get(e.actor)
 				var gain=_gain(p,3,2)
@@ -438,10 +448,12 @@ func _draw():
 			# A few dim flecks at the recorded contact, with no white core.
 			var t=(age+fraction*sim.dt)/.09
 			if t<1. and _gain(p,6,1)>0:
+				var tone=field.models.ELEMENTS.get(sim.soldiers[e.actor].u.id,Color("75c2c7"))
+				var size=unit_px*(1.32 if route=="E1" else 1.)
 				for j in 3:
-					var d=Vector2.RIGHT.rotated(e.actor+TAU*j/3.)*unit_px
-					var start=p+d*(1.+4.*t)
-					draw_line(start,start+d*2.5,Color(.46,.76,.78,.58*(1.-t)),1.,true)
+					var d=Vector2.RIGHT.rotated(e.actor+TAU*j/3.)*size
+					var start=p+d*(1.+4.*sqrt(t))
+					draw_line(start,start+d*2.5,Color(tone,.58*(1.-t)),1.,true)
 			continue
 		var heavy=route=="O8"
 		var magic=route in ["O1","U2","N11"]
