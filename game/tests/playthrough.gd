@@ -55,6 +55,7 @@ func play(limit):
 	while w.cycle<=limit and w.ended<0:
 		var invite=w.invitation()
 		if invite>=0: w.pact(invite)
+		var points_before=w.parties[w.turn].ap
 		if w.ai_action():
 			var ours=w.turn==player or w.attack.reverse
 			if ours:
@@ -80,6 +81,7 @@ func play(limit):
 			if p.gold!=w.cfg.gold+p.ledger.income-p.ledger.supply-p.ledger.recruit-p.ledger.upgrade-p.ledger.get("site",0) or p.gold<0:
 				return "ledger"
 		if w.last_save_error!="": return "write"
+		if w.can_continue() and w.parties[w.turn].ap<points_before: continue
 		w.next()
 		if results.turns%20==0:
 			var prior=[w.cycle,w.turn,int(w.parties[player].gold)]

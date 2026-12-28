@@ -72,6 +72,44 @@ def discover():
     return options,index
 
 
+def sync_air(staged, manifest, old):
+    # Air rigs use grid units and a body origin. Ground model defaults (foot
+    # origin, metre scale) must never be applied to a refreshed fleet.
+    folder=ROOT/'docs/空军建模_v1'
+    index=read(folder/'index.json') if (folder/'index.json').exists() else {}
+    for unit in read(GAME/'data/profiles/campaign/air_v2.json'):
+        code=unit['id']
+        source=folder/code/f'{code}.glb'
+        target=MODELS/f'{code}.glb'
+        current=hashlib.sha256(target.read_bytes()).hexdigest() if target.exists() else ''
+        if not source.exists() or code not in index:
+            if not current or current!=old.get(code,{}).get('sha256') or 'high' not in old[code]:
+                raise ValueError(f'{code}: missing air model or index')
+            manifest[code]=old[code]
+            continue
+        meta=index[code]
+        data,_,_=inspect(source)
+        digest=hashlib.sha256(data).hexdigest()
+        if digest!=meta['sha256'] or meta['id']!=code:
+            raise ValueError(f'{code}: air model does not match index')
+        gltf=json.loads(data[20:20+struct.unpack_from('<I',data,12)[0]])
+        names={a['name'] for a in gltf['animations']}
+        bones={gltf['nodes'][i]['name'] for i in gltf['skins'][0]['joints']}
+        clips={name:c['seconds'] for name,c in meta['clips'].items()}
+        required={'Idle','Move','Attack','Death','IdleLow','MoveLow','AttackLow','Ascend','Descend'}
+        if code=='O94': required.update(('AttackHeavy','AttackHeavyLow'))
+        if not required<=names or not required<=clips.keys() or not {'Socket_Release','Socket_Hit'}<=bones:
+            raise ValueError(f'{code}: incomplete air rig')
+        hit=meta['clips']['Attack']['releaseTime']
+        if not 0<hit<clips['Attack'] or not 0<meta['low']<meta['high']:
+            raise ValueError(f'{code}: invalid release or altitude')
+        bounds=gltf['accessors'][gltf['meshes'][0]['primitives'][0]['attributes']['POSITION']]
+        manifest[code]={'source':source.relative_to(ROOT).as_posix(),'sha256':digest,'name':meta['name'],
+                        'hit':hit,'seconds':clips,'height':round(bounds['max'][1]-bounds['min'][1],6),
+                        'scale':1.0,'yaw':90.0,'high':meta['high'],'low':meta['low'],'width':meta['width']}
+        if current!=digest: staged.append((target,data))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--check', action='store_true', help='audit without copying')
@@ -135,6 +173,7 @@ def main():
                 if code in old and target.exists():
                     raise ValueError(f'{code}: local file changed and no valid source available')
                 missing.append(code)
+    sync_air(staged,manifest,old)
     print(f'GLBs: {len(manifest)}, by version: {sorted(counts.items())}, changed: {len(staged)}, without dedicated GLB: {missing}')
     if args.check:
         raise SystemExit(int(bool(staged) or old!=manifest))

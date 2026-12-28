@@ -42,7 +42,7 @@ func expedition_power(reverse=false):
 func reverse_siege(k):
 	return player>=0 and cities[k].owner==player
 
-func target(betray=false):
+func target(betray=false,available=-1):
 	var p=parties[turn]
 	var full_strength=expedition_power()
 	var narrow_strength=expedition_power(true) if player>=0 else full_strength
@@ -83,6 +83,13 @@ func target(betray=false):
 				# commander only when the visible force check already passed.
 				if p.get("repeat_count",0)>0 and c.owner>=0 and parties[c.owner].king==n and cfg.ai.intercept>0:
 					score+=cfg.ai.intercept+int(power(parties[c.owner].army)/cfg.ai.get("power_divisor",100))
+			# Prefer a siege that can be completed with this turn's remaining AP.
+			# If none is reachable, keep the best longer route for marching.
+			if available>=2 and best.id>=0:
+				var feasible=path.size()+2<=available
+				var earlier=best.path.size()+2<=available
+				if earlier and not feasible: continue
+				if feasible and not earlier: best.score=-INF
 			var pick=score>best.score or (score==best.score and path.size()<best.path.size())
 			if pick: tied=1
 			elif score==best.score and path.size()==best.path.size():
@@ -100,6 +107,7 @@ func target(betray=false):
 	return best
 
 func invitation():
+	if parties[turn].get("ai_prepared",false): return -1
 	if parties[turn].counter>=0 or living()<3 or parties[turn].ally>=0 or parties[turn].invited: return -1
 	var tied=[]
 	var low=cities.size()+1
@@ -133,9 +141,11 @@ func find_recruit(owned,ranged,budget,rng):
 	var at=-1
 	var code=""
 	for k in owned:
+		if not can_recruit(k): continue
 		var c=cities[k]
-		for u in db.units.values():
-			if u.tier==0 or u.id[0]!=cfg.codes[c.local] or u.tier>c.level or u.price>budget or c.sold.has(u.id): continue
+		for id in shop_codes(k):
+			var u=db.units[id]
+			if u.price>budget or c.sold.has(u.id): continue
 			var score=u.tier*10+int((u.range>=2)==ranged)
 			if score<best: continue
 			if score>best: tied=0
@@ -147,6 +157,7 @@ func find_recruit(owned,ranged,budget,rng):
 	# Compare only affordable offers, including the one-off occupation fee.
 	# Prefer the limited card on an exact role match, never a lower tier.
 	for k in owned:
+		if not can_recruit(k): continue
 		var offer=site_at(k)
 		if offer.is_empty() or offer.sold: continue
 		var fee=0 if offer.claimed else site_cost
@@ -279,29 +290,58 @@ func prepare():
 		var trial=target(true)
 		if trial.id>=0 and cities[trial.id].owner==p.ally: pact(p.ally)
 	if (living()==2 or cfg.ai.get("prepare_siege",0)>0) and p.get("losses",0)>0 and p.army.size()+cards(p)<minimum:
+		# A king who borrowed a road cannot recruit there. Regroup at the
+		# closest reachable home instead of repeatedly waiting on foreign land.
+		if not can_recruit(p.king):
+			var paths=routes()
+			for destination in paths:
+				if can_recruit(destination):
+					for step in paths[destination]:
+						if not march(step): break
+					break
 		return false
-	var choice=target()
-	if leave_guard(choice)>0: choice=target()
+	var choice=target(false,p.ap)
+	if leave_guard(choice)>0: choice=target(false,p.ap)
 	if choice.id>=0:
 		if cfg.ai.get("defense_first",0): fortify(owned,true)
-		upgrade(choice.guard)
+		# A newly captured airport must actually reach IV before offering planes.
+		if specialty(p.king)=="空港" and cities[p.king].level<4 and can_manage(p.king):
+			upgrade(p.king)
+		else: upgrade(choice.guard)
 		if not cfg.ai.get("defense_first",0): fortify(owned,true)
-		if choice.path.is_empty(): return invade(choice.id)
+	return execute_order(choice)
+
+func execute_order(choice):
+	var p=parties[turn]
+	if choice.id>=0 and choice.path.is_empty():
+		if p.ap>=2: return invade(choice.id)
+		# One remaining point can put the king in a neutral town for tomorrow.
+		if choice.id!=p.king and cities[choice.id].owner==-1: march(choice.id)
+		return false
 	for k in (choice.path if choice.id>=0 else choice.guard_path):
 		if not march(k): break
 	return false
 
+func can_continue():
+	return ended<0 and attack.is_empty() and not parties[turn].out and parties[turn].ap>0
+
 func ai_action():
 	blocked_order=-1
+	if not can_continue(): return false
 	var p=parties[turn]
-	if p.ap<2: return false
+	# Persist the opening phase before invade() checkpoints the order. Subsequent
+	# decisions (including a resumed save) spend only the remaining points.
+	var prepared=p.get("ai_prepared",false)
+	p.ai_prepared=true
 	if p.counter>=0:
+		if p.ap<2: return false
 		# This is the only legal attack. Do not hold cards back for a future
 		# city, or charge blindly against visibly superior defenders.
 		var strength=expedition_power(reverse_siege(p.counter))
 		if strength<=0 or strength<power(defense(cities[p.counter])): return false
 		if p.ally>=0 and cities[p.counter].owner==p.ally: pact(p.ally)
 		return invade(p.counter)
+	if prepared or p.ap<2: return execute_order(target(false,p.ap))
 	return prepare()
 
 func resolve_ai(step_limit=12000):

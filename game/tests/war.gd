@@ -15,6 +15,7 @@ func _initialize():
 			continue
 		var invite=w.invitation()
 		if invite>=0: w.pact(invite)
+		var points_before=w.parties[w.turn].ap
 		if w.ai_action():
 			battles+=1
 			var attack=w.attack
@@ -24,6 +25,7 @@ func _initialize():
 				return
 			trace.store_csv_line([str(w.cycle),str(w.turn),str(attack.defender),str(attack.city),str(w.b.winner==0),str(w.b.counts[0]+w.b.counts[1])])
 			trace.flush()
+		if w.can_continue() and w.parties[w.turn].ap<points_before: continue
 		turns+=1
 		var cycle=w.cycle
 		w.next()

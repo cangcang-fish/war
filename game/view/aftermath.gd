@@ -58,7 +58,8 @@ func death(s,sim,models,detailed):
 		if blast[0]==s.death and blast[1].distance_squared_to(s.pos)<.031:
 			burned=true
 			break
-	ground.casualty(s.u.route,s.pos,s.death*sim.dt,angle,burned)
+	# A flying casualty leaves only one broken piece after the fall.
+	if not s.airborne: ground.casualty(s.u.route,s.pos,s.death*sim.dt,angle,burned)
 	var code=s.u.id
 	if not models.manifest.has(code) or s.u.route=="U6": return
 	var duration=models.manifest[code].seconds.Death if detailed else .4

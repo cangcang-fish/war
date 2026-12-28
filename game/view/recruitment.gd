@@ -101,7 +101,7 @@ class StockStrip extends Control:
 				else:
 					hud.text("×%d"%p.hand[id],94,14,37,31,15,MINT,1,node)
 					hud.text(u.name,6,76,node.size.x-12,24,14 if u.name.length()<8 else 12,HUD.PALE,1,node)
-				node.tooltip_text="%s　×%d\n%s"%[u.name,p.hand[id],u.skill]
+				node.tooltip_text="%s　×%d\n%s"%[u.name,p.hand[id],HUD.CardFace.skill_text(u)]
 			else:
 				node=ShopCard.new()
 				node.configure(u,p.hand[id],hud.bold,hud.numerals)
@@ -157,9 +157,8 @@ func build(game,c,p):
 	city=c
 	party=p
 	var units=[]
-	for u in app.w.db.units.values():
-		if u.tier>0 and u.tier<=c.level and u.id[0]==app.w.cfg.codes[c.local]:
-			units.append(u)
+	for id in app.w.shop_codes(c.id):
+		units.append(app.w.db.units[id])
 	units.sort_custom(func(a,b): return a.tier<b.tier if a.tier!=b.tier else a.id<b.id)
 	var cols=maxi(4,ceili(units.size()/3.))
 	var wide=cols>4
@@ -201,9 +200,15 @@ func _header(count,wide):
 	ui.icon("castle",41,43,.95,HUD.GOLD,self)
 	ui.text(city.name,69,14,111,57,mini(29,floori(110./city.name.length())),HUD.SUN,0,self,"title")
 	ui.text(app.Continent.TIERS[city.level],171,17,39,52,22,HUD.GOLD,1,self,"number")
+	var specialty=app.w.specialty(city.id)
+	var source=app.w.cfg.races[city.local]+(specialty if specialty!="" else "兵源")
 	if wide:
-		ui.label(app.w.cfg.races[city.local]+"兵源",215,21,91,47,16,HUD.MUTED,1,self)
-		ui.text("全部 %d 种"%count,312,21,110,47,17,HUD.PALE,1,self)
+		ui.label(source,215,21,91,47,16,HUD.MUTED,1,self)
+		var prefix="全部" if app.w.can_recruit(city.id) else "预览"
+		ui.text("%s %d 种"%[prefix,count],312,21,110,47,17,HUD.PALE,1,self)
+	elif specialty!="":
+		ui.label(source,489,16,112,27,16,HUD.ICE,1,self)
+		ui.label("%d 种 · %s"%[count,"驻城" if app.w.can_recruit(city.id) else "预览"],489,43,112,24,14,HUD.MUTED,1,self)
 	else:
 		ui.label("%d 种"%count,504,20,62,47,15,HUD.MUTED,1,self)
 	for i in 3:
@@ -246,17 +251,21 @@ func _choose(code):
 	ui.art("tag",130,39,11,11,HUD.GOLD,detail)
 	var face=_card(u,46,67,179,detail)
 	face.mouse_default_cursor_shape=Control.CURSOR_HELP
-	ui.text("%s   ·   %d 人"%[u.role,u.count],10,327,251,45,17,HUD.ICE,1,detail)
+	var air=u.get("airborne",false)
+	var role="空军 · "+u.skill if air else u.role
+	ui.text("%s   ·   %d 人"%[role,u.count],10,327,251,45,17,HUD.ICE,1,detail)
 	# Prefer a natural line break between the trigger and its multiplier.
-	var description=u.skill.trim_suffix("。").replace("×"," ×").replace("后的","后\n")
-	var pause=description.find("，")
-	if pause>=5 and pause<=12: description=description.replace("，","\n")
-	var skill=ui.label(description,19,372,233,80,17,HUD.PALE,1,detail)
+	var description=u.skill_rule if air else u.skill
+	if not air:
+		description=description.trim_suffix("。").replace("×"," ×").replace("后的","后\n")
+		var pause=description.find("，")
+		if pause>=5 and pause<=12: description=description.replace("，","\n")
+	var skill=ui.label(description,16,372,239,80,16 if air else 17,HUD.PALE,1,detail)
 	skill.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var reason=""
-	if tile.sold: reason="本轮已售"
+	if not app.w.can_recruit(city.id): reason="须国王驻城"
+	elif tile.sold: reason="本轮已售"
 	elif tile.shortfall>0: reason="缺 %d 金"%tile.shortfall
-	elif not app.w.can_manage(city.id): reason="当前不可操作"
 	var available=reason==""
 	ui.art("tag",24,466,223,83,EDGE,detail)
 	ui.label("手牌",43,471,46,35,15,HUD.MUTED,0,detail)
@@ -266,8 +275,11 @@ func _choose(code):
 	var buy=ui.action("购买   %d"%u.price if available else reason,22,572,227,67,_buy.bind(code),"gold","",22,detail)
 	buy.disabled=not available
 	if u.tier==5: ui.label("本城每轮限购 1 团",10,640,251,23,14,HUD.MUTED,1,detail)
+	elif app.w.specialty(city.id)=="空港" and city.level<4:
+		ui.label("空港升至四级可招募空军",10,640,251,23,14,HUD.MUTED,1,detail)
 
 func _buy(code):
 	# Stale buttons from a detached panel must not commit a new selection.
 	if not is_inside_tree() or app.map_panel!=self or app.recruit_selection!=code: return
+	if not app.w.can_recruit(city.id): return
 	app.recruit(code,city.id,1)

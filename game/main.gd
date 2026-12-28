@@ -29,6 +29,7 @@ var default_preset=preload("core/catalog.gd").new().profile
 var new_preset=default_preset
 var map_view
 var turn_watch
+var continue_order=false
 var map_camera={}
 var map_status
 var map_costs
@@ -64,6 +65,7 @@ var grid_labels: Control
 var view_mode=0
 var front_hud
 var deploy_controls=[]
+var air_hint
 var hand_index=0
 var raised
 var king_group
@@ -115,7 +117,7 @@ func _ready():
 # Headless release verification. No save or game state is written to user data.
 func verify_package():
 	set_process(false)
-	var ok=b.db.units.size()==112 and b.counts==[50,50] and field.models.used.size()==100
+	var ok=b.db.units.size()==120 and b.counts==[50,50] and field.models.used.size()==100
 	var prior_tick=b.tick
 	show_guide()
 	if mode!="guide": ok=false
@@ -165,11 +167,11 @@ func verify_package():
 		if clean.map_snapshot.edges.size()!=scale_info.roads or clean.sites.size()!=scale_info.habitats: ok=false
 		if clean.has_lair()!=(n>=3) or clean.cities.size()+clean.sites.size()+int(clean.has_lair())!=scale_info.parcels: ok=false
 		if clean.parties[0].gold!=530 or not clean.invade(1) or not clean.resolve_ai(): ok=false
-	if clean.db.units.size()!=123: ok=false
+	if clean.db.units.size()!=131: ok=false
 	for i in range(1,12):
 		if not field.models.prepare("N%02d"%i): ok=false
 	if field.road.get_child_count()==0: ok=false
-	if ok and count==108 and monarchs==4:
+	if ok and count==116 and monarchs==4:
 		print("PACKAGE_OK profile=",default_preset," units=",count," kings=",monarchs," sizes=24/36/48 roads=35/54/72 neutral=11 gold=530 legacy=420 scenery=dusk guide=4")
 		get_tree().quit(0)
 	else:
@@ -411,7 +413,7 @@ func battle_footer():
 	subhint=ui.label("",700,844,264,39,14,MUTED,0)
 	ui.action("行军手册  F1",970,706,187,43,show_guide,"plain","book",16)
 	ui.action("兵种图鉴",970,759,187,43,open_atlas)
-	ui.label("顶栏颜色表示剩余兵力",964,812,199,43,15,MUTED)
+	air_hint=ui.label("",960,808,206,52,15,HUD.ICE)
 	if not b.running:
 		ui.action("开 战",1189,706,224,83,begin,"gold","swords",24)
 		if not training:
@@ -451,7 +453,22 @@ func toggle_pause():
 	if b.running and b.winner<0: b.paused=not b.paused
 	update_info()
 
+func cover_text():
+	var flight=[false,false]
+	var ground=[false,false]
+	var incoming=b.reserve_plan()
+	for g in b.groups:
+		if g.kind=="king" or g.live<=0 or g.slot<0 or (g.slot>=48 and not incoming.has(g.slot)): continue
+		if b.db.units[g.code].get("airborne",false): flight[g.team]=true
+		else: ground[g.team]=true
+	var lines=[]
+	for i in 2:
+		if flight[i]:
+			lines.append(("我方空军" if i==0 else "敌方空军")+(" · 有地面掩护" if ground[i] else " · 无掩护低飞"))
+	return "\n".join(lines) if lines else "顶栏颜色表示剩余兵力"
+
 func update_info():
+	if not b.running: air_hint.text=cover_text()
 	pause_btn.text="继续" if b.paused else "暂停"
 	pause_btn.disabled=not b.running or b.winner>=0
 	info.text="布 阵" if not b.running else ("结 束" if b.winner>=0 else ("暂 停" if b.paused else "交 战"))
@@ -505,7 +522,7 @@ func update_observation():
 		elif u.race=="中立": advance="不晋升"
 		elif u.next=="": advance="满阶"
 		else: advance="经验 %d/%d → %s"%[g.xp,u.tier+1,b.db.units[u.next].name]
-		hint.text="%s  ·  %s  %d/%d 人\n生命 %d/%d   %s\n%s"%[slot_name(observed),u.name,g.live,u.count,remaining_hp(g),u.hp*u.count,advance,u.skill]
+		hint.text="%s  ·  %s  %d/%d 人\n生命 %d/%d   %s\n%s"%[slot_name(observed),u.name,g.live,u.count,remaining_hp(g),u.hp*u.count,advance,u.get("skill_rule",u.skill)]
 		hint.add_theme_font_size_override("font_size",13 if hint.text.length()>60 else 14)
 		subhint.text=""
 		hint.size.y=127
@@ -730,6 +747,7 @@ func _input(event):
 		elif event.keycode==KEY_L: toggle_legend()
 		elif event.keycode==KEY_K: locate_king()
 		elif event.keycode==KEY_J: locate_enemy()
+		elif event.keycode==KEY_A: locate_airport()
 		elif event.keycode==KEY_ESCAPE: close_panel()
 		return
 	if mode!="battle": return
@@ -801,6 +819,7 @@ func _process(delta):
 		elif turn_watch.advance(delta):
 			turn_watch=null
 			if not w.attack.is_empty(): launch_defense()
+			elif w.can_continue() and continue_order: proceed()
 			else: next_faction()
 		return
 	if mode=="resolving":
@@ -812,6 +831,7 @@ func _process(delta):
 				var city=w.attack.city
 				var previous=w.cities[city].owner
 				if w.finish():
+					if pause_unsaved_order(): return
 					turn_watch.outcome(w.cities[city].owner==w.turn,previous)
 					mode="ai"
 		elif b.winner>=0: finish()
@@ -881,9 +901,10 @@ func finish():
 	var previous=w.cities[id].owner
 	var battle_id=w.attack.id
 	if not w.finish(): return
+	if w.turn!=w.player and pause_unsaved_order(): return
 	var reward=w.capture_card(w.last_report) if w.last_report.get("id")==battle_id else ""
 	if reward!="": notice_text="首占%s  ·  %s ×1 已加入手牌"%[w.cities[id].name,w.db.units[reward].name]
-	if w.turn!=w.player: w.next()
+	if w.turn!=w.player and not w.can_continue(): w.next()
 	proceed()
 	if mode=="map" and is_instance_valid(map_view):
 		map_view.begin_transfer(id,previous)
@@ -1024,9 +1045,8 @@ func watch_order(route:Array,action:String,details:String):
 	return true
 
 func run_ai():
-	# A post-battle checkpoint can still point to the finished AI turn.
-	# Resume its hand-off without another invitation, purchase or siege.
-	if w.parties[w.turn].out or w.parties[w.turn].ap<=0:
+	# A checkpoint can fall between two orders of the same kingdom.
+	if not w.can_continue():
 		w.next()
 		proceed()
 		return
@@ -1045,7 +1065,10 @@ func run_ai():
 	var before=party.ledger.duplicate()
 	var guards=w.cities[origin].extra.size()
 	var lair=w.lair_gate
+	var remaining=party.ap
+	var prepared=party.get("ai_prepared",false)
 	var attacks=w.ai_action()
+	continue_order=attacks or party.ap<remaining
 	var details=TurnWatch.preparations(before,party,lair<0 and w.lair_gate>=0)
 	if w.cities[origin].extra.size()>guards and party.ledger.stationed==before.stationed:
 		details+=("、" if details!="" else "")+"分兵驻防"
@@ -1054,12 +1077,24 @@ func run_ai():
 	elif w.blocked_order>=0:
 		pause_order()
 	else:
+		# Do not animate a second "rest" when the player just watched this party
+		# finish its last useful order. A no-progress decision always hands off.
+		if prepared and not continue_order and details=="":
+			next_faction()
+			return
+		if continue_order and not w.save():
+			mode="save_reply"
+			show_reply_error()
+			return
 		var route=[origin]+paths.get(party.king,[])
-		var action="行军" if route.size()>1 else ("原地整备" if details!="" else "原地驻守")
+		var action="行军 %d 步"%(route.size()-1) if route.size()>1 else ("原地整备" if details!="" else "原地驻守")
 		if party.counter>=0: action="放弃反攻"
-		if not watch_order(route,action,details): next_faction()
+		if not watch_order(route,action,details):
+			if continue_order and w.can_continue(): proceed()
+			else: next_faction()
 
 func launch_order(details=""):
+	continue_order=true
 	if w.turn==w.player:
 		field.detailed=true
 		enter_battle()
@@ -1111,12 +1146,22 @@ func save_reply():
 	if mode!="save_reply": return
 	# Retrying must not toggle an alliance or advance an AI twice.
 	if not w.save():
-		ui.clean()
-		ui.label(w.last_save_error+"，结盟答复尚未保存",0,380,1440,100,25,PINK)
-		ui.button("重试存档",487,510,210,60,save_reply,ACTIVE,GOLD)
-		ui.button("继续本局",743,510,210,60,proceed)
+		show_reply_error()
 		return
 	proceed()
+
+func pause_unsaved_order():
+	if w.last_save_error=="": return false
+	mode="save_reply"
+	turn_watch=null
+	show_reply_error()
+	return true
+
+func show_reply_error():
+	ui.clean()
+	ui.label(w.last_save_error+"，本次行动尚未保存",0,380,1440,100,25,PINK)
+	ui.button("重试存档",487,510,210,60,save_reply,ACTIVE,GOLD)
+	ui.button("继续本局",743,510,210,60,proceed)
 
 func mount_map(watching:bool):
 	var reuse=is_instance_valid(map_view) and map_view.get_parent()==ui.panel and map_view.w==w
@@ -1239,11 +1284,16 @@ func map_footer(p):
 	ui.action("定位我王",1035,725,173,57,locate_king,"on","crown",18)
 	var ready=ui.action("整备",1221,725,175,57,prepare_home,"plain","shield",18)
 	ready.disabled=not w.can_manage(p.king)
-	ui.action("行军手册",1035,798,127,49,show_guide,"plain","book",16)
-	var find=ui.action("找敌王",1171,798,127,49,locate_enemy,"danger","crown",16)
+	var air=not w.specialties.is_empty()
+	if air:
+		ui.action("手册",1035,798,78,49,show_guide,"plain","book",15)
+		ui.action("找空港",1218,798,96,49,locate_airport,"plain","",16).tooltip_text="A  优先定位己方空港，再按路程查找其他空港"
+	else:
+		ui.action("行军手册",1035,798,127,49,show_guide,"plain","book",16)
+	var find=ui.action("找敌王",1120 if air else 1171,798,91 if air else 127,49,locate_enemy,"danger","crown",16)
 	find.tooltip_text="J  依次定位仍有驻地的敌方国王"
 	find.disabled=map_view.enemy_seats().is_empty()
-	ui.action("全图",1307,798,89,49,map_view.overview)
+	ui.action("全图",1321 if air else 1307,798,75 if air else 89,49,map_view.overview)
 
 func prepare_home():
 	var id=w.parties[w.player].king
@@ -1264,8 +1314,33 @@ func locate_enemy():
 	map_view.center_on(city)
 	var stay="驻守" if w.cities[city].owner==side else "借驻"
 	var text="%s  ·  %s %s %s     %d / %d"%[w.cfg.races[side],w.db.units[w.cfg.codes[side]+"K"].name,stay,w.cities[city].name,index+1,seats.size()]
+	location_banner(city,text,PINK)
+
+func locate_airport():
+	if w.specialties.is_empty(): return
+	var ports=[]
+	var distances=w.roads.distances(w.parties[w.player].king)
+	for k in w.specialties.size():
+		if w.specialty(k)=="空港": ports.append(k)
+	if ports.is_empty(): return
+	ports.sort_custom(func(a,b):
+		var own=w.cities[a].owner==w.player
+		if own!=(w.cities[b].owner==w.player): return own
+		return distances[a]<distances[b] if distances[a]!=distances[b] else a<b)
+	var index=(ports.find(map_camera.get("last_airport",-1))+1)%ports.size()
+	var city=ports[index]
+	var c=w.cities[city]
+	map_camera.last_airport=city
+	close_panel()
+	map_view.bind_world(w,city,map_camera)
+	map_view.center_on(city)
+	var note="升至Ⅳ可招募" if c.level<4 else "占领后驻城招募"
+	if c.owner==w.player and c.level>=4: note="可招募空军" if w.can_recruit(city) else "国王驻城招募"
+	location_banner(city,"%s空港 · %s %s · %s   %d/%d"%[w.cfg.races[c.local],c.name,Continent.TIERS[c.level],note,index+1,ports.size()],HUD.ICE)
+
+func location_banner(city,text,color):
 	var left=map_view.city_anchor(city).x<map_view.size.x*.5
-	var banner=ui.art("tag",962 if left else 32,145,446,44,PINK)
+	var banner=ui.art("tag",962 if left else 32,145,446,44,color)
 	ui.label(text,8,0,430,44,17,HUD.PALE,1,banner)
 	var tween=banner.create_tween()
 	tween.tween_interval(2.2)
@@ -1362,7 +1437,7 @@ func hover_city(id:int):
 	var affiliation=Continent.Landmark.allegiance(w,c.owner)
 	var owner=Continent.Insignia.LABELS[affiliation]+(" · "+ruler if c.owner>=0 else "")
 	if c.owner==-1 and guests.size()>0: owner+=" · "+(guests[0]+"借驻" if guests.size()==1 else "%d 王借驻"%guests.size())
-	map_status.text="%s  %s    ·    %s\n本地兵源  %s     守军 %d 团     军力 %d"%[c.name,Continent.TIERS[c.level],owner,w.cfg.races[c.local],w.defense(c).size(),roundi(w.power(w.defense(c)))]
+	map_status.text="%s  %s    ·    %s\n%s%s    ·    守军 %d 团    ·    军力 %d"%[c.name,Continent.TIERS[c.level],owner,w.cfg.races[c.local],w.specialty(c.id) if w.specialty(c.id)!="" else "兵源",w.defense(c).size(),roundi(w.power(w.defense(c)))]
 	hover_panel.visible=id>=0 and (tab<0 or selected!=id)
 	if hover_panel.visible:
 		place_near(hover_panel,id,false)
@@ -1421,7 +1496,11 @@ func attack_panel(c):
 	box.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.text(c.name,21,8,116,47,26 if c.name.length()<5 else 21,HUD.SUN,0,box,"title")
 	ui.text(Continent.TIERS[c.level],134,9,38,46,19,GOLD,0,box)
-	ui.label(ruler,169,10,70,46,16,MUTED,1,box)
+	if w.specialty(c.id)=="":
+		ui.label(ruler,169,10,70,46,16,MUTED,1,box)
+	else:
+		ui.label(ruler,169,5,70,24,14,MUTED,1,box)
+		ui.text(w.cfg.races[c.local]+w.specialty(c.id),166,29,82,24,14,HUD.ICE,1,box)
 	ui.action("×",248,16,37,33,close_panel,"plain","",20,box)
 	ui.rect(20,56,264,1,Color("4c647b"),Color.TRANSPARENT,0,box)
 	var summary=PackedStringArray()
@@ -1539,7 +1618,7 @@ func garrison_panel(box,c,p):
 	var total=0
 	for g in army:
 		if g.kind!="fixed": total+=Legion.cost(g,w.db)
-	ui.label("守备 %d 团  ·  军力 %d  ·  %s兵源"%[army.size(),roundi(w.power(army)),w.cfg.races[c.local]],20,137,370,38,17,ICE,1,box)
+	ui.label("守备 %d 团  ·  军力 %d  ·  %s%s"%[army.size(),roundi(w.power(army)),w.cfg.races[c.local],w.specialty(c.id) if w.specialty(c.id)!="" else "兵源"],20,137,370,38,17,ICE,1,box)
 	ui.action("行军" if order.kind=="march" else order.reason,20,186,115,41,march,"on","",16,box,order.cost if order.kind=="march" else 0).disabled=not order.legal or order.kind!="march"
 	ui.action(up,143,186,121,41,upgrade,"on","",15,box).disabled=fee==0 or p.gold<fee or c.up==w.cycle or not w.can_manage(selected)
 	ui.action("全补 %d"%total if total else "无需补给",271,186,117,41,supply_all,"on","",15,box).disabled=total<=0 or total>p.gold or not w.can_manage(selected)
@@ -1587,6 +1666,7 @@ func site_panel(site,own,p):
 			var u=w.db.units[site.units[i]]
 			var reason="认领后可购 · %d 金"%u.price
 			if site.claimed: reason="本轮已售" if site.sold else ("金币不足" if p.gold<u.price else "")
+			if site.claimed and not site.sold and not w.can_recruit(selected): reason="国王驻城后可购"
 			offer(box,u,p,211+i*190,reason)
 	else:
 		ui.icon("flag",205,317,2.1)

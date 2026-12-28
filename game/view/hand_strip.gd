@@ -137,7 +137,7 @@ func restore(id):
 	if not nodes.has(id): return
 	var node=nodes[id]
 	node.self_modulate.a=1
-	node.tooltip_text="%s　%s\n%s\n%s"%[node.unit.name,node.unit.role,node.unit.behavior,node.unit.skill]
+	node.restore_tooltip()
 
 func flash(id):
 	if not nodes.has(id): return
