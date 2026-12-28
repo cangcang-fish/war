@@ -19,7 +19,7 @@ var trail=Curve2D.new()
 static func preparations(before,party,lair_taken:bool)->String:
 	var changes=[]
 	if lair_taken: changes.append("占领龙巢")
-	for pair in [["supply","补给"],["recruit","征募"],["stationed","增兵驻防"],["upgrade","升级城池"],["site","占领栖息地"]]:
+	for pair in [["supply","补给"],["recruit","征募"],["stationed","增兵驻防"],["upgrade","升级城池"],["site","占领栖息地"],["magic","购入魔法"]]:
 		if party.ledger.get(pair[0],0)>before.get(pair[0],0): changes.append(pair[1])
 	return "、".join(changes)
 

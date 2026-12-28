@@ -64,6 +64,13 @@ var battle_hand
 var grid_labels: Control
 var view_mode=0
 var front_hud
+const SpellHand=preload("view/spell_hand.gd")
+const SpellShop=preload("view/spell_shop.gd")
+var spell_hand
+var spell_zone=-1
+var spell_panel
+var remaining_route=[]
+var visited_shops=[]
 var deploy_controls=[]
 var air_hint
 var hand_index=0
@@ -93,6 +100,8 @@ var after=0.0
 
 
 func _ready():
+	var label=ProjectSettings.get_setting("application/config/release_label","")
+	if label!="": get_window().title=label
 	DisplaySettings.restore(get_window())
 	var prefs=ConfigFile.new()
 	if FileAccess.file_exists(SPEED_FILE) and prefs.load(SPEED_FILE)==OK:
@@ -165,7 +174,7 @@ func verify_package():
 			continue
 		if clean.parties.size()!=n or clean.seats[clean.player]!="E" or clean.cities.size()!=scale_info.cities: ok=false
 		if clean.map_snapshot.edges.size()!=scale_info.roads or clean.sites.size()!=scale_info.habitats: ok=false
-		if clean.has_lair()!=(n>=3) or clean.cities.size()+clean.sites.size()+int(clean.has_lair())!=scale_info.parcels: ok=false
+		if clean.has_lair()!=(n>=3) or clean.cities.size()+clean.sites.size()+int(clean.has_lair())+n!=scale_info.parcels: ok=false
 		if clean.parties[0].gold!=530 or not clean.invade(1) or not clean.resolve_ai(): ok=false
 	if clean.db.units.size()!=131: ok=false
 	for i in range(1,12):
@@ -179,7 +188,7 @@ func verify_package():
 		get_tree().quit(3)
 
 func open_atlas():
-	if b.dragging: return
+	if b.dragging or aiming(): return
 	if mode=="battle": hand_index=battle_hand.offset
 	if mode=="map": map_offset=map_hand.offset
 	return_mode=mode
@@ -197,7 +206,7 @@ func close_atlas():
 
 func show_guide():
 	if mode not in ["menu","map","battle"]: return
-	if mode=="battle" and b.dragging: return
+	if mode=="battle" and (b.dragging or aiming()): return
 	if mode=="map" and is_instance_valid(map_view) and map_view.moving: return
 	if mode=="map": map_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	guide=Guide.new()
@@ -245,7 +254,11 @@ func enter_battle():
 	accumulator=0.0
 	battle_ui()
 
+func aiming():
+	return is_instance_valid(spell_hand) and spell_hand.is_inside_tree() and spell_hand.active()
+
 func battle_ui():
+	spell_hand=null
 	mode="battle"
 	card=""
 	origin=-1
@@ -275,6 +288,8 @@ func battle_ui():
 		front_hud.build(self)
 		ui.panel.move_child(battle_hand,-1)
 		switch_presentation(true)
+		spell_hand=ui.place(SpellHand.new(),0,0,1440,900)
+		spell_hand.build(self)
 	marker=Deploy.new()
 	ui.place(marker,0,0,1440,900)
 	marker.hide()
@@ -350,7 +365,7 @@ func sync_battle_grid():
 	# Use the actual card hit, excluding gaps, paging controls and other panels.
 	var hovered=get_viewport().gui_get_hovered_control()
 	var on_card=mode=="battle" and b.winner<0 and hovered is HUD.CardFace and hovered.get_parent()==battle_hand and hovered.is_visible_in_tree()
-	var show_grid=mode=="battle" and b.winner<0 and (not b.running or b.dragging or on_card)
+	var show_grid=mode=="battle" and not aiming() and b.winner<0 and (not b.running or b.dragging or on_card)
 	if field.front:
 		battle_hand.expand_card(hovered if on_card else null)
 		front_hud.tracked.visible=on_card
@@ -571,6 +586,7 @@ func update_tag(k,g,plan):
 	label.size=tag.size
 
 func refresh_battle():
+	if b.winner>=0 and aiming(): spell_hand.cancel()
 	sync_battle_grid()
 	update_observation()
 	field.sync(b,after)
@@ -583,6 +599,7 @@ func refresh_battle():
 		result.show()
 		field.highlight=-1
 		if b.dragging: cancel_drag()
+		if aiming(): spell_hand.cancel()
 		if not training and not field.front: ui.action("战后结算",1189,706,224,83,finish,"gold","flag",21)
 
 func begin():
@@ -591,7 +608,7 @@ func begin():
 	else: hint.text="至少部署一个普通军团才能开战"
 
 func start_drag(code):
-	if b.winner>=0 or b.dragging: return
+	if b.winner>=0 or b.dragging or aiming(): return
 	b.dragging=true
 	card=code
 	if b.running:
@@ -700,6 +717,7 @@ func cancel_drag():
 	for k in range(48,54): update_tag(k,b.slots.get(k),plan)
 
 func release_pointer():
+	if aiming(): spell_hand.cancel()
 	# A release outside the window may never reach this viewport.
 	left_held=false
 	if mode=="battle" and b.dragging:
@@ -736,6 +754,11 @@ func _input(event):
 		show_guide()
 		if mode=="guide": get_viewport().set_input_as_handled()
 		return
+	if mode=="spell_shop":
+		if key and event.keycode==KEY_ESCAPE:
+			close_spell_shop()
+			get_viewport().set_input_as_handled()
+		return
 	if mode=="atlas":
 		atlas.handle(event)
 		return
@@ -751,6 +774,9 @@ func _input(event):
 		elif event.keycode==KEY_ESCAPE: close_panel()
 		return
 	if mode!="battle": return
+	if not b.dragging and is_instance_valid(spell_hand) and spell_hand.is_inside_tree() and spell_hand.handle(event):
+		get_viewport().set_input_as_handled()
+		return
 	if field.front and b.winner<0 and event is InputEventMouseButton and event.pressed and get_viewport().gui_get_hovered_control()==null:
 		var at=event.position-ui.panel.position
 		if at.y>74 and at.y<778 and not (at.x<255 and at.y>714):
@@ -848,11 +874,11 @@ func _process(delta):
 		position_card()
 		if marker.visible:
 			marker.update_target(raised.position+Vector2(raised.size.x/2,0) if card!="" else ui.cell_center(origin),ui.cell_center(hover),field.cell_corners(hover),target_state())
-	var rate=b.rate()
+	var rate=0.5 if aiming() and not b.paused and b.winner<0 else b.rate()
 	if rate>0.0:
 		# A slow frame can leave complete steps in the accumulator. Pause
 		# freezes them. While dragging only the half-speed clock may advance.
-		var pending=floori(accumulator/b.dt+1e-8) if b.dragging else 0
+		var pending=floori(accumulator/b.dt+1e-8) if b.dragging or aiming() else 0
 		accumulator+=delta*rate
 		var due=floori(accumulator/b.dt+1e-8)-pending
 		for i in mini(6,due):
@@ -870,6 +896,7 @@ func _process(delta):
 		processed=b.tick
 
 func fast_forward():
+	if aiming(): spell_hand.cancel()
 	if not b.running and not b.begin():
 		hint.text="至少部署一个普通军团才能开战"
 		return
@@ -1172,6 +1199,7 @@ func mount_map(watching:bool):
 		map_view.city_pressed.connect(select.bind(0))
 		map_view.site_pressed.connect(select.bind(3))
 		map_view.lair_pressed.connect(open_lair)
+		map_view.spell_pressed.connect(open_spell_shop)
 		map_view.hover_changed.connect(hover_city)
 		map_view.blank_pressed.connect(close_panel)
 		map_view.camera_changed.connect(position_popup)
@@ -1259,7 +1287,21 @@ func map_header(p):
 	ui.action("结束回合" if p.counter<0 else "放弃反攻",1219,10,200,50,end_turn,"on" if p.counter<0 else "danger","flag",20)
 
 func map_footer(p):
-	if map_camera.get("legend",false): Continent.Insignia.legend(ui)
+	if map_camera.get("legend",false): Continent.Insignia.legend(ui,w.map_snapshot.map_version==2)
+	if tab<0 and not menu_open and w.map_snapshot.map_version==2:
+		var zone=w.shop_zone(p.king)
+		var nearest=zone
+		if nearest<0:
+			var dist=w.cities.size()+1
+			for i in w.parties.size():
+				if not w.shop_edge(i): continue
+				var d=mini(w.roads.distance(p.king,i*12+2),w.roads.distance(p.king,i*12+5))
+				if d<dist:
+					dist=d
+					nearest=i
+		if nearest>=0:
+			var magic=ui.button("✦  魔法 %d/4   %s"%[p.spells.size(),"进入商店" if zone>=0 else "查看商店"],1035,855,361,34,open_spell_shop.bind(nearest),Color("412d61"),HUD.PALE,15)
+			magic.tooltip_text="王国共用四格，走到紫色摊位旁的任一端即可购买。"
 	var king=w.cfg.codes[w.player]+"K"
 	ui.portrait(portraits,field.models,king,22,718,99,137)
 	ui.text("随军",140,716,58,41,20,HUD.SUN,0)
@@ -1395,7 +1437,7 @@ func toggle_terrain():
 func open_options(developer=false):
 	if options or mode not in ["map","battle"]: return
 	if mode=="map" and map_view.moving: return
-	if mode=="battle" and (b.dragging or b.winner>=0): return
+	if mode=="battle" and (b.dragging or aiming() or b.winner>=0): return
 	options=DisplaySettings.new()
 	options.open(self,developer)
 
@@ -1430,6 +1472,10 @@ func hover_city(id:int):
 		actions.append(["就地攻城" if here else "出兵攻城",order])
 	elif order.kind=="counter":
 		actions.append(["反攻末城",order])
+	if actions.is_empty() and not here and w.parties[w.player].counter<0:
+		var path=w.routes().get(k,[])
+		if path.size()>1 and path.size()<=w.parties[w.player].ap:
+			actions.append(["途经商店" if route_store(path)>=0 else "行军",{cost=path.size(),legal=true}])
 	map_costs.text=order.reason if actions.is_empty() else ""
 	map_costs.set_meta("orders",actions)
 	map_costs.queue_redraw()
@@ -1491,7 +1537,9 @@ func attack_panel(c):
 	siege=true
 	var can_loot=w.first_capture_available(c) and not troops.is_empty()
 	var order_y=180 if can_loot else 146
-	map_panel=ui.art("frame",0,0,304,order_y+62)
+	var route=route_to_selected()
+	var via=route_store(route)>=0 or (selected==w.parties[w.player].king and w.shop_zone(selected)>=0)
+	map_panel=ui.art("frame",0,0,304,order_y+62+(44 if via else 0))
 	var box=map_panel
 	box.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.text(c.name,21,8,116,47,26 if c.name.length()<5 else 21,HUD.SUN,0,box,"title")
@@ -1522,6 +1570,14 @@ func attack_panel(c):
 		ui.text(offer,62,143,226,31,15,HUD.SUN,0,box)
 	box.tooltip_text="\n".join(summary)
 	var mover=w.parties[w.player]
+	if via: route_option(box,route,order_y+49,264)
+	if route.size()>1:
+		var walk=ui.action("行军 %d 步"%route.size(),20,order_y,264,44,march,"on","flag",17,box,route.size())
+		var path_names=[]
+		for k in route: path_names.append(w.cities[k].name)
+		walk.tooltip_text=" → ".join(path_names)+"\n借道，不占城。"
+		position_popup()
+		return
 	if c.owner==-1 and orders.kind=="invade" and selected!=mover.king:
 		var step=w.action_at(selected,true)
 		var pass_btn=ui.action("行军",20,order_y,128,44,march,"on","flag",17,box,step.cost)
@@ -1619,10 +1675,13 @@ func garrison_panel(box,c,p):
 	for g in army:
 		if g.kind!="fixed": total+=Legion.cost(g,w.db)
 	ui.label("守备 %d 团  ·  军力 %d  ·  %s%s"%[army.size(),roundi(w.power(army)),w.cfg.races[c.local],w.specialty(c.id) if w.specialty(c.id)!="" else "兵源"],20,137,370,38,17,ICE,1,box)
-	ui.action("行军" if order.kind=="march" else order.reason,20,186,115,41,march,"on","",16,box,order.cost if order.kind=="march" else 0).disabled=not order.legal or order.kind!="march"
+	var route=route_to_selected()
+	var via=route_store(route)>=0 or (selected==p.king and w.shop_zone(selected)>=0)
+	ui.action("行军" if not route.is_empty() else order.reason,20,186,115,41,march,"on","",16,box,route.size()).disabled=route.is_empty()
+	if via: route_option(box,route,235,368)
 	ui.action(up,143,186,121,41,upgrade,"on","",15,box).disabled=fee==0 or p.gold<fee or c.up==w.cycle or not w.can_manage(selected)
 	ui.action("全补 %d"%total if total else "无需补给",271,186,117,41,supply_all,"on","",15,box).disabled=total<=0 or total>p.gold or not w.can_manage(selected)
-	var area=ui.place(ScrollContainer.new(),22,249,367,442,box)
+	var area=ui.place(ScrollContainer.new(),22,278 if via else 249,367,413 if via else 442,box)
 	area.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	var list=Control.new()
 	area.add_child(list)
@@ -1753,7 +1812,112 @@ func done(ok):
 	else: w.save()
 	map_ui()
 
+func open_spell_shop(zone:int,choice="M01",en_route=false):
+	if mode not in ["map","spell_shop"] or w.turn!=w.player or not w.shop_edge(zone): return
+	if not en_route:
+		remaining_route=[]
+		visited_shops=[]
+	spell_zone=zone
+	tab=-1
+	menu_open=false
+	mount_map(false)
+	map_view.bind_world(w,-1,map_camera)
+	map_panel=null
+	map_view.exit_hover()
+	bars()
+	map_header(w.parties[w.player])
+	mode="spell_shop"
+	map_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	spell_panel=ui.place(SpellShop.new(),0,0,1440,900)
+	spell_panel.build(self,zone,choice,en_route and not remaining_route.is_empty())
+
+func buy_spell(code:String):
+	if mode!="spell_shop" or w.turn!=w.player or not w.SpellBook.CARDS.has(code): return
+	if w.buy_spell(spell_zone,code):
+		open_spell_shop(spell_zone,code,not visited_shops.is_empty())
+	else:
+		spell_panel.refresh(w.last_save_error)
+
+func close_spell_shop(resume_route=false):
+	if mode!="spell_shop": return
+	mode="map"
+	spell_zone=-1
+	if resume_route and not remaining_route.is_empty():
+		travel(true)
+		return
+	remaining_route=[]
+	visited_shops=[]
+	selected=w.parties[w.player].king
+	tab=-1
+	map_ui()
+
+func route_to_selected()->Array:
+	var p=w.parties[w.player]
+	if p.counter>=0 or w.turn!=w.player or p.king==selected: return []
+	var route=w.routes().get(selected,[])
+	return route if route.size()<=p.ap else []
+
+func route_store(route:Array)->int:
+	for k in route:
+		var zone=w.shop_zone(k)
+		if zone>=0: return zone
+	return -1
+
+func travel(stop_at_shop:bool):
+	if mode!="map" or w.turn!=w.player: return
+	var p=w.parties[w.player]
+	var path=remaining_route
+	remaining_route=[]
+	while not path.is_empty():
+		var dest=path.pop_front()
+		var origin=p.king
+		var points=p.ap
+		if not w.march(dest):
+			notice_text="路线已变化或行动力不足，停在"+w.cities[p.king].name
+			break
+		if not w.save():
+			p.king=origin
+			p.ap=points
+			break
+		var zone=w.shop_zone(dest)
+		if stop_at_shop and zone>=0 and zone not in visited_shops:
+			visited_shops.append(zone)
+			remaining_route=path
+			selected=dest
+			map_view.center_on(dest)
+			open_spell_shop(zone,"M01",true)
+			return
+	visited_shops=[]
+	selected=p.king
+	tab=-1
+	map_view.center_on(selected)
+	if notice_text=="": notice_text="已抵达"+w.cities[selected].name
+	map_ui()
+
+func route_order(stop_at_shop:bool):
+	if mode!="map": return
+	remaining_route=route_to_selected().duplicate()
+	if remaining_route.is_empty(): return
+	visited_shops=[]
+	travel(stop_at_shop)
+
+func route_option(box,route:Array,y:float,width:float):
+	var here=w.shop_zone(w.parties[w.player].king)
+	var zone=route_store(route)
+	var color=Color("4c3174")
+	var n=w.parties[w.player].spells.size()
+	if zone>=0:
+		var btn=ui.button("✦  途经时进店   %d/4"%n,20,y,width,37,route_order.bind(true),color,HUD.PALE,16,box)
+		var names=[]
+		for k in route: names.append(w.cities[k].name)
+		btn.tooltip_text=" → ".join(names)+"\n沿途商店暂停，购物不花行动力。"
+	elif here>=0 and selected==w.parties[w.player].king:
+		ui.button("✦  魔法商店   %d/4"%n,20,y,width,37,open_spell_shop.bind(here),color,HUD.PALE,16,box)
+
 func march():
+	if mode=="map" and selected not in w.neighbors(w.parties[w.player].king):
+		route_order(false)
+		return
 	if mode!="map" or w.turn!=w.player: return
 	var p=w.parties[w.player]
 	var origin=p.king
@@ -1828,7 +1992,7 @@ func show_ledger():
 	ui.clean()
 	var p=w.parties[w.player]
 	var ledger=p.ledger
-	var spent=ledger.recruit+ledger.upgrade+ledger.supply+ledger.get("site",0)
+	var spent=ledger.recruit+ledger.upgrade+ledger.supply+ledger.get("site",0)+ledger.get("magic",0)
 	var opening=p.gold+spent-ledger.income
 	var troops=0
 	for k in w.lands(w.player): troops+=w.cities[k].extra.size()
@@ -1839,15 +2003,17 @@ func show_ledger():
 	var left=[["期初金币",opening],["累计税收",ledger.income],["购入军团",-ledger.recruit],["城市升级",-ledger.upgrade],["补给军费",-ledger.supply],["现有金币",p.gold]]
 	var right=[["城池",w.lands(w.player).size()],["当前每轮税收",w.income(w.player)],["随军 / 驻军","%d / %d"%[p.army.size(),troops]],["未使用手牌",w.cards(p)],["夺城 / 进攻","%d / %d"%[ledger.conquests,ledger.attacks]],["守住 / 防守","%d / %d"%[ledger.holds,ledger.defenses]]]
 	left.insert(5,["占领地块",-ledger.get("site",0)])
+	left.insert(6,["购入魔法",-ledger.get("magic",0)])
+	right.insert(4,["携带魔法","%d / 4"%p.spells.size()])
 	right.append(["已占地块",w.sites.values().filter(func(s): return s.owner==w.player).size()+int(w.lair_owner()==w.player)])
 	for side in 2:
 		var x=80+side*651
 		var table=left if side==0 else right
 		for i in table.size():
-			var y=195+i*81
-			ui.rect(x,y,626,79,Color("142638") if i%2==0 else Color("183043"))
-			ui.label(table[i][0],x+25,y,372,78,22,HUD.PALE,0)
-			ui.label(str(table[i][1]),x+388,y,209,78,24,GOLD if i==6 else ICE,2)
+			var y=195+i*71
+			ui.rect(x,y,626,69,Color("142638") if i%2==0 else Color("183043"))
+			ui.label(table[i][0],x+25,y,372,68,22,HUD.PALE,0)
+			ui.label(str(table[i][1]),x+388,y,209,68,24,GOLD if i==7 else ICE,2)
 	ui.label("收入按回合开始时的领地结算。旧版存档从首次载入时起记账。",82,771,1220,54,18,MUTED,0)
 
 func show_report():
@@ -1861,6 +2027,8 @@ func show_report():
 	ui.button("返回沙盘" if w.ended<0 else "返回结局",1190,47,193,50,map_ui if w.ended<0 else proceed,ACTIVE,GOLD)
 	ui.label("战斗 %.1f 秒     我方阵亡 %d 人     对手阵亡 %d 人     结算编号 %d"%[r.seconds,r.losses[0],r.losses[1],r.id],55,105,1324,55,20,ICE,0)
 	var reward=w.capture_card(r)
+	if r.get("spells",[]).size()+r.get("enemy_spells",[]).size()>0:
+		ui.label("施放魔法    我方 %d 张    对方 %d 张"%[r.spells.size(),r.enemy_spells.size()],55,149,710,31,16,HUD.MUTED,0)
 	if reward!="":
 		ui.icon("cards",987,132,.83,GOLD)
 		ui.text("首占奖励  ·  "+w.db.units[reward].name+" ×1",1010,107,372,50,19,HUD.SUN,0)

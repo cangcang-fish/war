@@ -98,7 +98,8 @@ func check_world(w,sample,scale):
 	check(w.seats==sample.seats and w.seats.left(n)==sample.active_races and w.cfg.codes.size()==4,"recruitment races")
 	check(w.cities.size()==scale.cities and w.sites.size()==scale.habitats and int(w.has_lair())==scale.lairs,"landmarks")
 	var total = w.cities.size()+w.sites.size()+int(w.has_lair())
-	check(total==scale.parcels and total==sample.total_parcels,"parcel count")
+	check(total+n==scale.parcels and n==scale.spell_shops and total==sample.total_parcels,"parcel count including roadside stalls")
+	for zone in n: check(w.shop_edge(zone),"roadside stall adjacency")
 	check(w.map_snapshot.edges.size()==scale.roads and w.roads.links.size()==scale.cities,"road node count")
 	var links = []
 	for city in w.cities: links.append([])

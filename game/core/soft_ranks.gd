@@ -345,6 +345,11 @@ func plan(b):
 	# troops including kings, bypassing units and replaced formations.
 	for s in b.alive:
 		if not s.station: continue
+		# An immobilised soldier still blocks space but cannot claim a gap
+		# or start an approach while a team-mate could reach it.
+		if b.tick<s.stun_until or b.tick<s.root_until:
+			release(s,b.tick,&"spell")
+			continue
 		var line:Line=s.formation.line
 		if line.live<=1 or s.group.get("removed",false):
 			release(s,b.tick,&"detached")

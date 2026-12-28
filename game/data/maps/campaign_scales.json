@@ -1,7 +1,7 @@
 {
   "map_version": 2,
   "mode": "pve",
-  "parcels": "cities + habitats + lairs",
+  "parcels": "cities + habitats + lairs + spell_shops",
   "campaigns": [
     {
       "id": "small",
@@ -9,7 +9,8 @@
       "players": 2,
       "human": 1,
       "ai": 1,
-      "parcels": 32,
+      "parcels": 34,
+      "spell_shops": 2,
       "cities": 24,
       "start_cities": 2,
       "neutral_cities": 22,
@@ -43,7 +44,8 @@
       "players": 3,
       "human": 1,
       "ai": 2,
-      "parcels": 49,
+      "parcels": 52,
+      "spell_shops": 3,
       "cities": 36,
       "start_cities": 3,
       "neutral_cities": 33,
@@ -78,7 +80,8 @@
       "players": 4,
       "human": 1,
       "ai": 3,
-      "parcels": 65,
+      "parcels": 69,
+      "spell_shops": 4,
       "cities": 48,
       "start_cities": 4,
       "neutral_cities": 44,

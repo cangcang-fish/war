@@ -297,7 +297,7 @@ func prepare():
 			for destination in paths:
 				if can_recruit(destination):
 					for step in paths[destination]:
-						if not march(step): break
+						if not march_and_shop(step): break
 					break
 		return false
 	var choice=target(false,p.ap)
@@ -311,15 +311,36 @@ func prepare():
 		if not cfg.ai.get("defense_first",0): fortify(owned,true)
 	return execute_order(choice)
 
+# No hidden information or random draws. Reserve the cost of a basic unit,
+# then fill empty slots only while physically alongside a public stall.
+func restock_spells():
+	var p=parties[turn]
+	var zone=shop_zone(p.king)
+	if zone<0 or not can_buy_spell(zone) or (p.army.is_empty() and cards(p)==0): return
+	var codes=SpellBook.CARDS.keys()
+	while p.spells.size()<4:
+		var choice=""
+		for i in codes.size():
+			var code=codes[(cycle+turn*3+p.spells.size()*3+i)%codes.size()]
+			if p.gold>=100+SpellBook.CARDS[code].price:
+				choice=code
+				break
+		if choice=="" or not buy_spell(zone,choice): break
+
+func march_and_shop(id):
+	if not march(id): return false
+	restock_spells()
+	return true
+
 func execute_order(choice):
 	var p=parties[turn]
 	if choice.id>=0 and choice.path.is_empty():
 		if p.ap>=2: return invade(choice.id)
 		# One remaining point can put the king in a neutral town for tomorrow.
-		if choice.id!=p.king and cities[choice.id].owner==-1: march(choice.id)
+		if choice.id!=p.king and cities[choice.id].owner==-1: march_and_shop(choice.id)
 		return false
 	for k in (choice.path if choice.id>=0 else choice.guard_path):
-		if not march(k): break
+		if not march_and_shop(k): break
 	return false
 
 func can_continue():
@@ -332,6 +353,7 @@ func ai_action():
 	# Persist the opening phase before invade() checkpoints the order. Subsequent
 	# decisions (including a resumed save) spend only the remaining points.
 	var prepared=p.get("ai_prepared",false)
+	if not prepared: restock_spells()
 	p.ai_prepared=true
 	if p.counter>=0:
 		if p.ap<2: return false

@@ -140,8 +140,18 @@ func _city(w,id:int,owner:int):
 	fort.rotation.y=-.23 if id%2 else .16
 	var r=[0,24,27,29,31,33][int(w.cities[id].level)]
 	var extent=atlas.limits[id]*r/33. if atlas else r*(1.22 if _sectors==2 else 1.0)
+	fort.broad_walls()
+	fort.footing=extent
+	fort.limit=atlas.limits[id] if atlas else 39.
 	fort.scale=Vector3.ONE*extent/1.17
 	return fort
+
+func fit_forts(s:float):
+	var expansion=lerpf(1.25,1.58,smoothstep(.78,2.25,s))
+	for fort in _forts:
+		var span=minf(fort.limit,fort.footing*expansion)
+		fort.scale=Vector3.ONE*span/1.17
+	if changing>=0 and previous: previous.scale=_forts[changing].scale
 
 func sync_cities(w):
 	for i in _points.size():

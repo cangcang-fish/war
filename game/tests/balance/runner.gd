@@ -207,7 +207,7 @@ func campaign(q):
 	for p in w.parties:
 		check_ids(p.army,check)
 		var budget=p.ledger
-		assert(p.gold==w.cfg.gold+budget.income-budget.supply-budget.recruit-budget.upgrade-budget.get("site",0))
+		assert(p.gold==w.cfg.gold+budget.income-budget.supply-budget.recruit-budget.upgrade-budget.get("site",0)-budget.get("magic",0))
 		assert(p.gold>=0)
 		income.append(budget.income)
 		repair.append(budget.supply)

@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -72,7 +73,7 @@ def call(exe,args,folder,name,workspace,need='',allow_preview=False):
     print(name,'OK',next((x for x in lines if need and need in x),''),flush=True)
 
 
-def stage(project,profile,demo_name=None,card_ids=None):
+def stage(project,profile,demo_name=None,card_ids=None,version=None):
     # The dusk battlefield contains the stage GLB and its embedded texture import.
     if not (GAME/'art/dusk/OldRoad.glb').is_file(): raise ValueError('Missing battlefield')
     shutil.copytree(GAME/'art/dusk',project/'art/dusk')
@@ -96,6 +97,11 @@ def stage(project,profile,demo_name=None,card_ids=None):
         if isolated==original or 'config/use_custom_user_dir=true' in original:
             raise ValueError('Cannot isolate Demo saves')
         settings.write_text(isolated,encoding='utf-8')
+    if version:
+        settings=project/'project.godot'
+        text=settings.read_text(encoding='utf-8')
+        label=f'[application]\nconfig/release_label="{RELEASE}_v{version}"'
+        settings.write_text(text.replace('[application]',label),encoding='utf-8')
     preset=project/'export_presets.cfg'
     cfg=preset.read_text(encoding='utf-8')
     # The staging tree already contains only the release profile and original.
@@ -133,15 +139,16 @@ def release_files(folder,archive):
     if folder.resolve()!=folder or archive.resolve()!=archive: return []
     files=sorted(folder.iterdir())
     names={f.name for f in files}
-    required={RELEASE+'.exe',RELEASE+'.pck','SHA256.txt','Godot-LICENSE.txt'}
+    stem=folder.name if re.fullmatch(RELEASE+r'_v\d{2,}\.\d{2,}',folder.name) else RELEASE
+    required={stem+'.exe',stem+'.pck','SHA256.txt','Godot-LICENSE.txt'}
     if not required<=names or names-required-{'Demo版本.txt','试玩说明.txt'}: return []
     if any(not f.is_file() or f.resolve()!=f for f in files): return []
     with zipfile.ZipFile(archive) as z:
-        if sorted(z.namelist())!=[RELEASE+'/'+f.name for f in files]: return []
+        if sorted(z.namelist())!=[stem+'/'+f.name for f in files]: return []
         manifest=''
         for f in files:
             value=digest(f)
-            with z.open(RELEASE+'/'+f.name) as stream:
+            with z.open(stem+'/'+f.name) as stream:
                 if hashlib.file_digest(stream,'sha256').hexdigest()!=value: return []
             if f.name!='SHA256.txt': manifest+=value+'  '+f.name+'\n'
     return files if (folder/'SHA256.txt').read_text(encoding='utf-8-sig')==manifest else []
@@ -179,7 +186,7 @@ def publish(out,folder):
     if dest.exists() or archive.exists(): raise FileExistsError(dest)
     shutil.copytree(out,dest)
     with zipfile.ZipFile(archive,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
-        for f in sorted(dest.iterdir()): z.write(f,RELEASE+'/'+f.name)
+        for f in sorted(dest.iterdir()): z.write(f,out.name+'/'+f.name)
     if not release_files(dest,archive) or digest(dest/'SHA256.txt')!=digest(out/'SHA256.txt'):
         raise IOError('Release verification failed')
     print('Local release',dest,'archive',archive,archive.stat().st_size,flush=True)
@@ -195,13 +202,19 @@ def main():
     ap.add_argument('--card-ids',nargs='+',help='Include only these completed card faces and the shared back.')
     ap.add_argument('--publish',action='store_true',help='Publish locally and keep the three newest verified releases. No upload.')
     ap.add_argument('--name',help='Local folder name, optionally including a version.')
+    ap.add_argument('--version',help='Numbered release such as 05.17.')
     opts=ap.parse_args()
+    if opts.version and (opts.name or not re.fullmatch(r'[0-9]{2,}\.[0-9]{2,}',opts.version)):
+        ap.error('Use --version 05.17 without --name.')
+    if opts.publish and not opts.version:
+        ap.error('Published versions require --version, for example 05.17.')
     active=load(GAME/'data/active.json')['profile']
     profile=opts.profile or active
     if not profile.isidentifier(): raise ValueError(profile)
     if opts.publish and not opts.demo and profile!=active: raise ValueError('Publish only the active profile')
     folder=opts.name or f'{RELEASE}_{dt.datetime.now():%Y%m%d_%H%M%S}'
-    if opts.demo and 'demo' not in folder.lower(): folder+='_Demo'
+    if opts.version: folder=f'{RELEASE}_v{opts.version}'
+    elif opts.demo and 'demo' not in folder.lower(): folder+='_Demo'
     if any(c not in '._- ' and not c.isalnum() for c in folder) or '..' in folder or folder in ('','.'):
         raise ValueError('Invalid build label')
     editor=Path(opts.godot).resolve() if opts.godot else next((ROOT/'.work/godot441').glob('*console.exe'))
@@ -213,11 +226,13 @@ def main():
     print('Staging',workspace,profile,flush=True)
     demo_name=folder.replace('_',' ') if opts.demo else None
     if folder=='军团征战_Demo01' and opts.demo: demo_name='军团征战 Demo'
-    if folder in ('军团征战_Demo05_动向版','军团征战_Demo05_前线版','军团征战_Demo05_总览版','军团征战_Demo05_军团版','军团征战_Demo05_地标版','军团征战_Demo05_战痕版','军团征战_Demo05_潮汐版','军团征战_Demo05_行军版','军团征战_Demo05_九图版','军团征战_Demo05_视野版','军团征战_Demo05_九图视野版','军团征战_Demo05_借道版','军团征战_Demo05_借道修订版','军团征战_Demo05_战况版','军团征战_Demo05_兵力条版','军团征战_Demo05_箭羽版','军团征战_Demo05_守军版','军团征战_Demo05_空军版','军团征战_Demo05_空军卡图版') and opts.demo: demo_name='军团征战 Demo05'
-    stage(project,profile,demo_name,opts.card_ids)
-    out=workspace/RELEASE
+    if opts.demo and folder.startswith('军团征战_Demo05_'): demo_name='军团征战 Demo05'
+    if opts.demo and opts.version: demo_name=RELEASE+' Demo'+opts.version.split('.')[0]
+    stage(project,profile,demo_name,opts.card_ids,opts.version)
+    stem=folder if opts.version else RELEASE
+    out=workspace/stem
     out.mkdir()
-    exe=out/(RELEASE+'.exe')
+    exe=out/(stem+'.exe')
     pck=exe.with_suffix('.pck')
     call(editor,['--path',project,'--import'],project,'import',workspace,allow_preview=True)
     call(editor,['--path',project,'--export-release','Windows Desktop',exe],project,'export',workspace)
@@ -226,10 +241,12 @@ def main():
          GAME,'license',workspace,'Engine licence notice written')
     # The executable's --verify-package mode simulates battles and AI turns.
     # It is a separate, explicitly authorized test, never a packaging step.
-    if (ROOT/'试玩说明.txt').is_file(): shutil.copy2(ROOT/'试玩说明.txt',out/'试玩说明.txt')
+    if (ROOT/'试玩说明.txt').is_file():
+        guide=(ROOT/'试玩说明.txt').read_text(encoding='utf-8').replace(RELEASE+'.exe',stem+'.exe')
+        (out/'试玩说明.txt').write_text(guide,encoding='utf-8')
     if opts.demo:
         (out/'Demo版本.txt').write_text(
-            demo_name+'  ·  试玩版\n当前数值方案 '+profile+'。\n'
+            (stem if opts.version else demo_name)+'  ·  试玩版\n当前数值方案 '+profile+'。\n'
             '自动存档与正式版分开。目录为 %APPDATA%\\Godot\\app_userdata\\'+demo_name+'\\\n'
             '试玩进度不承诺跨版本兼容。请保留此目录下的 exe 和 pck 文件。\n', encoding='utf-8-sig')
     checks=out/'SHA256.txt'

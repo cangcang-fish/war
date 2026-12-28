@@ -12,6 +12,8 @@ var _cloth=[]
 var _building=[]
 var _paint:ShaderMaterial
 var _pole=0.0
+var footing=0.
+var limit=0.
 
 static func allegiance(w,owner:int)->int:
 	if owner<0: return 3
@@ -42,6 +44,27 @@ func build(key:String,side:int):
 				if not colored: _paint=mat
 			part.set_surface_override_material(i,mat)
 	paint(side)
+
+# Figure 37A is a separate map presentation. The selection screen continues
+# to instantiate the original unmodified landmark scene.
+func broad_walls():
+	var span={"H":1.54,"C":1.53,"E":1.31,"U":1.41,"O":1.49}.get(code,1.)
+	keep.scale=Vector3(span,1.15,span)
+	height=keep.position.y+keep.get_aabb().end.y*keep.scale.y
+	var belt=MeshInstance3D.new()
+	belt.mesh=preload("fort_walls.gd").mesh(code)
+	belt.material_override=_building[0]
+	belt.position.y=-keep.position.y/keep.scale.y
+	belt.scale=Vector3.ONE/keep.scale
+	keep.add_child(belt)
+	if banner:
+		_pole=keep.position.y+(_pole-keep.position.y)*keep.scale.y
+		banner.position.y=_pole
+		height=maxf(height,_pole+banner.get_aabb().end.y)
+	var base=keep.get_parent().get_node_or_null("Base")
+	if base:
+		for j in base.mesh.get_surface_count():
+			base.get_surface_override_material(j).set_shader_parameter("broad_base",true)
 
 func paint(side:int):
 	if relation==side: return

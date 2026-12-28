@@ -50,7 +50,7 @@ static func build(players:int,scales,rules,chart)->Dictionary:
 	var group=scales.campaigns[players-2]
 	var lair=int(players>=3)
 	if not matches(group,{players=players,cities=12*players,roads=[35,54,72][players-2],human=1,ai=players-1,
-			start_cities=players,neutral_cities=11*players,habitats=4*players,lairs=lair,parcels=16*players+lair,max_allies=lair}): return {}
+			start_cities=players,neutral_cities=11*players,habitats=4*players,lairs=lair,spell_shops=players,parcels=17*players+lair,max_allies=lair}): return {}
 	if not matches(rules,{map_version=2,region={city_count=12,capital=0,core=11},inter_region_edges_by_players={},
 			turn={starting_legions=4,move_ap=1,attack_ap=2,no_city_tax=0},habitats={host_slots=[3,4,8,11],claim_gold=80,claim_ap=0},
 			lair={min_players=3,unit="N11",claim_ap=2,recruit_gold=540,global_restock_rounds=3,cap_per_side=1}}): return {}

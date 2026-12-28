@@ -136,8 +136,45 @@ func note(message):
 	logbook.push_front(message)
 	if logbook.size()>6: logbook.pop_back()
 
+# A roadside shop is a feature of an existing undirected edge. No new node,
+# ownership or economy state is created, even when upgrading an older save.
+const SpellBook=preload("spells.gd")
+func shop_edge(zone:int)->bool:
+	if zone<0 or map_snapshot.get("map_version")!=2 or zone>=parties.size(): return false
+	return zone*12+5 in neighbors(zone*12+2)
+
+func shop_zone(city:int)->int:
+	if city<0 or city>=cities.size() or city%12 not in [2,5]: return -1
+	var zone=floori(city/12.)
+	return zone if shop_edge(zone) else -1
+
+func can_buy_spell(zone:int)->bool:
+	if ended>=0 or not attack.is_empty() or pending_city>=0 or blocked_order>=0 or not shop_edge(zone): return false
+	var p=parties[turn]
+	return not p.out and p.counter<0 and shop_zone(p.king)==zone and Roads.passable(cities[p.king].owner,turn,p.ally)
+
+func buy_spell(zone:int,code:String)->bool:
+	if not can_buy_spell(zone) or not SpellBook.CARDS.has(code): return false
+	var p=parties[turn]
+	var price=SpellBook.CARDS[code].price
+	if p.spells.size()>=4 or p.gold<price: return false
+	p.spells.append(code)
+	p.ledger.magic+=price
+	p.gold-=price
+	if save(): return true
+	p.spells.pop_back()
+	p.ledger.magic-=price
+	p.gold+=price
+	return false
+
+func valid_spells(stock)->bool:
+	if not stock is Array or stock.size()>4: return false
+	for id in stock:
+		if not id is String or not SpellBook.CARDS.has(id): return false
+	return true
+
 func ledger():
-	return {income=0,recruit=0,upgrade=0,site=0,supply=0,stationed=0,attacks=0,conquests=0,defenses=0,holds=0,bought={}}
+	return {income=0,recruit=0,upgrade=0,site=0,magic=0,supply=0,stationed=0,attacks=0,conquests=0,defenses=0,holds=0,bought={}}
 
 func start_continent(code:String,map_seed:int,ai_seed:int,layout:String="",generator=null):
 	var g=Generator.new(db) if generator==null else generator
@@ -244,7 +281,7 @@ func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0):
 				var temp=army[j]
 				army[j]=army[target]
 				army[target]=temp
-		parties.append({army=army,hand={},gold=cfg.gold,ledger=ledger(),tax_base=0,tax_lands=0,taken={},repeat_count=0,king=int(cfg.start[i]),king_slot=-1,ally=-1,invited=false,ap=0,out=false,counter=-1,losses=0})
+		parties.append({army=army,hand={},spells=[],gold=cfg.gold,ledger=ledger(),tax_base=0,tax_lands=0,taken={},repeat_count=0,king=int(cfg.start[i]),king_slot=-1,ally=-1,invited=false,ap=0,out=false,counter=-1,losses=0})
 	for node in map_snapshot.nodes:
 		var i=int(node.id)
 		var owner=cfg.start.find(i)
@@ -575,6 +612,9 @@ func invade(k):
 	b.defensive=reverse
 	if reverse: b.setup(d,a,parties[player].hand)
 	else: b.setup(a,d,p.hand if turn==player else {})
+	var stock=parties[c.owner].spells if c.owner>=0 else []
+	if reverse: b.magic.bind_battle(attack.id,stock,p.spells,false,true)
+	else: b.magic.bind_battle(attack.id,p.spells,stock,turn!=player,c.owner>=0 and c.owner!=player)
 	return true
 
 func retreat_from_formation():
@@ -611,7 +651,8 @@ func collect_report():
 			friendly.append({id=g.id,code=g.code,start=g.hp.size(),remaining=g.live,
 				xp=g.xp,replaced=g.removed,kind=g.kind,fought=g.fought,entered=g.entered})
 	last_report={id=attack.id,city=attack.city,cycle=cycle,defense=attack.reverse,winner=b.winner,
-		seconds=b.tick*b.dt,losses=losses,groups=friendly}
+		seconds=b.tick*b.dt,losses=losses,groups=friendly,
+		spells=b.magic.used[0].duplicate(),enemy_spells=b.magic.used[1].duplicate()}
 
 func complete_report(retained):
 	var index={}
@@ -733,6 +774,8 @@ func check_end():
 		for p in parties: p.ally=-1
 	_recall_visitors()
 	ended=campaign_result(parties,player)
+	if ended>=0:
+		for p in parties: p.spells.clear()
 
 # A landless king with a final counterattack is still in play.
 static func campaign_result(realms,human):
@@ -867,6 +910,7 @@ func validate_state(state,library,snapshot):
 	if not integer_between(state.get("seed",0),0,1073741823) or not integer_between(state.get("pending",-1),-1,n-1): return false
 	var report=state.get("report",{})
 	if not integer_between(state.get("next_battle",1),1) or not valid_report(report,library,n,state.serial): return false
+	if not valid_spells(report.get("spells",[])) or not valid_spells(report.get("enemy_spells",[])): return false
 	if not report.is_empty() and (report.cycle>state.cycle or report.id>=state.get("next_battle",1)): return false
 	for entry in state.logbook:
 		if not entry is String: return false
@@ -914,6 +958,8 @@ func validate_state(state,library,snapshot):
 		if not p is Dictionary or not p.has_all(["king","ally","counter","ap","gold","army","hand","out","invited"]): return false
 		if not integer_between(p.king,0,n-1) or not integer_between(p.ally,-1,side_count-1) or p.ally==i or not integer_between(p.gold,0): return false
 		if not integer_between(p.counter,-1,n-1) or not integer_between(p.ap,0,int(turn_rules.ap)) or not integer_between(p.get("king_slot",-1),-1,47): return false
+		if not valid_spells(p.get("spells",[])): return false
+		if (not regional or state.ended>=0) and not p.get("spells",[]).is_empty(): return false
 		if not p.get("ai_prepared",false) is bool: return false
 		if not p.out is bool or not p.invited is bool or not p.army is Array or not valid_inventory(p.hand,library): return false
 		# Last tax reflects the start of this side's turn, before conquests or losses.
@@ -931,6 +977,7 @@ func validate_state(state,library,snapshot):
 		if p.has("ledger"):
 			if not p.ledger is Dictionary or not valid_inventory(p.ledger.get("bought"),library): return false
 			for item in ledger():
+				if item=="magic" and not p.ledger.has(item): continue
 				if item=="site" and not state.has("sites"):
 					if not integer_between(p.ledger.get("site",0),0,0): return false
 					continue
@@ -1120,6 +1167,8 @@ func restore():
 		for p in parties:
 			if not p.has("ledger"): p.ledger=ledger()
 			if not p.ledger.has("site"): p.ledger.site=0
+			if not p.ledger.has("magic"): p.ledger.magic=0
+			if not p.has("spells"): p.spells=[]
 			for key in ["king","ap","ally","counter","gold"]: p[key]=int(p[key])
 			restore_groups(p.army)
 		attack={}
