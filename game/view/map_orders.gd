@@ -11,7 +11,7 @@ var paths={}
 var quotes={}
 var target={}
 var roads={}
-var candidate={}
+var additional_curves={}
 var clock=0.
 
 func bind(w):
@@ -100,7 +100,7 @@ func select(n):
 
 func project(n):
 	roads.clear()
-	candidate.clear()
+	additional_curves.clear()
 	if not n.planning: return
 	var origin=n.w.parties[n.w.player].king
 	for q in quotes.values():
@@ -157,8 +157,8 @@ func draw(n):
 		var k=n.route_preview[i]
 		used+=target.fees[i]
 		var key=Vector2i(a,k)
-		if not roads.has(key) and not candidate.has(key): candidate[key]=_curve(n,a,k)
-		var curve=roads.get(key,candidate.get(key))
+		if not roads.has(key) and not additional_curves.has(key): additional_curves[key]=_curve(n,a,k)
+		var curve=roads.get(key,additional_curves.get(key))
 		if curve: _direction(n,curve,used>p.ap)
 		a=k
 
@@ -200,14 +200,31 @@ func _box(n,k,extent):
 	var r=n.radii[k]+24.
 	var best=INF
 	var box=Rect2()
-	for pos in [p+Vector2(r,-extent.y*.59),p-Vector2(r+extent.x,extent.y*.59),p+Vector2(-extent.x*.5,r+25.),n.spires[k]-Vector2(extent.x*.5,extent.y+24.)]:
+	var options=[p+Vector2(r,-extent.y*.59),p-Vector2(r+extent.x,extent.y*.59),p+Vector2(-extent.x*.5,r+25.),n.spires[k]-Vector2(extent.x*.5,extent.y+24.)]
+	# The approach may span an entire inlet. Avoid the projected bridge
+	# itself, including curved spans whose two ends lie outside the card.
+	var segments=[]
+	var a=n.w.parties[n.w.player].king
+	for b in n.route_preview:
+		var key=Vector2i(a,b)
+		var curve=roads.get(key,additional_curves.get(key))
+		if curve: segments.append(curve.get_baked_points())
+		a=b
+	for x in [9.,n.size.x-extent.x-9.]:
+		for y in [9.,n.size.y-extent.y-9.]: options.append(Vector2(x,y))
+	for pos in options:
 		var at=pos.clamp(Vector2(9,9),n.size-extent-Vector2(9,9))
 		var candidate=Rect2(at.round(),extent)
-		var penalty=pos.distance_to(at)
-		if candidate.grow(r-12.).has_point(p): penalty+=9000.
+		var penalty=pos.distance_to(at)+p.distance_to(candidate.get_center())*.18
+		if candidate.grow(r-14.).has_point(p): penalty+=20000.
 		if candidate.intersects(n.royal) or n.over_rival(candidate): penalty+=1000.
 		for node in n.route_preview:
-			if candidate.grow(n.radii[node]).has_point(n.bases[node]): penalty+=750.
+			if candidate.grow(n.radii[node]).has_point(n.bases[node]): penalty+=900.
+			if n.tags.has(node) and candidate.intersects(n.tags[node]): penalty+=700.
+		var clear=candidate.grow(12.)
+		for line in segments:
+			for i in range(0,line.size(),4):
+				if clear.has_point(line[i]): penalty+=160.
 		if penalty<best:
 			best=penalty
 			box=candidate
