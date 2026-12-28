@@ -124,6 +124,7 @@ func endings(count):
 	assert(w.start(side,114,"HOUE",snapshot,side))
 	for city in w.cities: city.owner=side
 	for i in range(1,side): w.eliminate(i)
+	w.cities[1].owner=-1
 	w.parties[0].counter=0
 	w.check_end()
 	assert(w.ended==-1 and w.save() and cold_load())
@@ -131,6 +132,10 @@ func endings(count):
 	assert(w.turn==0 and w.parties[0].counter==0 and w.parties[0].tax_lands==0)
 	w.next()
 	assert(w.ended==side and cold_load() and w.ended==side)
+	var legacy=read()
+	legacy.ended=-1
+	write(legacy)
+	assert(cold_load() and w.ended==side and w.pending_city==-1 and w.cities[1].owner==-1)
 	assert(w.start(side,114,"HOUE",snapshot,side))
 	for city in w.cities: city.owner=0
 	for i in range(1,count): w.eliminate(i)

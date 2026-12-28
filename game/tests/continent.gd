@@ -173,13 +173,13 @@ func endgame():
 		assert(w.cycle==2 and w.round_history.size()==1 and w.ended==-1)
 		assert(w.cities[0].fixed[0].hp[0]==1 and w.cities[0].fixed[0].id==wounded.id)
 		for p in w.parties: assert(p.ap==0 and p.gold==530 and p.ledger.income==230)
-	# 20. Unification requires the last neutral city AND all counters to be resolved.
+	# 20. Neutral land is optional, but outstanding counterattacks block victory.
 	start()
 	for i in [1,2,3]: w.eliminate(i)
 	for n in [20,23,24]:
 		for k in n: w.cities[k].owner=0
 		w.check_end()
-		assert(w.ended==(0 if n==24 else -1))
+		assert(w.ended==0 and w.living()==1)
 	start()
 	for c in w.cities: c.owner=0
 	w.eliminate(1)

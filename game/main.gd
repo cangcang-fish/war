@@ -51,7 +51,9 @@ var info
 var result
 var hint
 var pause_btn
-var hp_btn
+const SPEED_FILE="user://battle_preferences.cfg"
+var speed_choice=Board.DEFAULT_SPEED
+var show_rosters=true
 var labels={}
 var card=""
 var origin=-1
@@ -91,6 +93,10 @@ var after=0.0
 
 func _ready():
 	DisplaySettings.restore(get_window())
+	var prefs=ConfigFile.new()
+	if FileAccess.file_exists(SPEED_FILE) and prefs.load(SPEED_FILE)==OK:
+		var saved=prefs.get_value("battle","speed",Board.DEFAULT_SPEED)
+		if saved in Board.SPEEDS: speed_choice=float(saved)
 	get_window().focus_exited.connect(release_pointer)
 	campaign_scales=w.db.read("maps/campaign_scales").campaigns
 	add_child(field)
@@ -227,8 +233,8 @@ func exercise(large,formation=false):
 	enter_battle()
 
 func enter_battle():
-	field.army_state.clear()
-	field.bar_mode=0
+	b.speed=speed_choice
+	show_rosters=true
 	field.battle_fx.reset()
 	field.aftermath.reset()
 	after=0.
@@ -328,12 +334,12 @@ func battle_header():
 	ui.art("tag",588,10,264,49,Color("a07b47"))
 	info=ui.text("",591,10,131,49,24,HUD.SUN,1,null,"title")
 	clock_label=ui.text("",720,10,124,49,20,HUD.PALE,1,null,"number")
-	var x=941 if training else 1008
-	pause_btn=ui.action("暂停",x,16,79,40,toggle_pause,"plain","",15)
+	var x=866 if training else 928
+	pause_btn=ui.action("暂停",x,16,66,40,toggle_pause,"plain","",15)
 	speeds=[]
-	for i in 3:
-		var value=[.5,1,2][i]
-		speeds.append(ui.action(["0.5×","1×","2×"][i],x+87+i*57,16,51,40,set_speed.bind(value),"plain","",15))
+	for i in Board.SPEEDS.size():
+		var value=Board.SPEEDS[i]
+		speeds.append(ui.action(Board.speed_label(value),x+71+i*68,16,63,40,set_speed.bind(value),"plain","",15))
 	if training:
 		ui.action("布阵",1217,16,69,40,exercise.bind(false,true))
 		ui.action("百人" if stress else "五百人",1294,16,127,40,exercise.bind(not stress))
@@ -407,8 +413,7 @@ func battle_footer():
 	subhint=ui.label("",700,844,264,39,14,MUTED,0)
 	ui.action("行军手册  F1",970,706,187,43,show_guide,"plain","book",16)
 	ui.action("兵种图鉴",970,759,187,43,open_atlas)
-	hp_btn=ui.action("军团人数 "+field.BAR_NAMES[field.bar_mode],970,812,187,43,toggle_vitals,"plain","",14)
-	hp_btn.tooltip_text="H  切换军团人数显示方式"
+	ui.label("战中按 H 收起兵力",970,812,187,43,15,MUTED)
 	if not b.running:
 		ui.action("开 战",1189,706,224,83,begin,"gold","swords",24)
 		if not training:
@@ -430,11 +435,10 @@ func toggle_ranks():
 	hand_index=battle_hand.offset
 	battle_ui()
 
-func toggle_vitals(index=-1):
-	field.bar_mode=(field.bar_mode+1)%3 if index<0 else index
-	hp_btn.text="军团人数 "+field.BAR_NAMES[field.bar_mode]
-	field.sync(b,after)
-	if field.front: front_hud.refresh()
+func toggle_rosters():
+	if not field.front: return
+	show_rosters=not show_rosters
+	front_hud.refresh()
 
 func toggle_effects():
 	field.show_effects=not field.show_effects
@@ -442,7 +446,12 @@ func toggle_effects():
 	if field.front: front_hud.refresh()
 
 func set_speed(value):
+	if value not in Board.SPEEDS: return
 	b.speed=value
+	speed_choice=value
+	var prefs=ConfigFile.new()
+	prefs.set_value("battle","speed",value)
+	if prefs.save(SPEED_FILE)!=OK: push_warning("无法保存战斗倍速，本次游戏内仍然有效")
 	update_info()
 
 func toggle_pause():
@@ -460,8 +469,8 @@ func update_info():
 		for g in b.groups:
 			if g.kind!="king": counts[g.team]+=g.live
 	for team in 2: counters[team].text=("我方  " if team==0 else "敌军  ")+str(counts[team])
-	for i in 3:
-		var key="on" if [.5,1,2][i]==(.5 if b.dragging and b.running and not b.paused else b.speed) else "plain"
+	for i in speeds.size():
+		var key="on" if Board.SPEEDS[i]==b.speed else "plain"
 		if speeds[i].get_meta("skin")!=key:
 			speeds[i].set_meta("skin",key)
 			speeds[i].queue_redraw()
@@ -522,7 +531,7 @@ func observe(k):
 func update_tag(k,g,plan):
 	var label=labels[k]
 	var tag=label.get_parent()
-	tag.visible=g!=null or (k>=48 and not (b.dragging and k==hover))
+	tag.visible=not b.running and (g!=null or (k>=48 and not (b.dragging and k==hover)))
 	if not tag.visible: return
 	var at=field.cell_center(k)
 	if not g:
@@ -739,12 +748,10 @@ func _input(event):
 				front_hud.refresh()
 				get_viewport().set_input_as_handled()
 				return
-			if event.button_index==MOUSE_BUTTON_LEFT: front_hud.marks.select_at(at)
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode==KEY_HOME: reset_overview()
-		if event.keycode==KEY_ESCAPE and field.front: front_hud.marks.pin=-1
 		if event.keycode==KEY_SPACE: toggle_pause()
-		if event.keycode==KEY_H: toggle_vitals()
+		if event.keycode==KEY_H: toggle_rosters()
 		if event.keycode==KEY_F: toggle_effects()
 		if event.keycode==KEY_ESCAPE and field.front and front_hud.actions.visible: front_hud._menu()
 		if event.keycode==KEY_ESCAPE and b.dragging: release_pointer()
@@ -846,7 +853,6 @@ func _process(delta):
 		field.follow(b,delta)
 		if processed==b.tick:
 			if not b.paused: front_hud.radar.sync(field,b)
-			front_hud.marks.sync()
 	if processed!=b.tick:
 		refresh_battle()
 		processed=b.tick
@@ -977,11 +983,23 @@ func proceed():
 		ui.clean()
 		mode="end"
 		ui.rect(0,0,1440,900,INK)
-		ui.label("统一 %d 城"%w.cities.size() if w.ended==w.player else "王国覆灭",0,225,1440,100,48,GOLD)
+		var won=w.ended==w.player
+		var color=HUD.SUN if won else PINK
 		var history=w.parties[w.player].ledger
-		ui.label("第 %d 轮    /    攻下 %d 城次    /    守住 %d 次进攻    /    补给耗费 %d 金"%[w.cycle,history.conquests,history.holds,history.supply],34,350,1372,64,21,HUD.PALE)
-		ui.button("返回选王",590,510,260,60,menu,ACTIVE,GOLD)
-		if not w.last_report.is_empty(): ui.button("最后一战",590,592,260,51,show_report)
+		var box=ui.art("frame",275,154,890,592)
+		ui.icon("crown" if won else "banner",445,77,1.85,color,box)
+		ui.text("战役胜利" if won else "王国覆灭",0,115,890,80,50,color,1,box,"title")
+		ui.label("其他王国已全部出局" if won else "我方已失去最后一座城池",0,201,890,42,20,HUD.PALE,1,box)
+		ui.rect(82,268,726,1,Color("b99353"),Color.TRANSPARENT,0,box)
+		var stats=[w.cycle,w.lands(w.player).size(),history.conquests,history.holds,history.supply]
+		for i in stats.size():
+			var x=70+150*i
+			ui.label(["战役轮数","现有城池","攻城胜次","守城胜次","补给耗金"][i],x,290,150,34,17,MUTED,1,box)
+			ui.text(str(stats[i]),x,326,150,52,31,HUD.SUN,1,box,"number")
+		ui.rect(82,402,726,1,Color("b99353"),Color.TRANSPARENT,0,box)
+		var report=not w.last_report.is_empty()
+		if report: ui.action("最后一战",193,462,233,60,show_report,"plain","",20,box)
+		ui.action("返回选王",464 if report else 329,462,233,60,menu,"gold","",20,box)
 	elif w.turn==w.player:
 		selected=w.parties[w.player].king
 		tab=-1
@@ -1185,9 +1203,13 @@ func map_header(p):
 	ui.icon("ap",537,35,.96,ICE)
 	ui.text(str(p.ap),558,14,36,43,21,HUD.PALE,1,null,"number")
 	ui.label("/  %d"%w.cfg.ap,597,14,47,43,18,MUTED)
-	ui.icon("castle",704,36,.86)
-	ui.text(str(w.lands(w.player).size()),726,14,38,43,20,HUD.PALE,1,null,"number")
-	ui.label("/  %d"%w.cities.size(),772,14,49,43,18,MUTED)
+	var opponents=w.living()-1
+	var counters_left=0
+	for i in w.parties.size():
+		if i!=w.player and w.parties[i].counter>=0: counters_left+=1
+	ui.icon("castle",699,36,.86)
+	ui.text("占城 %d"%w.lands(w.player).size(),720,7,102,30,17,HUD.PALE,1)
+	ui.label("待反攻 %d 方"%opponents if opponents==counters_left else "对手 %d 方"%opponents,717,36,108,27,15,PINK)
 	ui.action("图例",835,15,78,41,toggle_legend,"on" if map_camera.get("legend",false) else "plain","",16).tooltip_text="L  展开图例与近景地名"
 	ui.action("收支",921,15,95,41,show_ledger,"plain","coin",16)
 	ui.action("图鉴",1024,15,95,41,open_atlas,"plain","book",16)
@@ -1269,12 +1291,14 @@ func map_menu(p):
 	ui.action("上场战报",211,93,175,46,show_report,"plain","",16,box).disabled=w.last_report.is_empty()
 	ui.action("全图  Home",23,153,175,46,map_view.overview,"plain","",16,box)
 	ui.action("分辨率",211,153,175,46,open_options,"plain","",16,box)
+	ui.label("其他王国全部出局即胜，无需占领中立城",17,203,376,34,15,ICE,1,box)
 	ui.text("外交",25,234,350,44,21,GOLD,0,box)
 	for i in w.parties.size():
 		var other=w.parties[i]
 		var title=REGION_NAMES[w.parties.size()][i]+"   "+w.cfg.races[i]+"   %d 城"%w.lands(i).size()
 		var disabled=true
 		if other.out: title+="  · 出局"
+		elif other.counter>=0: title+="  · 待反攻"
 		elif i==w.player: title+="  · 我方"
 		elif i==p.ally:
 			title+="  · 解盟"

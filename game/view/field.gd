@@ -14,11 +14,6 @@ const OX_EDGE = {
 }
 const OX_RADIUS = .285
 var detailed = true
-var bar_mode=0
-const BAR_NAMES=["常显","悬停","隐藏"]
-# Preserve positions and a pinned group across the HUD rebuild after a drop.
-# enter_battle clears this before a new board can reuse group IDs.
-var army_state={}
 var lens=preload("overview_lens.gd").new()
 var show_effects = true
 var highlight = -1
@@ -512,7 +507,7 @@ func sync(sim,after=0.0):
 		var c = BLUE if s.team==0 else RED
 		var tracked=highlight>=0 and s.group.get("id")==highlight
 		if not front and s.hp>0 and tracked: show_vitals(s,true)
-		if not front and s.hp>0 and s.group.has("id") and not banners.has(s.group.id):
+		if not front and not sim.running and s.hp>0 and s.group.has("id") and not banners.has(s.group.id):
 			banners[s.group.id]=true
 			var anchor=world(s.pos,.215)
 			var mark=GOLD if s.group.kind=="king" else c

@@ -1,7 +1,6 @@
 extends Control
 # The radar only visualizes active soldiers and the camera's footprint.
 const Art=preload("regalia.gd")
-const Marks=preload("map_camera_marks.gd")
 var enemy=Vector2.INF
 const GROUND=Plane(Vector3.UP,0)
 const EXTENT=Vector2(8,6)
@@ -59,10 +58,6 @@ func _draw():
 		var p=r.position+enemy*r.size/EXTENT
 		draw_circle(p,5.,Color("311424"))
 		draw_circle(p,3.,Art.SUN)
-		var pin=p-Vector2(10,24)
-		pin.x=clampf(pin.x,3,size.x-23)
-		if pin.y<3: pin.y=p.y+5
-		Marks.royal_pin(self,Rect2(pin,Vector2(20,21)),false)
 	if _footprint.size()<3: return
 	for i in _footprint.size():
 		var p=_footprint[i]

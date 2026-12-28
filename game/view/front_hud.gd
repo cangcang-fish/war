@@ -9,7 +9,7 @@ var clock
 var counts=[]
 var pause
 var speeds=[]
-var readouts=[]
+const Board=preload("../core/board.gd")
 var overview
 var marks
 var actions
@@ -42,14 +42,15 @@ func build(app):
 		ui.label("敌军" if side else "我方",851 if side else 537,2,51,39,17,tint,1,self)
 		counts.append(ui.text("",793 if side else 586,0,61,45,26,ui.PALE,1,self,"number"))
 	clock=ui.text("",651,1,138,53,30,ui.PALE,1,self,"number")
-	pause=ui.action("Ⅱ",1044,10,48,40,game.toggle_pause,"plain","",18,self)
+	pause=ui.action("Ⅱ",998,10,41,40,game.toggle_pause,"plain","",18,self)
 	pause.tooltip_text="暂停 / 继续   空格"
-	for i in 3:
-		speeds.append(ui.action(["0.5×","1×","2×"][i],1098+i*65,10,59,40,game.set_speed.bind([.5,1.,2.][i]),"plain","",15,self))
+	for i in Board.SPEEDS.size():
+		var value=Board.SPEEDS[i]
+		speeds.append(ui.action(Board.speed_label(value),1045+i*68,10,64,40,game.set_speed.bind(value),"plain","",15,self))
 	if game.training:
-		quick=ui.action("重新演武",1295,10,128,40,game.exercise.bind(game.stress),"plain","",16,self)
+		quick=ui.action("重新演武",1319,10,106,40,game.exercise.bind(game.stress),"plain","",16,self)
 	else:
-		quick=ui.action("快速结算",1295,10,128,40,game.fast_forward,"plain","",16,self)
+		quick=ui.action("快速结算",1319,10,106,40,game.fast_forward,"plain","",16,self)
 	radar=ui.place(Radar.new(),21,726,230,149,self)
 	for n in sim.hand.values(): total+=n
 	if total>0:
@@ -57,11 +58,6 @@ func build(app):
 		ui.text("手牌  %d"%total,424,851,91,39,17,ui.PALE,0,self)
 	var guide=ui.action("F1",483,852,37,35,game.show_guide,"plain","",13,self)
 	guide.tooltip_text="行军手册"
-	ui.label("军团人数",914,812,76,45,16,ui.MUTED,1,self)
-	for i in 3:
-		var btn=ui.action(game.field.BAR_NAMES[i],999+89*i,812,84,45,game.toggle_vitals.bind(i),"plain","",16,self)
-		btn.tooltip_text=["每团显示当前人数，悬停看详情，点击锁定","指向或锁定军团时展开人数","仅保留王冠和顶部汇总"][i]+"   ·   H 切换"
-		readouts.append(btn)
 	overview=ui.action("全场总览",1275,812,120,45,game.reset_overview,"on","",16,self)
 	overview.tooltip_text="滚轮缩放战场   ·   Home 恢复自动取景"
 	tracked=ui.art("tag",483,675,474,52,ui.ICE,self)
@@ -73,7 +69,7 @@ func build(app):
 	ui.action("行军手册  F1",19,69,127,43,game.show_guide,"plain","",15,actions)
 	ui.action("兵种图鉴",156,69,127,43,game.open_atlas,"plain","",15,actions)
 	extra=ui.label("",15,121,274,37,15,ui.ICE,1,actions)
-	ui.action("人数  H",19,167,127,43,game.toggle_vitals,"plain","",15,actions)
+	ui.action("兵力  H",19,167,127,43,game.toggle_rosters,"plain","",15,actions)
 	ui.action("特效  F",156,167,127,43,game.toggle_effects,"plain","",15,actions)
 	ui.action("收起",19,220,264,42,_menu,"on","",15,actions)
 	if game.training:
@@ -105,14 +101,12 @@ func refresh():
 	if not game.training: quick.disabled=ended
 	finish_button.visible=not game.training and ended
 	for side in 2: counts[side].text=str(sim.counts[side])
-	for i in 3:
-		_style(speeds[i],sim.speed==[.5,1.,2.][i])
-		_style(readouts[i],game.field.bar_mode==i)
-		readouts[i].disabled=ended
+	for i in speeds.size():
+		_style(speeds[i],sim.speed==Board.SPEEDS[i])
 	overview.disabled=ended
 	if actions.visible:
 		status.text="演武场  ·  独立阵容" if game.training else ("国王   "+game.king_hp.text)
-		extra.text="人数  %s       特效  %s"%[game.field.BAR_NAMES[game.field.bar_mode],"开" if game.field.show_effects else "关"]
+		extra.text="兵力  %s       特效  %s"%["开" if game.show_rosters else "关","开" if game.field.show_effects else "关"]
 	radar.sync(game.field,sim)
 	marks.sync()
 

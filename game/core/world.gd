@@ -662,11 +662,17 @@ func check_end():
 	if living()<=2:
 		for p in parties: p.ally=-1
 	_recall_visitors()
-	if player>=0 and parties[player].out:
-		ended=4
-		if map_snapshot.map_version==2: return
-	for i in parties.size():
-		if lands(i).size()==cities.size() and living()==1 and parties[i].counter<0: ended=i
+	ended=campaign_result(parties,player)
+
+# A landless king with a final counterattack is still in play.
+static func campaign_result(realms,human):
+	if human>=0 and realms[human].out: return 4
+	var survivor=-1
+	for i in realms.size():
+		if realms[i].out: continue
+		if survivor>=0 or realms[i].counter>=0: return -1
+		survivor=i
+	return survivor
 
 func save(upcoming=pending_city):
 	if not autosave: return true
@@ -857,9 +863,12 @@ func validate_state(state,library,snapshot):
 	if regional and alive.size()<=2:
 		for i in alive:
 			if state.parties[i].ally>=0: return false
-	var expected=4 if state.parties[int(state.player)].out else -1
-	if alive.size()==1 and owned[alive[0]]==n and (not regional or expected!=4): expected=alive[0]
-	if state.ended!=expected: return false
+	var expected=campaign_result(state.parties,int(state.player))
+	if state.ended!=expected:
+		# Older saves could continue against neutral cities or name the conquering AI.
+		var old_neutral=state.ended==-1 and expected==state.player and owned[expected]<n
+		var old_defeat=not regional and expected==4 and alive.size()==1 and owned[alive[0]]==n and state.ended==alive[0]
+		if not (old_neutral or old_defeat): return false
 	if state.version==3 and not valid_history(state,n): return false
 	if state.get("pending",-1)>=0:
 		var p=state.parties[int(state.turn)]
@@ -1005,6 +1014,10 @@ func restore():
 			for key in ["king","ap","ally","counter","gold"]: p[key]=int(p[key])
 			restore_groups(p.army)
 		attack={}
+		# Upgrade a validated pre-victory save in memory, before resuming any siege.
+		if ended<0 and campaign_result(parties,player)==player:
+			ended=player
+			pending_city=-1
 		if loaded_backup: note("已从上一次完整存档恢复")
 		return true
 	last_save_error="主档和备份均不可用，恢复失败"

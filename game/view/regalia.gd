@@ -129,7 +129,7 @@ static func action_face(n):
 	if n.is_pressed(): r.position.y+=1
 	plate(n,r,Color(style[0]),Color(style[1]),Color(style[2]))
 	n.draw_rect(Rect2(9,3,n.size.x-18,2),Color("fff4ca") if key=="gold" else Color("ffffff21"))
-	if key in ["on","gold"] and n.size.x>54:
+	if key in ["on","gold"] and n.size.x>54 and not n.text.ends_with("×"):
 		for x in [10,n.size.x-10]: gem(n,Vector2(x,n.size.y/2),2.7,Color(style[2]),Color("88512b"))
 	var f=n.get_theme_font("font")
 	var px=n.get_theme_font_size("font_size")

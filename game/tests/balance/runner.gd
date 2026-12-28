@@ -193,7 +193,8 @@ func campaign(q):
 			last_turn=before
 		if w.ended>=0:
 			reason="unified"
-			assert(w.lands(w.ended).size()==city_count and w.living()==1)
+			assert(w.living()==1 and not w.parties[w.ended].out and w.parties[w.ended].counter<0)
+			for city in w.cities: assert(city.owner in [-1,w.ended])
 			break
 	var final=[]
 	var check={}

@@ -7,11 +7,16 @@ var queues = [[],[]]
 var hand = {}
 var running = false
 var paused = false
-var speed = 1.0
+const SPEEDS=[0.75,1.25,1.5,2.0]
+const DEFAULT_SPEED=1.25
+var speed = DEFAULT_SPEED
 var dragging = false
 var flashes = []
 var defensive = false
 
+
+static func speed_label(value):
+	return str(value).trim_suffix(".0")+"×"
 
 func make_group(code,kind="army"):
 	serial+=1
@@ -47,7 +52,6 @@ func setup(left,right,cards):
 	running = false
 	paused = false
 	dragging = false
-	speed = 1.0
 	for team in 2:
 		var army = left if team==0 else right
 		var places = order(team)
