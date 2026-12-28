@@ -7,7 +7,9 @@ const ICE=Color("41cdff")
 const VOLT=Color("ab5dff")
 const HOT=Color("fff6bb")
 const LANCE=["H3","H7","E5","U7","H2","E2"]
-const ARROW=["E1","H4","H5","U3","O4","E7"]
+const THROWN=["O4","E7"]
+var arrows=preload("arrow_volley.gd").new()
+var fraction=0.
 var field
 var sim
 var halo=GradientTexture2D.new()
@@ -25,6 +27,7 @@ func _ready():
 	var blend=CanvasItemMaterial.new()
 	blend.blend_mode=CanvasItemMaterial.BLEND_MODE_ADD
 	material=blend
+	add_child(arrows)
 	halo.width=64
 	halo.height=64
 	halo.fill=GradientTexture2D.FILL_RADIAL
@@ -37,13 +40,15 @@ func _ready():
 func reset():
 	if sim and sim.on_contact==record: sim.on_contact=Callable()
 	sim=null
-	last_tick=-1
+	fraction=0.
 	clear_flashes()
 
 func clear_flashes():
 	free.append_array(events)
 	events.clear()
 	traces.clear()
+	arrows.clear()
+	last_tick=-1
 	hide()
 	queue_redraw()
 
@@ -100,12 +105,15 @@ func sync(board,after):
 				field.ox_wave.impact(e.ground,age,field.OX_RADIUS,e.actor,false)
 				waves[key]=true
 	if last_tick!=sim.tick:
+		arrows.count=0
 		var active={}
 		for shot in sim.shots:
+			var route=sim.soldiers[shot.a].u.route
+			if route in arrows.ROUTES:
+				arrows.sample(shot,sim.tick)
+				continue
 			var f=clampf(float(sim.tick-shot.fired)/(shot.due-shot.fired),0,1)
-			var actor=sim.soldiers[shot.a]
-			var route=actor.u.route
-			var lift=.36 if route=="H8" else (.11 if route in ARROW else .16)
+			var lift=.36 if route=="H8" else (.11 if route in THROWN else .16)
 			var key=Vector3i(shot.a,shot.b,shot.fired)
 			var tail=traces.get(key,PackedVector3Array())
 			if f==0 or tail.is_empty():
@@ -275,19 +283,20 @@ func _draw():
 	sectors.clear()
 	unit_px=clampf(9./field.lens.distance,.86,2.6)
 	busy=sim.alive.size()>180
+	arrows.present(field,sim,fraction,unit_px)
 	for key in traces:
 		var tail=traces[key]
 		var p=_px(tail[-1])
 		var gain=_gain(p,1,2 if busy else 4)
 		if gain<=0: continue
 		var route=sim.soldiers[key.x].u.route
-		var color=ICE if route in ARROW or route=="U2" else (VOLT if route=="O1" else AXE)
-		var remaining=(57. if route in ARROW else 25.)*unit_px
+		var color=ICE if route in THROWN or route=="U2" else (VOLT if route=="O1" else AXE)
+		var remaining=(57. if route in THROWN else 25.)*unit_px
 		var end=p
 		for i in range(tail.size()-2,-1,-1):
 			var q=end.move_toward(_px(tail[i]),remaining)
 			var light=gain if i==tail.size()-2 else gain*.42
-			if route in ARROW and q.distance_squared_to(end)>1:
+			if route in THROWN and q.distance_squared_to(end)>1:
 				var axis=(end-q).normalized().orthogonal()*unit_px
 				draw_polygon([q,end+axis,end-axis],[Color(ICE,.04),Color(ICE,light),Color(ICE,light)])
 				draw_line(q.lerp(end,.29),end,Color("9cdeff",light*.82),1.1,true)
@@ -296,7 +305,7 @@ func _draw():
 			if remaining<1.: break
 			end=q
 		_glow(p,10*unit_px,color,gain)
-		if route in ARROW:
+		if route in THROWN:
 			var d=(p-_px(tail[-2])).normalized()
 			if d!=Vector2.ZERO:
 				var back=p-d*8*unit_px
@@ -308,6 +317,15 @@ func _draw():
 		if age>.30 or (age>.15 and e.route not in ["U2","N11"]): continue
 		var p=_px(e.at)
 		var route=e.route
+		if route in arrows.ROUTES:
+			# A few dim flecks at the recorded contact, with no white core.
+			var t=(age+fraction*sim.dt)/.09
+			if t<1. and _gain(p,6,1)>0:
+				for j in 3:
+					var d=Vector2.RIGHT.rotated(e.actor+TAU*j/3.)*unit_px
+					var start=p+d*(1.+4.*t)
+					draw_line(start,start+d*2.5,Color(.46,.76,.78,.58*(1.-t)),1.,true)
+			continue
 		var heavy=route=="O8"
 		var magic=route in ["O1","U2","N11"]
 		var high=heavy or magic or route in ["H2","E2","H8"]
@@ -338,7 +356,7 @@ func _draw():
 			if item and a.melee and age<duration: _trace(a,item,e,1.,gain*(1.-age/duration))
 			var mounted=route in ["H2","E2"] and e.sequence==1
 			var power=1.68 if heavy else (1.36 if mounted or route=="H8" else .86)
-			_spark(p,ICE if route in ARROW else (AXE if heavy else WARM),age/.15,e.target,power,gain)
+			_spark(p,ICE if route in THROWN else (AXE if heavy else WARM),age/.15,e.target,power,gain)
 			for target in e.extra: _spark(_px(field.world(target,.08)),WARM,age/.11,e.actor,.61,gain)
 	if not field.detailed or elapsed>0: return
 	for a in sim.alive:

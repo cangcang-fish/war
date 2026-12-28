@@ -154,8 +154,11 @@ func set_view(sim,watch:bool,choice:int):
 	_layout()
 
 func present_walk(sim,fraction:float,new_sample:bool):
-	if not front or not detailed or gallery or not sim.running or sim.winner>=0: return
-	models.alpha=clampf(fraction,0.,1.)
+	if not front or gallery or not sim.running or sim.winner>=0: return
+	var alpha=clampf(fraction,0.,1.)
+	battle_fx.fraction=alpha
+	if not detailed: return
+	models.alpha=alpha
 	if not new_sample: scenery.between_steps(models)
 
 func follow(sim,delta):
@@ -174,6 +177,7 @@ func zoom_overview(sim,amount):
 		if ground==null: return
 		lens.wheel(amount,Vector2(ground.x,ground.z))
 	lens.apply(camera,sim,-1.)
+	if battle_fx.visible: battle_fx.queue_redraw()
 	overlay.queue_redraw()
 
 func set_grid_visible(enabled: bool):
@@ -203,6 +207,7 @@ func _layout():
 	overlay.position = (canvas-HUD_SIZE)*.5
 	battle_fx.position=overlay.position
 	battle_fx.size=HUD_SIZE
+	if battle_fx.visible: battle_fx.queue_redraw()
 	overlay.size = HUD_SIZE
 	overlay.queue_redraw()
 
