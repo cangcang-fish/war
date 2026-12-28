@@ -78,25 +78,22 @@ func check():
 				assert(u.tier==5 and u.count==1 and u.price==540)
 				assert(control(panel,"Label","龙巢    /    每方限有一条")!=null)
 			assert(game.field.models.used.is_empty())
-			control(panel,"Button","动作预览").pressed.emit()
-			assert(atlas.gallery and atlas.current==code)
-			assert(game.field.models.used.size()==1 and game.field.models.used[0].code==code)
-			assert(not game.field.models.manifest[code].has("alias"))
-			var model=game.field.models.used[0].node
-			assert(model.has_node("Rig/head") and model.has_node("Rig/body"))
-			assert(model.basis.z.normalized().is_equal_approx(Vector3(cos(atlas.heading),0,-sin(atlas.heading))))
-			if code=="N02":
-				assert(model.get_node("Rig/water").get_active_material(0).transparency==BaseMaterial3D.TRANSPARENCY_ALPHA)
-				assert(model.get_node("Rig/body").get_active_material(0).transparency==BaseMaterial3D.TRANSPARENCY_DISABLED)
-			atlas.toggle_count()
-			assert(game.field.models.used.size()==int(u.count))
-			for i in 3:
-				atlas.choose_action(i)
-				game._process(.1)
-				assert(game.field.models.used[0].player.current_animation==atlas.CLIPS[i])
-			atlas.toggle_count()
-			control(panel,"Button","返回介绍").pressed.emit()
-			assert(not atlas.gallery and atlas.current==code)
+			assert(control(panel,"Button","动作预览")==null)
+			control(panel,"Button","数值对比").pressed.emit()
+			assert(atlas.compare and atlas.current==code)
+			control(panel,"Button","兵种介绍").pressed.emit()
+			assert(not atlas.compare and game.field.models.used.is_empty())
+			# Inspect the battle resource separately from the static catalog.
+			var models=game.field.models
+			assert(models.manifest[code].source!="procedural")
+			assert(FileAccess.get_sha256("res://models/"+code+".glb")==models.manifest[code].sha256)
+			var model=models.templates[code].instantiate()
+			assert(model.find_child("head",true,false) and model.find_child("body",true,false))
+			var actor=model.find_child("AnimationPlayer",true,false)
+			for clip in ["Move","Attack","Death"]:
+				assert(actor.has_animation(clip))
+				assert(absf(actor.get_animation(clip).length-models.manifest[code].seconds[clip])<.003)
+			model.free()
 			await process_frame
 	assert(seen.size()==11)
 	check_distribution(atlas)
@@ -124,5 +121,5 @@ func check():
 	atlas.select("N02")
 	atlas.close()
 	assert(game.mode=="map" and before==JSON.stringify([game.w.parties,game.w.cities,game.w.sites]))
-	print("Neutral atlas OK: 34/52/69 parcels, 11 creature previews, 3 clips, full squads, battle and campaign isolation")
+	print("Neutral atlas OK: 34/52/69 parcels, 11 creature portraits and GLB resources, battle and campaign isolation")
 	quit()

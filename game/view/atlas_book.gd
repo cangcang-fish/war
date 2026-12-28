@@ -33,21 +33,14 @@ func render(controller):
 	var code=atlas.current
 	index=5 if atlas.spell!="" else (4 if code[0]=="N" else atlas.SIDES.find(code[0]))
 	tint=Ink.TINT[index]
-	if atlas.gallery:
-		ui.rect(0,82,324,818,HUD.INK)
-		ui.rect(1116,82,324,818,HUD.INK)
-	else:
-		var bg=Ink.canvas(ui,0,0,1440,900)
-		bg.draw.connect(Ink.sheet.bind(bg,index))
+	var bg=Ink.canvas(ui,0,0,1440,900)
+	bg.draw.connect(Ink.sheet.bind(bg,index))
 	header()
 	roster()
 	if index==5:
 		spell_page(Spells.CARDS[atlas.spell])
 		return
 	var u=db.units[code]
-	if atlas.gallery:
-		animation_page(u)
-		return
 	portrait_page(u)
 	var note=Notes.LINES.get(u.route,["战法",u.get("role",""),u.behavior])
 	heading(u.name,"国王" if u.tier==0 else u.role,note[1])
@@ -67,7 +60,7 @@ func header():
 		var tab=ui.action(names[i],x,15,136,52,callback,"on" if index==i else "plain","",21)
 		if i==4: tab.tooltip_text="小图 2 方 34 块   /   中图 3 方 52 块   /   大图 4 方 69 块"
 		ui.rect(x+34,65,68,3,Ink.TINT[i] if i!=index else SUN)
-	ui.action("返回图鉴" if atlas.gallery else "返  回",1250,15,157,52,atlas.toggle_gallery if atlas.gallery else atlas.close,"plain","",19)
+	ui.action("返  回",1250,15,157,52,atlas.close,"plain","",19)
 
 func slot(caption,x,y,w,h,callback,active):
 	var b=ui.button(caption,x,y,w,h,callback)
@@ -180,8 +173,7 @@ func portrait_page(u):
 	ui.text("编制  1 人" if king else "满编  %d %s"%[u.count,"只" if index==4 else "人"],57,8,139,51,20,PALE,0,bar)
 	ui.icon("crown" if king else "coin",233,35,.88,GOLD,bar)
 	ui.text("不可招募" if king else "招募  %d 金"%u.price,254,8,130,51,20,SUN,0,bar)
-	ui.action("动作预览",366,588,186,54,atlas.toggle_gallery,"plain","swords",18)
-	ui.action("兵种介绍" if atlas.compare else "数值对比",562,588,191,54,atlas.toggle_compare,"on" if atlas.compare else "plain","book",18)
+	ui.action("兵种介绍" if atlas.compare else "数值对比",364,588,390,54,atlas.toggle_compare,"on" if atlas.compare else "plain","book",18)
 
 func heading(title,role,description):
 	ui.text(title,789,126,410,66,45,SUN,0,null,"title")
@@ -340,44 +332,6 @@ func footer(u):
 		var text=recruitment(u)
 		if u.tier==5: text+="  ·  每城每轮限购一张同兵种卡"
 		ui.label(text,370,832,1000,34,16,MUTED,0)
-
-func animation_page(u):
-	var meta=atlas.field.models.manifest.get(u.id,{})
-	ui.text(u.name,347,90,748,70,38,SUN,1,null,"title")
-	ui.label("按住模型左右拖动可旋转",359,145,725,33,16,MUTED)
-	ui.rect(440,734,560,5,Color("25435b"))
-	atlas.marker=ui.rect(440,732,4,9,GOLD)
-	if atlas.action==1 and meta.has("seconds"):
-		var x=440+560*meta.hit/meta.seconds.Attack
-		ui.rect(x-1,725,2,23,HUD.PINK)
-	atlas.time_label=ui.label("",415,746,610,35,17,ICE)
-	for i in 3:
-		ui.action(atlas.ACTIONS[i],412+i*126,799,117,55,atlas.choose_action.bind(i),"on" if atlas.action==i else "plain")
-	ui.action("暂停" if atlas.playing else "播放",790,799,117,55,atlas.toggle_play)
-	if u.tier==0: ui.label("仅一人",916,799,117,55,17,MUTED)
-	else: ui.action(("单只" if index==4 else "单兵") if atlas.complete else "满编",916,799,117,55,atlas.toggle_count)
-	ui.text("动作预览",1143,103,269,46,25,GOLD)
-	if u.tier>0 and index!=4:
-		var card=ui.card(u,null,1151,164,253)
-		card.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	elif index==4:
-		Ink.image_rect(ui,ui.panel,HUD.CardFace.artwork(u.id),Rect2(0,0,720,690),Rect2(1151,170,253,242))
-		ui.text(ROMAN[int(u.tier)],1158,182,53,42,24,PALE,1,null,"number")
-		ui.text("%s   ·   满编 %d 只"%[u.line,u.count],1134,437,285,53,19,SUN)
-	elif portraits:
-		portraits.attach(ui.panel,u.id,atlas.field.models,1136,175,282)
-	var skill=Notes.KINGS[u.id][0] if u.tier==0 else Notes.skill_text(HUD.CardFace.skill_text(u))
-	var desc=ui.label(skill,1151,535,255,139,18,PALE,0)
-	desc.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	if u.tier>0 and not u.get("airborne",false) and index!=4:
-		var family=route_units(u.route)
-		for i in family.size():
-			var other=family[i]
-			var x=1279-26*family.size()+i*52
-			var b=ui.action(ROMAN[int(db.units[other].tier)],x,675,49,42,atlas.select.bind(other),"on" if u.id==other else "plain")
-			b.tooltip_text=db.units[other].name
-	ui.label("空格  暂停或播放",1142,726,271,40,17,MUTED)
-	ui.action("返回对比" if atlas.compare else "返回介绍",1154,799,247,55,atlas.toggle_gallery,"on","book")
 
 func spell_page(card):
 	var face=SpellCard.new()

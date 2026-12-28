@@ -246,7 +246,7 @@ func prepare(code:String):
 	var mat=ShaderMaterial.new()
 	mat.shader=_shader
 	mat.render_priority=-3
-	mat.set_shader_parameter("linear_paint",not code.begins_with("N"))
+	mat.set_shader_parameter("linear_paint",_models.manifest[code].get("source")!="procedural")
 	for part in root.find_children("*","MeshInstance3D",true,false):
 		var key=String(part.name).trim_prefix(code+"_")
 		if key=="FangEdges": key="TwinAxes"

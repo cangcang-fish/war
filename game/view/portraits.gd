@@ -1,6 +1,5 @@
 extends Node
-# Only campaign portraits and the king selector use the model cache. Large
-# portraits use the same close-up camera as the reference artwork.
+# Single-frame cache for the campaign, king selector and atlas.
 const SIZE=160
 var cache={}
 var pending=[]
@@ -21,7 +20,7 @@ func texture(code,models):
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	var height=maxf(0.4,meta.height)
 	camera.size=height*(1.65 if code.left(2)=="H8" else 1.4)
-	if code.begins_with("N"): camera.size=maxf(1.13,height*1.21)
+	var creature=code.begins_with("N")
 	if meta.has("high"):
 		camera.size=1.16*maxf(meta.width,meta.height)
 		height=0.
@@ -42,12 +41,25 @@ func texture(code,models):
 	viewport.add_child(model)
 	# Keep both axe faces visible at the selector's shallow angle.
 	model.rotation_degrees.y=(-19 if code=="OK" else -69)+meta.yaw
+	if creature:
+		camera.rotation_degrees.x=-19
+		model.rotation_degrees.y=meta.yaw-39
 	var animator=model.find_child("AnimationPlayer",true,false)
 	if animator:
 		animator.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 		animator.play("Move")
 		animator.seek(.15,true)
-	for mesh in model.find_children("*","MeshInstance3D",true,false):
+	var meshes=model.find_children("*","MeshInstance3D",true,false)
+	if creature and not meshes.is_empty():
+		# Fit the posed parts in camera space so wings and horns fit the square.
+		var axes=Transform3D(camera.basis.transposed(),Vector3.ZERO)
+		var bounds=axes*meshes[0].global_transform*meshes[0].get_aabb()
+		for part in meshes:
+			bounds=bounds.merge(axes*part.global_transform*part.get_aabb())
+		var center=bounds.get_center()
+		camera.size=maxf(bounds.size.x,bounds.size.y)*1.07
+		camera.position=camera.basis*Vector3(center.x,center.y,10.)
+	for mesh in meshes:
 		for i in mesh.mesh.get_surface_count():
 			var material=mesh.get_active_material(i)
 			if material is BaseMaterial3D: material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST

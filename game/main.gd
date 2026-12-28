@@ -908,10 +908,7 @@ func window_changed():
 		update_drag_hint()
 
 func _process(delta):
-	if options: return
-	if mode=="atlas":
-		atlas.advance(delta)
-		return
+	if options or mode=="atlas": return
 	if mode=="ai":
 		if not turn_watch: run_ai()
 		elif turn_watch.advance(delta):

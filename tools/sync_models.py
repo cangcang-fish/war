@@ -19,15 +19,21 @@ def read(path):
     return json.loads(path.read_text(encoding='utf-8-sig'))
 
 
-def inspect(path):
+def inspect(path, *, rigid=False):
     data = path.read_bytes()
     magic, version, total, size, kind = struct.unpack_from('<4sIII4s', data)
     if (magic, version, total, kind) != (b'glTF', 2, len(data), b'JSON'):
         raise ValueError('GLB incomplete')
     g = json.loads(data[20:20+size])
     clips = {a['name']:a for a in g.get('animations', [])}
-    if not g.get('meshes') or not g.get('skins') or set(('Move','Attack','Death')) - clips.keys():
-        raise ValueError('requires mesh, skeleton and Move/Attack/Death')
+    if not g.get('meshes') or set(('Move','Attack','Death')) - clips.keys():
+        raise ValueError('requires mesh and Move/Attack/Death')
+    if rigid:
+        names = {node.get('name') for node in g['nodes']}
+        if not {'Rig', 'body', 'head'} <= names or not g.get('images'):
+            raise ValueError('missing creature parts or texture')
+    elif not g.get('skins'):
+        raise ValueError('requires skeleton')
     if any('uri' in obj and not obj['uri'].startswith('data:') for key in ('buffers','images') for obj in g.get(key, [])):
         raise ValueError('requires self-contained GLB')
     durations = {name:round(max(g['accessors'][s['input']]['max'][0] for s in clips[name]['samplers']),6)
@@ -125,6 +131,40 @@ def sync_air(staged, manifest, old):
         if current!=digest: staged.append((target,data))
 
 
+def sync_neutrals(staged, manifest, old):
+    # These rigs animate rigid parts. Their timebase and orientation come
+    # from the delivered patch, never the humanoid skeleton defaults.
+    folder = ART / '中立凶兽_v1'
+    index = folder / 'manifest_patch.json'
+    units = {u['id']: u for u in read(GAME / 'data/neutrals.json')['units']}
+    patch = read(index) if index.is_file() else {}
+    if index.is_file() and patch.keys() != units.keys():
+        raise ValueError('Neutral manifest does not match the creature roster')
+    for code, unit in units.items():
+        target = MODELS / (code + '.glb')
+        current = old.get(code, {})
+        source = folder / 'models' / target.name
+        record = patch.get(code)
+        if not record or revision(current.get('source', '')) > revision(record['source']):
+            if not current:
+                continue  # Unregistered ids still use the procedural fallback.
+            source, record = target, current
+        data, clips, _ = inspect(source, rigid=True)
+        if (hashlib.sha256(data).hexdigest() != record['sha256'] or record['name'] != unit['name']
+                or clips != record['seconds'] or not 0 < record['hit'] < clips['Attack']
+                or not 0 < record['scale'] <= 1 or not 0 < record['height'] <= 2
+                or not math.isfinite(record['yaw'])):
+            raise ValueError(f'{code}: neutral model does not match manifest')
+        settings = source.with_suffix('.glb.import').read_bytes()
+        if (f'source_file="res://models/{code}.glb"'.encode() not in settings
+                or b'animation/fps=400' not in settings or b'"optimizer/enabled": false' not in settings):
+            raise ValueError(f'{code}: missing neutral animation import settings')
+        for out, payload in ((target, data), (target.with_suffix('.glb.import'), settings)):
+            if not out.exists() or out.read_bytes() != payload:
+                staged.append((out, payload))
+        manifest[code] = record
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--check', action='store_true', help='audit without copying')
@@ -192,6 +232,7 @@ def main():
                     raise ValueError(f'{code}: local file changed and no valid source available')
                 missing.append(code)
     sync_air(staged,manifest,old)
+    sync_neutrals(staged,manifest,old)
     print(f'GLBs: {len(manifest)}, by version: {sorted(counts.items())}, changed: {len(staged)}, without dedicated GLB: {missing}')
     if args.check:
         raise SystemExit(int(bool(staged) or old!=manifest))

@@ -15,29 +15,29 @@ func check():
 	game.open_atlas()
 	assert(game.mode=="atlas")
 	assert(game.field.models.used.is_empty())
-	game.atlas.toggle_gallery()
 	var count=0
 	for id in game.b.db.units:
 		game.atlas.select(id)
 		if id.ends_with("K"):
 			assert(game.ui.panel.find_child("Monarch"+id[0],true,false)!=null)
-			game.atlas.toggle_count()
-			game.atlas.choose_action(1)
-			assert(game.field.models.used[0].player.current_animation=="Attack")
-			game.atlas.toggle_count()
-			game.atlas.choose_action(0)
-		game._process(0.11)
-		assert(game.field.models.used.size()==1)
-		assert(game.field.models.used[0].code==id)
+		assert(game.atlas.current==id and not game.field.image.visible)
+		assert(game.field.models.used.is_empty())
 		count+=1
 		if count%9==0: await process_frame
-	assert(count==120)
-	game.atlas.toggle_count()
+	assert(count==game.b.db.units.size() and count>=120)
 	game.atlas.select("U11")
-	game.atlas.choose_action(1)
+	game.atlas.toggle_compare()
+	assert(game.atlas.compare)
+	var key=InputEventKey.new()
+	key.pressed=true
+	key.keycode=KEY_SPACE
+	game.atlas.handle(key)
 	game._process(.26)
-	assert(game.field.models.used.size()==16)
-	assert(game.field.models.used[15].player.current_animation=="Attack")
+	assert(game.atlas.compare and game.field.models.used.is_empty())
+	key.keycode=KEY_ESCAPE
+	game.atlas.handle(key)
+	assert(not game.atlas.compare and game.mode=="atlas")
+	assert(game.field.camera.transform.is_equal_approx(origin))
 	game.atlas.close()
 	assert(game.mode=="battle" and game.b.tick==tick and game.field.models.used.size()==100)
 	assert(game.field.camera.transform.is_equal_approx(origin))
