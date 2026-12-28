@@ -195,20 +195,18 @@ func find_recruit(owned,ranged,budget,rng):
 				best=score
 				at=k
 				code=u.id
-	# Compare only affordable offers, including the one-off occupation fee.
+	# Compare only affordable offers, without spending shared stock.
 	# Prefer the limited card on an exact role match, never a lower tier.
 	for k in owned:
-		if not can_recruit(k): continue
+		if k!=parties[turn].king or not can_recruit(k): continue
 		var offer=site_at(k)
 		if offer.is_empty() or offer.sold: continue
-		var fee=0 if offer.claimed else site_cost
 		for id in offer.units:
 			var unit=db.units[id]
-			if unit.price+fee>budget: continue
+			if unit.price>budget: continue
 			var matched=(unit.range>=2)==ranged
 			var score=unit.tier*10+int(matched)
-			var cheaper=code==id and offer.claimed and not site_at(at).claimed
-			if score>best or (score==best and (cheaper or (matched and not code.begins_with("N")))):
+			if score>best or (score==best and matched and not code.begins_with("N")):
 				best=score
 				at=k
 				code=id
@@ -221,8 +219,6 @@ func purchase_selection(selection):
 	if code.begins_with("N"):
 		var offer=site_at(k)
 		if offer.is_empty() or offer.sold or code not in offer.units: return false
-		if not offer.claimed:
-			if parties[turn].gold<db.units[code].price+site_cost or not claim_site(k): return false
 	return buy(k,code)
 
 # Spend only remaining gold. A stationed army is bought from an owned shop at
@@ -308,10 +304,7 @@ func prepare():
 	for g in p.army: Legion.supply([g],p,db)
 	var owned=lands(turn)
 	if has_lair() and not dragon_owned(turn) and p.gold>=db.units[DRAGON].price:
-		if lair_gate<0 and p.king in Sites.cores(map_snapshot) and cycle>=dragon_ready and claim_lair():
-			buy(lair_gate,DRAGON)
-			return false
-		if lair_owner()==turn and cycle>=dragon_ready: buy(lair_gate,DRAGON)
+		if p.king==lair_gate and lair_owner()==turn and cycle>=dragon_ready: buy(lair_gate,DRAGON)
 	var rng=decision_rng(10)
 	var minimum=int(cfg.ai.attack_groups)+reserve_count(turn)+int(cfg.ai.get("siege_retries",2))*int(p.get("losses",0))
 	minimum+=int(personality(turn).get("groups",0))
@@ -415,7 +408,8 @@ func reinforce_home():
 	# Pay for genuine stock before optional spending. No attempt to buy remotely.
 	var desired=reserve_count(turn)
 	while cards(p)<desired:
-		var selection=find_recruit([p.king],cards(p)%2==1,p.gold,rng)
+		var budget=maxi(100,p.gold-100*(desired-cards(p)-1))
+		var selection=find_recruit([p.king],cards(p)%2==1,mini(p.gold,budget),rng)
 		if not purchase_selection(selection): break
 
 func defend_home(point:int,prepared:bool):
@@ -425,7 +419,10 @@ func defend_home(point:int,prepared:bool):
 	var last=lands(turn).size()==1
 	var enemy=power(foe.army)
 	if not prepared:
+		var initial=defense_estimate(point,paths)
 		reinforce_home()
+		if p.king==point and (last or initial>=enemy*0.70 and initial<enemy*0.90):
+			for g in cities[point].extra: Legion.supply([g],p,db)
 		for g in p.army: Legion.supply([g],p,db)
 		restock_spells()
 	var strength=defense_estimate(point,paths)
@@ -449,15 +446,10 @@ func defend_home(point:int,prepared:bool):
 			# shuttle between it and the capital as the budget changes.
 			if p.king!=point and cities[p.king].owner==turn: return false
 			for k in paths:
-				if k!=point and cities[k].owner==turn:
+				if k!=point and cities[k].owner==turn and route_cost(paths[k])<=p.ap:
 					if not paths[k].is_empty(): march_and_shop(paths[k][0])
 					return false
 			return false
-		elif strength<enemy*0.90 and not prepared and can_recruit(p.king):
-			# Normal reserve may exceed two. Only shop once per turn; future
-			# steps and resumed orders cannot enter this preparation phase.
-			for g in cities[p.king].extra:
-				if p.king==point: Legion.supply([g],p,db)
 	# Last city, zero enemy army, comparable strength or no legal interception.
 	if not home_path.is_empty(): march_and_shop(home_path[0])
 	return false

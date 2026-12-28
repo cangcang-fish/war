@@ -33,65 +33,34 @@ func arrange(n):
 		if n.terrain.atlas: models[count+id if id>=0 else id]=occupied.size()
 		occupied.append(Rect2(p-Vector2(r*.72,r*.78),Vector2(1.44*r,r*1.17)))
 	n.stalls.layout(n,occupied)
-	var priority=[n.w.parties[n.w.player].king,n.focus_city]
+	var priority=[n.w.parties[n.w.player].king,n.hot,n.focus_city]
+	priority.append_array(n.route_preview)
 	priority.append_array(n.rivals.keys())
 	for i in count:
 		if n.orders[i].legal: priority.append(i)
 	for i in count: priority.append(i)
-	for id in n.terrain.habitats:
-		priority.append(count+id if id>=0 else id)
 	for id in priority:
-		if id==-1 or badges.has(id): continue
-		var wild=id>=count or id==-2
-		var k=id-count if id>=count else id
-		var p=n.wild_point(k) if wild else n.bases[k]
-		var r=n.wild_radius(k) if wild else n.radii[k]
-		if not view.grow(r).has_point(p): continue
-		var d=clampf(s*21.,23.,48.)*(.81 if wild else 1.)
-		var own=models.get(id,-1)
-		var anchor=p+Vector2(0,r*n.SLOPE+d*.22)
-		if own>=0: anchor.y=maxf(anchor.y,p.y+d*.5+1.)
-		if wild and not view.grow(2.).has_point(anchor): continue
-		var title=("龙巢" if k==-2 else n.w.site_at(k).name) if wild else n.w.cities[k].name
-		var named=captions or (not wild and s>=1.22 and (k==n.focus_city or k==n.w.parties[n.w.player].king or n.rivals.has(k) or n.orders[k].legal))
-		if not wild:
-			_city(n,id,own,view,named,s)
-			continue
-		var length=title.length()*clampf(d*.39,13.,19.)+16.
-		var badge=Rect2(anchor-Vector2.ONE*d*.5,Vector2.ONE*d)
-		if named:
-			var label=Rect2(badge.position+Vector2(d*.45-length*.5,d*.135),Vector2(length+d*.55,d*.73))
-			var first=badge
-			first.position.x-=length*.5
-			var area=label.merge(first)
-			if view.encloses(area) and _clear(area,own):
-				labels[id]=label
-				badge=first
-				occupied.append(area)
-		if not labels.has(id) and own>=0:
-			badge=_fit_badge(anchor,d,view,own)
-			occupied.append(badge.grow(-d*.04))
-		elif not labels.has(id):
-			for shift in [0.,-1.,1.,-2.,2.,-3.,3.]:
-				var option=Rect2(badge.position+Vector2(shift*d*.75,0),badge.size)
-				if view.encloses(option) and _clear(option.grow(-d*.10)):
-					badge=option
-					break
-			occupied.append(badge.grow(-d*.07))
-		badges[id]=badge
+		if id<0 or badges.has(id) or not view.grow(n.radii[id]).has_point(n.bases[id]): continue
+		var named=captions or id==n.w.parties[n.w.player].king or id==n.hot or id==n.focus_city or id in n.route_preview
+		_city(n,id,models[id],view,named,s)
 
 func _city(n,id,own,view,named,s):
 	var p=n.bases[id]
-	var d=lerpf(28.,41.,smoothstep(.82,2.12,s))
+	var d=lerpf(23.,28.,smoothstep(.82,2.12,s))
 	var target=p+Vector2(0,n.radii[id]*n.SLOPE+d*.56)
 	var w=roundf(d*1.64)
-	var font_size=roundi(d*.44)
-	var width=n.font.get_string_size(n.w.cities[id].name,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x+13
+	var font_size=roundi(d*.57)
+	var width=n.font.get_string_size(n.w.cities[id].name,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x+12+int(_facility(n,id)!="")*19
 	var full=Vector2(w+width,d)
 	var panel=Rect2((target-full*.5).round(),full)
-	if named and view.encloses(panel) and _clear(panel,own):
-		named_cities[id]=true
-	else:
+	if named:
+		for offset in [Vector2.ZERO,Vector2(-.26,0),Vector2(.26,0),Vector2(0,.83),Vector2(-.38,.75),Vector2(.38,.75)]:
+			var slot=Rect2((target+offset*full-full*.5).clamp(Vector2(2,2),view.size-full-Vector2(2,2)).round(),full)
+			if _clear(slot.grow(-2.),own):
+				panel=slot
+				named_cities[id]=true
+				break
+	if not named_cities.has(id):
 		var best=INF
 		var sz=Vector2(w,d)
 		var done=false
@@ -131,44 +100,38 @@ func _city_plate(n,id,ink,fade):
 	var rect=Rect2(panel.position+Vector2(d*.42,d*.092),panel.size-Vector2(d*.42,d*.184))
 	Art.plate(n,rect,Color("192d4b",fade),Color("091423",fade),Color(ink,fade),3,1.55)
 	var level=int(n.w.cities[id].level)
+	var facility=_facility(n,id) if named_cities.has(id) else ""
 	var x=rect.end.x-d*.34
+	if facility!="":
+		_draw_facility(n,facility,Vector2(x,rect.get_center().y),fade)
+		x-=19.
 	var y=rect.get_center().y
-	var px=maxi(17,roundi(d*.62))
+	var px=maxi(15,roundi(d*.62))
 	var f=n.font
 	var tint=Color("ffe69f") if level>=4 else TEXT
 	var at=Vector2(x-d*.33,y+(f.get_ascent(px)-f.get_descent(px))*.5).round()
-	n.draw_string_outline(f,at,str(level),HORIZONTAL_ALIGNMENT_CENTER,d*.66,px,2,Color(tint,fade))
+	n.draw_string_outline(f,at,str(level),HORIZONTAL_ALIGNMENT_CENTER,d*.66,px,2,Color("081627",fade))
 	n.draw_string(f,at,str(level),HORIZONTAL_ALIGNMENT_CENTER,d*.66,px,Color(tint,fade))
 	if level==5: n.draw_line(Vector2(x-d*.2,rect.end.y-2),Vector2(x+d*.2,rect.end.y-2),Color("ffe69f",fade),1.6)
 	if named_cities.has(id):
 		var start=panel.position.x+d
 		var length=x-d*.34-start
-		var fs=roundi(d*.44)
+		var fs=roundi(d*.57)
 		n.draw_line(Vector2(start+length,y-d*.26),Vector2(start+length,y+d*.26),Color(ink,fade*.52))
 		n.draw_string(f,Vector2(start,y+(f.get_ascent(fs)-f.get_descent(fs))*.5).round(),n.w.cities[id].name,HORIZONTAL_ALIGNMENT_CENTER,length,fs,Color(TEXT,fade))
 
-# A badge may sit against its own foundation but never steal another
-# landmark's centre. Try the nearest horizontal offsets before staggering
-# rows on the denser atlas layouts. Placement depends only on projection.
-func _fit_badge(anchor:Vector2,d:float,view:Rect2,own:int)->Rect2:
-	var best=Rect2(anchor-Vector2.ONE*d*.5,Vector2.ONE*d)
-	var cost=INF
-	for dy in [0.,.6,-.6,1.2,-1.2]:
-		for dx in [0.,-.85,.85,-1.5,1.5,-2.25,2.25]:
-			if dy<0 and dx==0: continue
-			var option=Rect2(anchor+Vector2(dx-.5,dy-.5)*d,Vector2.ONE*d)
-			if not view.encloses(option): continue
-			var inner=option.grow(-d*.05)
-			if _clear(inner,own): return option
-			var score=absf(dx)+absf(dy)*2.
-			for i in occupied.size():
-				if i==own or not inner.intersects(occupied[i]): continue
-				score+=inner.intersection(occupied[i]).get_area()
-				if inner.has_point(occupied[i].get_center()): score+=1000.
-			if score<cost:
-				cost=score
-				best=option
-	return best
+func _facility(n,id):
+	return "龙巢" if n.w.lair_gate==id else n.w.specialty(id)
+
+func _draw_facility(n,kind,p,fade):
+	var ink=Color("ffdc8f",fade)
+	n.draw_set_transform(p)
+	match kind:
+		"空港": Art.shape(n,[-8,-4,-2,-1,0,3,2,-1,8,-4,6,1,0,6,-6,1],ink)
+		"军械所": Art.shape(n,[-7,-4,7,-4,4,0,2,0,2,3,5,5,-5,5,-2,3,-2,0,-5,0],ink)
+		"兵营": Art.shape(n,[-6,5,-6,-3,0,-6,6,-3,6,5,2,5,2,0,-2,0,-2,5],ink)
+		"龙巢": Art.shape(n,[-8,-6,-2,-2,0,-5,2,-2,8,-6,5,2,0,6,-5,2],ink)
+	n.draw_set_transform(Vector2.ZERO)
 
 func _clear(box:Rect2,skip:int=-1)->bool:
 	for i in occupied.size():
@@ -179,67 +142,24 @@ static func connector(n,a,b,ink):
 	n.draw_line(a,b,Color("121628bc"),3.6,true)
 	n.draw_line(a,b,ink,1.4,true)
 
-static func border(n,p,r,hot):
-	var ink=Landmark.EDGES[4]
-	var count=clampi(roundi(r*.52),10,36)
-	for i in count:
-		var a=TAU*i/count
-		var b=a+TAU*.61/count
-		var start=p+Vector2(cos(a),sin(a)*n.SLOPE)*r
-		var end=p+Vector2(cos(b),sin(b)*n.SLOPE)*r
-		if sin(a)<-.45: continue
-		n.draw_line(start,end,Color("58260ca0"),3.5,true)
-		n.draw_line(start,end,TEXT if hot else ink,2.6 if hot else 1.5,true)
-	for side in [-1,1]:
-		Art.gem(n,p+Vector2(side*r,0),clampf(r*.065,2.,5.),ink)
-
 func draw(n):
-	var count=n.bases.size()
 	for id in badges:
-		var wild=id>=count or id==-2
-		var k=id-count if id>=count else id
-		var badge=badges[id]
-		var d=badge.size.x
-		var p=n.wild_point(k) if wild else n.bases[k]
-		var r=n.wild_radius(k) if wild else n.radii[k]
-		var owner=n.w.lair_owner() if k==-2 else n.w.cities[k].owner
-		var symbol=4 if wild else Landmark.allegiance(n.w,owner)
+		var symbol=Landmark.allegiance(n.w,n.w.cities[id].owner)
 		var fade=1.
-		if not wild and k==n.terrain.changing:
+		if id==n.terrain.changing:
 			if n.elapsed<.56:
 				symbol=n.terrain.previous.relation
 				fade=1.-smoothstep(0.,.26,n.elapsed)
 			else: fade=smoothstep(.96,1.28,n.elapsed)
-		var ink=Landmark.EDGES[symbol]
-		var q=n.motion.weight(id)
-		if not wild: q=0.
-		if q>0.:
-			var pivot=badge.merge(labels[id]).get_center() if labels.has(id) else badge.get_center()
-			n.motion.glow(n,pivot,d*1.32,Color(Color("ffcf58"),q*.8))
-			var factor=1.+q*.065
-			n.draw_set_transform(pivot*(1.-factor),0.,Vector2.ONE*factor)
-		if not wild:
-			if fade>.01: _city_plate(n,id,ink,fade)
-		elif labels.has(id) and fade>.01:
-			var box=labels[id]
-			var title=("龙巢" if k==-2 else n.w.site_at(k).name) if wild else n.w.cities[k].name
-			var px=roundi(clampf(d*.39,13.,19.))
-			var pos=Vector2(box.position.x+d*.52,box.get_center().y+(n.font.get_ascent(px)-n.font.get_descent(px))*.5)
-			Art.plate(n,box,Color("0c2035"),Color("0a1223"),ink,4,1.65)
-			n.draw_string(n.font,pos.round(),title,HORIZONTAL_ALIGNMENT_CENTER,box.size.x-d*.52,px,TEXT)
-		elif not labels.has(id) and (absf(badge.get_center().x-p.x)>2. or badge.get_center().y>p.y+r*n.SLOPE+d*.65):
-			connector(n,p+Vector2(0,r*n.SLOPE),badge.get_center(),ink)
-		n.draw_texture_rect(ICONS[symbol],badge,false,Color(1,1,1,fade))
-		if q>0.: n.draw_set_transform(Vector2.ZERO)
-		if wild and owner>=0 and (k==-2 or n.w.site_at(k).claimed):
-			var small=Vector2.ONE*clampf(d*.67,15.,26.)
-			n.draw_texture_rect(ICONS[Landmark.allegiance(n.w,owner)],Rect2(p+Vector2(.77,.4)*r-small*.5,small),false)
+		if fade<=.01: continue
+		_city_plate(n,id,Landmark.EDGES[symbol],fade)
+		n.draw_texture_rect(ICONS[symbol],badges[id],false,Color(1,1,1,fade))
 
 static func legend(ui,shops=false):
-	var bar=ui.art("tag",14,681,690 if shops else 510,34,Color("ac9361"))
-	if shops: ui.label("✦  魔法商店    数字为城级",480,0,204,34,15,Color("e3c7ff"),1,bar)
-	for i in 5:
-		var x=12+i*94+(14 if i==4 else 0)
+	var bar=ui.art("tag",14,681,596 if shops else 416,34,Color("ac9361"))
+	if shops: ui.label("✦  魔法商店    数字为城级",386,0,204,34,15,Color("e3c7ff"),1,bar)
+	for i in 4:
+		var x=12+i*94
 		var icon=TextureRect.new()
 		icon.texture=ICONS[i]
 		icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE

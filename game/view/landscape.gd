@@ -11,6 +11,7 @@ const GRID=209
 const OFFSET=124
 const SEA=-12.0
 const GRASS=[Color("80af46"),Color("c79a47"),Color("9195aa"),Color("5ea16c")]
+const ATLAS_GRASS=[Color("8cab54"),Color("b06b3e"),Color("706782"),Color("459064")]
 const ROCKS=[Color("767767"),Color("8e8f78"),Color("7e8474")]
 const CLIFF=[Color("856850"),Color("91755c"),Color("705850")]
 const PATH=[Color("ebc981"),Color("dfb877"),Color("e2bf7b")]
@@ -25,6 +26,12 @@ const NEEDLES=[
 	[Color("133f36"),Color("21694d"),Color("3a8867")]
 ]
 const FLOWERS=[Color("f2d95e"),Color("e1b744"),Color("c7dd55"),Color("669438"),Color("95c656")]
+const Scenery=preload("scenery48.gd")
+var scenery
+var _culture=[]
+var _grass=[]
+var _ground_material=ShaderMaterial.new()
+var _districts=PackedVector4Array()
 var detailed=true
 var _rng=RandomNumberGenerator.new()
 var _noise=FastNoiseLite.new()
@@ -58,6 +65,7 @@ func radius(id:int)->float:
 
 func set_detail(enabled:bool,near_view:bool=true):
 	detailed=enabled and near_view
+	if scenery: scenery.detail(enabled,near_view)
 	if is_instance_valid(_decoration): _decoration.visible=detailed
 	if is_instance_valid(_canopy): _canopy.visible=enabled
 
@@ -70,6 +78,9 @@ func build(w,detail:bool=true):
 	road_lines.clear()
 	_forts.clear()
 	habitats.clear()
+	scenery=null
+	_culture.clear()
+	_grass.clear()
 	changing=-1
 	previous=null
 	var snapshot=w.map_snapshot
@@ -80,6 +91,14 @@ func build(w,detail:bool=true):
 		if chart.read(w): atlas=chart
 		else: push_warning("战役地形 %s 无法读取，保留旧版布局。"%layout_id)
 	_sectors=w.parties.size() if snapshot.map_version>0 else 1
+	if atlas:
+		scenery=Scenery.new()
+		scenery.T=self
+		scenery.R.seed=int(snapshot.map_seed)*1000003+4873
+		for i in _sectors:
+			var kind=maxi(0,"HOUE".find(w.cfg.codes[i]))
+			_culture.append(kind)
+			_grass.append(ATLAS_GRASS[kind])
 	_rng.seed=int(snapshot.map_seed)*1000003+8173
 	_noise.seed=int(snapshot.map_seed)
 	_noise.noise_type=FastNoiseLite.TYPE_PERLIN
@@ -95,14 +114,18 @@ func build(w,detail:bool=true):
 		_points.append(p)
 		_protect(p,atlas.limits[int(node.id)] if atlas else 33.)
 		_forts.append(null)
+	if atlas: _index_districts()
 	sync_cities(w)
 	var land=Batch.new()
 	var water=Batch.new()
 	_roads(snapshot,land)
 	_place_sites(w)
 	_ground(land,water)
-	if w.has_lair(): _crater(land)
-	_layer(land,_land,"Terrain")
+	_layer(land,_ground_material if atlas else _land,"Terrain")
+	if w.has_lair():
+		_crater(land)
+		_layer(land,_land,"Caldera")
+	if scenery: scenery.populate(w)
 	_layer(water,_sea,"Ocean").cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var plants=Batch.new()
 	var peaks=Batch.new()
@@ -125,8 +148,7 @@ func _layer(batch,material:Material,title:String)->MeshInstance3D:
 
 func _city(w,id:int,owner:int):
 	var fort=Landmark.new()
-	fort.build(w.cfg.codes[owner] if owner>=0 else "C",Landmark.allegiance(w,owner))
-	add_child(fort)
+	fort.build(w.cfg.codes[owner] if owner>=0 else "C",Landmark.allegiance(w,owner),true)
 	# Campaign banners have their own material. Never mutate the shared GLB
 	# or the presentation of the same castle on the kingdom selector.
 	if fort.banner:
@@ -140,13 +162,38 @@ func _city(w,id:int,owner:int):
 	fort.rotation.y=-.23 if id%2 else .16
 	var r=[0,24,27,29,31,33][int(w.cities[id].level)]
 	var extent=atlas.limits[id]*r/33. if atlas else r*(1.22 if _sectors==2 else 1.0)
-	fort.broad_walls()
+	fort.broad_walls(int(w.cities[id].level),w.specialty(id))
 	fort.footing=extent
 	fort.limit=atlas.limits[id] if atlas else 39.
 	fort.scale=Vector3.ONE*extent/1.17
+	add_child(fort)
 	return fort
 
+# Immutable lookup of four nearby castles per 20-unit cell. Keep a single
+# texture through conquests. Updating an owner only changes the uniform table.
+func _index_districts():
+	var cells=PackedByteArray()
+	cells.resize(64*64*4)
+	for cell in 64*64:
+		var p=Vector2(cell%64,cell/64)*20.-Vector2(130.,130.)
+		var distances=[INF,INF,INF,INF]
+		for i in _points.size():
+			var dist=p.distance_squared_to(_points[i])
+			if dist>=distances[3]: continue
+			var slot=3
+			while slot>0 and dist<distances[slot-1]:
+				distances[slot]=distances[slot-1]
+				cells[cell*4+slot]=cells[cell*4+slot-1]
+				slot-=1
+			distances[slot]=dist
+			cells[cell*4+slot]=i
+	var image=Image.create_from_data(64,64,false,Image.FORMAT_RGBA8,cells)
+	_ground_material.set_shader_parameter("nearby",ImageTexture.create_from_image(image))
+	_ground_material.set_shader_parameter("capture",-1)
+	_districts.resize(48)
+
 func fit_forts(s:float):
+	if atlas: _ground_material.set_shader_parameter("unit_px",s)
 	var expansion=lerpf(1.25,1.58,smoothstep(.78,2.25,s))
 	for fort in _forts:
 		var span=minf(fort.limit,fort.footing*expansion)
@@ -167,6 +214,9 @@ func sync_cities(w):
 			fort.queue_free()
 		_forts[i]=_city(w,i,c.owner)
 		_forts[i].set_meta("level",c.level)
+		if atlas:
+			_districts[i]=Vector4(_points[i].x,_points[i].y,"HOUE".find(code),0.)
+	if atlas: _ground_material.set_shader_parameter("districts",_districts)
 
 func _place_sites(w):
 	# Sample the same graded clearance field as the forest. No change to
@@ -217,17 +267,21 @@ func _habitat(id:int,code:String,p:Vector2,r:float):
 func begin_transfer(w,id:int,old_owner:int):
 	end_transfer()
 	changing=id
+	if atlas:
+		_ground_material.set_shader_parameter("capture",id)
+		_ground_material.set_shader_parameter("former",_culture[old_owner] if old_owner>=0 else -1)
 	previous=_city(w,id,old_owner)
 	animate_transfer(0.)
 
 func animate_transfer(t:float):
 	var next=_forts[changing]
-	previous.visible=t<.56
-	next.visible=t>=.56
+	if atlas: _ground_material.set_shader_parameter("advance",smoothstep(.27,1.16,t)*290.)
+	previous.visible=t<.41
+	next.visible=t>=.41
 	if previous.visible:
-		previous.pose(1.-smoothstep(.26,.56,t),1.-smoothstep(0.,.26,t))
+		previous.pose(1.-smoothstep(.15,.41,t),1.-smoothstep(0.,.15,t))
 	else:
-		var k=smoothstep(.56,.96,t)
+		var k=smoothstep(.41,.84,t)
 		match next.code:
 			"H": k=smoothstep(0.,.9,k)
 			"O": k+=.11*sin(PI*k)*sin(PI*2.*k)
@@ -237,6 +291,7 @@ func animate_transfer(t:float):
 
 func end_transfer():
 	if changing<0: return
+	if atlas: _ground_material.set_shader_parameter("capture",-1)
 	previous.hide()
 	previous.queue_free()
 	previous=null
@@ -250,6 +305,9 @@ func landmark(key:int):
 
 func idle(time:float,frame:Rect2):
 	var phase=time*TAU/7.92
+	if scenery:
+		scenery.animate(time,frame.grow(55.))
+		_ground_material.set_shader_parameter("tm",time)
 	_sea.set_shader_parameter("phase",phase)
 	_sea.set_shader_parameter("strength",1.)
 	for node in habitats.values():
@@ -266,6 +324,7 @@ func still():
 	_sea.set_shader_parameter("strength",0.)
 
 func _lighting():
+	_ground_material.shader=preload("map_soil.gdshader")
 	# The prototype uses a warm, faceted key from the upper left and cooler
 	# shadows. Keep the authored palette independent of the battle environment.
 	if not _land.shader:
@@ -306,6 +365,10 @@ func _pick(palette:Array)->Color:
 
 func _sample(p:Vector2,length_scale:float)->float:
 	return _noise.get_noise_2d(p.x/length_scale,p.y/length_scale)
+
+func biome(p:Vector2)->int:
+	var local=_region(p)
+	return _culture[local] if atlas else local
 
 func _region(p:Vector2)->int:
 	if atlas: return atlas.region(p)
@@ -400,7 +463,18 @@ func _roads(snapshot,land):
 				row.append(Vector3(pt.x,.35,pt.y))
 			if planks[i]:
 				if not planks[i-1]: span_start=i-1
-				_planks(land,path[i-1],v,i-span_start,i==steps or not planks[i+1])
+				var last=i==steps or not planks[i+1]
+				_planks(land,path[i-1],v,i-span_start,last)
+				if scenery and last:
+					# Separate actual spans. Never bridge dry land between inlets.
+					var span=path.slice(span_start,i+1)
+					var mid=span[span.size()/2]
+					var banks=[_region(_points[a]),_region(_points[b])]
+					var near_bank=banks[0]
+					if across:
+						var tangent=(mid-Vector2(500,500)).orthogonal()
+						if (_points[b]-_points[a]).dot(tangent)>0: near_bank=banks[1]
+					scenery.crossing(span,_culture[near_bank])
 			elif i>0:
 				for j in 3:
 					land.quad(previous[j],row[j],row[j+1],previous[j+1],_pick(PATH) if j==1 else Color("ae834c"))
@@ -412,6 +486,7 @@ func _planks(land,a:Vector2,b:Vector2,i:int,last:bool):
 	var center=_index(v)
 	for dz in range(-2,3):
 		for dx in range(-2,3): _under_bridge[center+dz*GRID+dx]=1
+	if scenery: return
 	var angle=(b-a).angle()
 	var side=a.direction_to(b).orthogonal()
 	var span=a.distance_to(b)+.55
@@ -469,7 +544,7 @@ func _ground(land,water):
 					var glint=corner-Vector3(_rng.randf()*STEP,-.18,_rng.randf()*STEP)
 					var streak=Vector3(_rng.randf_range(1.8,6.2),0,-.46)
 					water.quad(glint,glint+streak,glint+streak+down*.088,glint+down*.088,Color("8acea9") if d>-12 else Color("62b5ca"))
-			var base=atlas.grass(p,GRASS,_sample(p,69),height,d) if atlas else GRASS[_region(p)]
+			var base=atlas.grass(p,_grass,_sample(p,69),height,d) if atlas else GRASS[_region(p)]
 			var strength=1+.23*_sample(p,34)+.1*_sample(p,17)+_rng.randf_range(-.05,.05)
 			var shade=Color(base.r*strength,base.g*strength,base.b*strength)
 			grass.append(shade)
@@ -551,10 +626,10 @@ func _peak(plants,p:Vector2,r:float,h:float):
 		snow.append(Vector3(p.x+u.x*.36+2.5,y+h*_rng.randf_range(.59,.77),p.y+u.y*.35))
 		summit.append(Vector3(p.x+u.x*.09+4,y+h*_rng.randf_range(.93,1.02),p.y+u.y*.1))
 	var slopes=[Color("566681"),Color("617289"),Color("758495")]
-	var biome=_region(p)
-	if biome==1: slopes=[Color("a6654b"),Color("c57c48"),Color("b7744d")]
-	elif atlas and biome==2: slopes=[Color("6b648a"),Color("777697"),Color("a4a3be")]
-	elif atlas and biome==3: slopes=[Color("536464"),Color("687a75"),Color("84958c")]
+	var culture=biome(p)
+	if culture==1: slopes=[Color("a6654b"),Color("c57c48"),Color("b7744d")]
+	elif atlas and culture==2: slopes=[Color("6b648a"),Color("777697"),Color("a4a3be")]
+	elif atlas and culture==3: slopes=[Color("536464"),Color("687a75"),Color("84958c")]
 	plants.join_rings(base,middle,slopes)
 	plants.join_rings(middle,snow,slopes)
 	plants.join_rings(snow,summit,Color("f1fbff") if h>=30 else Color("9a9d9b"))
@@ -563,9 +638,9 @@ func _peak(plants,p:Vector2,r:float,h:float):
 func _pine(plants,p:Vector2,y:float,h:float):
 	var width=h*_rng.randf_range(.19,.28)
 	var choice=_rng.randi_range(0,3)
-	var biome=_region(p)
-	if biome==1: choice=_rng.randi_range(4,5)
-	elif atlas and biome>=2: choice=biome+4
+	var culture=biome(p)
+	if culture==1: choice=_rng.randi_range(4,5)
+	elif atlas and culture>=2: choice=culture+4
 	var angle=_rng.randf()
 	plants.cone(p,y-2,width*.2,width*.19,h*.43+2,Color("63452b"),5)
 	for i in 3:

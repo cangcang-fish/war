@@ -11,7 +11,7 @@ const Sites = preload("map/sites.gd")
 const Guards = preload("map/garrisons.gd")
 const Shops = preload("map/shops.gd")
 const SandboxAI = preload("sandbox_ai.gd")
-const site_cost = 80
+const LEGACY_SITE_COST = 80
 var save_name = "campaign"
 var b = Board.new()
 var db = b.db
@@ -402,19 +402,22 @@ func site_at(k):
 	var s=sites.get(str(int(k)))
 	if s==null: return {}
 	var spec=db.site_defs[int(s.kind)]
-	return {name=spec.name,units=spec.units.duplicate(),sold=s.sold,
-		claimed=s.owner>=0 and s.owner==cities[int(k)].owner}
+	return {name=spec.name,units=spec.units.duplicate(),sold=s.sold}
 
-func claim_site(k):
-	var offer=site_at(k)
-	if offer.is_empty() or offer.claimed or not can_manage(k): return false
-	var p=parties[turn]
-	if p.gold<site_cost: return false
-	p.gold-=site_cost
-	p.ledger.site+=site_cost
-	sites[str(int(k))].owner=turn
-	note(cfg.races[turn]+" 占领 "+cities[k].name+" · "+offer.name)
-	return true
+# Old saves may have an active binding or only a battle record. Prefer the
+# explicit gate, then first victory, then a stable fallback for very old maps.
+func restore_control():
+	for key in sites:
+		sites[key].owner=int(cities[int(key)].owner)
+	if not has_lair() or lair_gate>=0: return
+	var earliest=INF
+	for k in Sites.cores(map_snapshot):
+		var capture=captures.get(str(k),{})
+		if capture.has("battle") and capture.battle<earliest:
+			earliest=capture.battle
+			lair_gate=k
+		elif lair_gate<0 and cities[k].owner>=0:
+			lair_gate=k
 
 func has_lair():
 	return not sites.is_empty() and Sites.supports_lair(map_snapshot)
@@ -424,15 +427,6 @@ func lair_owner():
 
 func dragon_owned(side):
 	return Sites.dragon_count(parties[side],cities,side)>0
-
-func claim_lair():
-	if not has_lair() or lair_gate>=0: return false
-	var p=parties[turn]
-	if p.king not in Sites.cores(map_snapshot) or not can_manage(p.king) or p.ap<2: return false
-	p.ap-=2
-	lair_gate=p.king
-	note(cfg.races[turn]+" 从"+cities[lair_gate].name+"占领龙巢")
-	return true
 
 func specialty(k:int)->String:
 	return specialties[k] if k>=0 and k<specialties.size() else ""
@@ -463,12 +457,12 @@ func buy(k,code):
 	var u=db.units[code]
 	if u.tier<1 or p.gold<u.price: return false
 	if code==DRAGON:
-		if not has_lair() or k!=lair_gate or cycle<dragon_ready or dragon_owned(turn): return false
+		if not has_lair() or p.king!=k or k!=lair_gate or cycle<dragon_ready or dragon_owned(turn): return false
 		dragon_ready=cycle+3
 		note(cfg.races[turn]+" 招募烬天古龙，龙巢第 %d 轮恢复招募"%dragon_ready)
 	elif code[0]=="N":
 		var offer=site_at(k)
-		if offer.is_empty() or not offer.claimed or offer.sold or code not in offer.units: return false
+		if offer.is_empty() or p.king!=k or offer.sold or code not in offer.units: return false
 		sites[str(int(k))].sold=true
 	elif code not in shop_codes(k): return false
 	elif u.tier==5:
@@ -725,6 +719,10 @@ func undefended():
 
 func collect_report():
 	var friendly=[]
+	var survived={}
+	if duel:
+		for s in b.alive:
+			survived[s.group.id]=survived.get(s.group.id,0)+int(s.hp)
 	var losses=[0,0]
 	for g in b.groups:
 		if g.kind=="king":
@@ -734,6 +732,7 @@ func collect_report():
 		if g.team==0:
 			friendly.append({id=g.id,code=g.code,start=g.hp.size(),remaining=g.live,
 				xp=g.xp,replaced=g.removed,kind=g.kind,fought=g.fought,entered=g.entered})
+			if duel and g.fought and g.live>0 and not g.removed: friendly.back().before_health=survived.get(g.id,0)
 	last_report={id=attack.id,city=attack.city,cycle=cycle,defense=attack.reverse,winner=b.winner,
 		seconds=b.tick*b.dt,losses=losses,groups=friendly,
 		spells=b.magic.used[0].duplicate(),enemy_spells=b.magic.used[1].duplicate()}
@@ -795,11 +794,11 @@ func finish():
 		if regional_guards: c.neutral=[]
 		if duel: c.fixed=c.fixed.filter(func(g): return not g.get("home_guard",false))
 		if first: award_capture(c,pool)
-		# The new ruler must pay to claim the land. Its shared sale is not reset.
-		if sites.has(str(c.id)): sites[str(c.id)].owner=-1
+		if sites.has(str(c.id)): sites[str(c.id)].owner=turn
+		if lair_gate<0 and has_lair() and c.id in Sites.cores(map_snapshot):
+			lair_gate=c.id
 		if c.id==lair_gate:
-			lair_gate=-1
-			note("龙巢失去守城，重新开放争夺")
+			note(cfg.races[turn]+" 随"+c.name+"取得龙巢")
 		# Upgrade limits are per owner's turn. The V shop quota stays with the
 		# city until refresh(), even if this is the second conquest this round.
 		c.up=-1
@@ -904,6 +903,7 @@ func save(upcoming=pending_city):
 			state.garrison_revision=Guards.REVISION
 			state.captures=captures
 		state.sites=sites
+		state.site_revision=1
 		state.lair={gate=lair_gate,ready=dragon_ready}
 		state.history=round_history
 		state.first_v=first_tier_v
@@ -952,7 +952,7 @@ func valid_inventory(stock,library):
 		if not library.has(code) or library[code].tier==0 or not integer_between(stock[code],0): return false
 	return true
 
-func valid_report(report,library,n,serial=9007199254740991):
+func valid_report(report,library,n,serial=9007199254740991,small=false):
 	if not report is Dictionary: return false
 	if report.is_empty(): return true
 	if not report.has_all(["id","city","cycle","defense","winner","seconds","losses","groups"]): return false
@@ -982,7 +982,14 @@ func valid_report(report,library,n,serial=9007199254740991):
 			if row.has("health") and not integer_between(row.health,row.count,row.count*after.hp): return false
 			if row.final==row.code:
 				if row.count!=row.remaining: return false
-			elif row.final!=unit.next or row.kind=="fixed" or not row.fought or row.count!=after.count or row.new_xp!=0: return false
+			elif row.final!=unit.next or row.kind=="fixed" or not row.fought or row.new_xp!=0: return false
+			elif small:
+				if not row.entered or row.get("xp",0)!=unit.tier: return false
+				if not integer_between(row.get("before_health"),row.remaining,row.remaining*unit.hp): return false
+				var hp=Legion.promotion_health(unit,after,int(row.before_health))
+				if row.get("health")!=hp or row.count!=ceili(float(hp)/after.hp): return false
+				if row.cost!=Legion.supply_fee(after,hp): return false
+			elif row.count!=after.count: return false
 	return losses==report.losses[0]
 
 func validate_state(state,library,snapshot):
@@ -1011,7 +1018,7 @@ func validate_state(state,library,snapshot):
 	if not integer_between(state.ended,-1,4) or not integer_between(state.cycle,1) or not integer_between(state.serial,1): return false
 	if not integer_between(state.get("seed",0),0,1073741823) or not integer_between(state.get("pending",-1),-1,n-1): return false
 	var report=state.get("report",{})
-	if not integer_between(state.get("next_battle",1),1) or not valid_report(report,library,n,state.serial): return false
+	if not integer_between(state.get("next_battle",1),1) or not valid_report(report,library,n,state.serial,small): return false
 	if not valid_spells(report.get("spells",[])) or not valid_spells(report.get("enemy_spells",[])): return false
 	if not report.is_empty() and (report.cycle>state.cycle or report.id>=state.get("next_battle",1)): return false
 	for entry in state.logbook:
@@ -1096,7 +1103,8 @@ func validate_state(state,library,snapshot):
 					continue
 				if item!="bought" and not integer_between(p.ledger.get(item),0): return false
 		lists.append([p.army,"army"])
-	if state.has("sites") and not Sites.valid(state,site_cost): return false
+	if state.has("site_revision") and (state.site_revision!=1 or not state.has("sites")): return false
+	if state.has("sites") and not Sites.valid(state,LEGACY_SITE_COST): return false
 	if revised and not Guards.valid_captures(state,guard_rules): return false
 	var alive=[]
 	for i in side_count:
@@ -1222,7 +1230,7 @@ func read_candidate(path:String)->Dictionary:
 			snapshot.players=int(snapshot.players)
 		elif not Validator.validate_map(snapshot,candidate).is_empty(): return {}
 		# Old v3 files cannot contain neutral units. Validate them against their
-		# original catalogue before introducing unclaimed sites on restore.
+		# original catalogue before restoring attached sites.
 		if state.has("sites") and not candidate.enable_neutrals(): return {}
 	else:
 		snapshot=Legacy.make(candidate.world,layout)
@@ -1282,6 +1290,7 @@ func restore():
 		turn=int(state.turn)
 		cities=state.cities
 		parties=state.parties
+		restore_control()
 		# Restoring from combat must not leave active soldiers or a bound hand.
 		b.setup([],[],{})
 		b.defensive=false

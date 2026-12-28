@@ -13,11 +13,20 @@ static func health(g):
 
 static func strength(g,db):
 	var u = db.units[g.code]
-	return u.price*health(g)/(u.hp*u.count)
+	return float(u.price)*health(g)/(u.hp*u.count)
+
+static func supply_fee(u,hp:int)->int:
+	var maximum=int(u.hp*u.count)
+	return ceili((maximum-hp)*u.price*0.8/maximum-0.0000001)
 
 static func cost(g,db):
-	var u = db.units[g.code]
-	return ceili((u.price-strength(g,db))*0.8-0.0000001)
+	return supply_fee(db.units[g.code],health(g))
+
+static func promotion_health(u,promoted,before:int)->int:
+	var old_max=int(u.hp*u.count)
+	var new_max=int(promoted.hp*promoted.count)
+	var numerator=clampi(2*before,old_max,2*old_max)
+	return int((new_max*numerator+2*old_max-1)/(2*old_max))
 
 static func supply(army,party,db):
 	var price = 0
@@ -39,12 +48,12 @@ static func advance(g,db,duel=false):
 		g.xp=0
 		var promoted=db.units[g.code]
 		if duel:
-			# Round once for the whole company. Distribute the remainder in slot order.
-			var fraction=clampf(float(health(g))/(u.hp*u.count),0.5,1.0)
-			var count=int(promoted.count)
-			var total=ceili(promoted.hp*count*fraction-0.0000001)
+			var total=promotion_health(u,promoted,health(g))
 			g.hp=[]
-			for i in count: g.hp.append(int(total/count)+int(i<total%count))
+			while total>0:
+				var hp=mini(total,int(promoted.hp))
+				g.hp.append(hp)
+				total-=hp
 		else: g.hp=full(promoted)
 
 static func resolve(board,duel=false):

@@ -1,6 +1,7 @@
 extends Control
 # Only camera state lives in the HUD. Geometry, ownership and orders are always
 # resolved from the campaign, including after a battle or an old save reload.
+signal king_pressed
 signal city_pressed(id:int)
 signal site_pressed(id:int)
 signal lair_pressed
@@ -19,6 +20,10 @@ const LAIR=EXTENT*.5
 const Landmark=preload("landmark.gd")
 const Insignia=preload("map_insignia.gd")
 var marks=Insignia.new()
+var outline=preload("map_outline.gd").new()
+var planner=preload("map_orders.gd").new()
+var planning=false
+var down_king=false
 var route_preview=[]
 var stalls=preload("spell_stalls.gd").new()
 var motion=preload("map_motion.gd").new()
@@ -92,11 +97,22 @@ func _ready():
 	# A 720p -> 1440p switch leaves this Control's logical size unchanged.
 	get_viewport().size_changed.connect(_resize)
 	get_window().focus_exited.connect(cancel_drag)
+	outline.setup(self)
+
+func plan(on:bool):
+	planning=on and not observing and w.turn==w.player
+	planner.select(self)
+	planner.project(self)
+	_layout_tags()
+	hover_changed.emit(hot)
+	queue_redraw()
 
 static func faction_color(code:String)->Color:
 	return FLAGS["HOUE".find(code)] if code in ["H","O","U","E"] else Color("c0beaa")
 
 func bind_world(world,selected:int,state:Dictionary,watch=false):
+	outline.clear_target(self)
+	planning=false
 	if motion.active: motion.reset(self)
 	font=get_theme_default_font()
 	if terrain.changing>=0: skip_transfer()
@@ -124,9 +140,7 @@ func bind_world(world,selected:int,state:Dictionary,watch=false):
 	for i in points.size(): orders.append(w.action_at(i,true))
 	var home=w.parties[w.player].king
 	route_preview=[]
-	if not observing and w.turn==w.player and w.parties[w.player].counter<0 and focus_city>=0:
-		var path=w.routes().get(focus_city,[])
-		if w.route_cost(path)<=w.parties[w.player].ap: route_preview=path
+	if not observing: planner.bind(w)
 	if not camera.has("center"):
 		_frame_home(home)
 	else:
@@ -282,6 +296,7 @@ func update_camera(notify:bool=true):
 	lens.position=Vector3(center.x,0,center.y/SLOPE)+lens.basis.z*1350.0
 	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 	_project_markers()
+	planner.project(self)
 	queue_redraw()
 	if notify: camera_changed.emit()
 
@@ -470,6 +485,8 @@ func over_lair(at:Vector2)->bool:
 
 func exit_hover():
 	if not moving:
+		outline.clear_target(self)
+		mouse_default_cursor_shape=Control.CURSOR_ARROW
 		wild_hot=-1
 		stalls.hot=-1
 		set_hover(-1)
@@ -478,11 +495,14 @@ func exit_hover():
 func set_hover(id:int):
 	if hot==id: return
 	hot=id
+	planner.select(self)
+	if w!=null: _layout_tags()
 	mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND if hot>=0 else Control.CURSOR_ARROW
 	queue_redraw()
 	hover_changed.emit(hot)
 
 func _hover_at(at:Vector2):
+	if terrain.changing>=0: return
 	var id=_pick(at)
 	var shop=stalls.KEY-id if id<=stalls.KEY else -1
 	if shop!=stalls.hot:
@@ -497,11 +517,11 @@ func _hover_at(at:Vector2):
 
 func wild_text(id:int)->String:
 	if id==DRAGON:
-		var gate="国王在己方核心城花 2 点占领" if w.lair_gate<0 else "守城  "+w.cities[w.lair_gate].name
+		var gate="随首座被攻下的核心城归属" if w.lair_gate<0 else "守城  "+w.cities[w.lair_gate].name
 		var delay=maxi(0,w.dragon_ready-w.cycle)
 		return "龙巢  ·  "+w.db.units[w.DRAGON].name+"\n"+gate+("\n冷却 %d 轮"%delay if delay>0 else "\n库存可用")
 	var site=w.site_at(id)
-	var status="先占领 "+w.cities[id].name if w.cities[id].owner!=w.player else ("已认领" if site.claimed else "%d 金解锁，另付卡价"%w.site_cost)
+	var status="先占领 "+w.cities[id].name if w.cities[id].owner!=w.player else ("本轮已售" if site.sold else "国王驻城可招募")
 	if site.sold: status="本轮已售 · 下轮恢复名额"
 	return site.name+"  ·  "+w.cities[id].name+"\n"+w.db.units[site.units[0]].name+" / "+w.db.units[site.units[1]].name+"\n"+status
 
@@ -525,6 +545,8 @@ func _get_tooltip(at:Vector2)->String:
 	return "%s  %s级  ·  %s\n驻军 %d 团   军力 %d     %s\n直达  %s"%[c.name,TIERS[c.level],ruler,w.defense(c).size(),roundi(w.power(w.defense(c))),hint,"、".join(adj)]
 
 func cancel_drag():
+	stalls.hot=-1
+	outline.clear_target(self)
 	wild_hot=-1
 	moving=false
 	held_button=0
@@ -533,10 +555,13 @@ func cancel_drag():
 
 func _gui_input(event):
 	if w==null: return
+	if terrain.changing>=0 and event is InputEventMouseButton and event.pressed: skip_transfer()
 	if event is InputEventMouseMotion:
 		if moving:
 			if event.position.distance_squared_to(pressed_at)>25: dragged=true
 			if dragged:
+				stalls.hot=-1
+				outline.clear_target(self)
 				wild_hot=-1
 				set_hover(-1)
 				camera.focus=-1
@@ -562,6 +587,7 @@ func _gui_input(event):
 		anchor=pan
 		dragged=false
 		down_id=_pick(event.position)
+		down_king=royal.has_point(event.position)
 	elif moving and held_button==event.button_index:
 		moving=false
 		held_button=0
@@ -569,7 +595,9 @@ func _gui_input(event):
 		_hover_at(event.position)
 		if dragged or event.button_index!=MOUSE_BUTTON_LEFT or id!=down_id: return
 		if pressed_at.distance_squared_to(event.position)>25 or not Rect2(Vector2.ZERO,size).has_point(event.position): return
-		if id<=stalls.KEY: spell_pressed.emit(stalls.KEY-id)
+		if down_king!=royal.has_point(event.position): return
+		if down_king: king_pressed.emit()
+		elif id<=stalls.KEY: spell_pressed.emit(stalls.KEY-id)
 		elif id==DRAGON: lair_pressed.emit()
 		elif id==BLANK: blank_pressed.emit()
 		elif id>=points.size(): site_pressed.emit(id-points.size())
@@ -581,6 +609,7 @@ func _territory(owner:int)->Color:
 func begin_transfer(id:int,old_owner:int):
 	if not camera.get("detail",true) or old_owner==w.cities[id].owner: return
 	if not Rect2(Vector2.ZERO,size).has_point(bases[id]): return
+	cancel_drag()
 	stop_motion()
 	elapsed=0.
 	terrain.begin_transfer(w,id,old_owner)
@@ -595,6 +624,10 @@ func skip_transfer():
 
 func _process(delta):
 	if w==null or not is_visible_in_tree(): return
+	outline.update(self,delta)
+	if planning and not route_preview.is_empty() and camera.get("motion",true):
+		planner.clock+=delta
+		queue_redraw()
 	if terrain.changing>=0:
 		elapsed+=delta
 		if elapsed>=1.28 or not Rect2(Vector2.ZERO,size).has_point(bases[terrain.changing]):
@@ -639,9 +672,6 @@ func _wild_card():
 		if score<best:
 			box=rect
 			best=score
-	if motion.active:
-		var key=wild_hot if wild_hot==DRAGON else points.size()+wild_hot
-		box.position.y+=7.*(1.-motion.weight(key))
 	Marks.Art.plate(self,box,Color("192f46"),Color("0c1729"),Landmark.EDGES[4],6,2.)
 	var lines=wild_text(wild_hot).split("\n")
 	for i in lines.size():
@@ -668,31 +698,8 @@ func _draw():
 	if observing:
 		if royal.has_area(): Marks.crown(self,royal)
 		return
-	if not route_preview.is_empty():
-		var start=home
-		for stop in route_preview:
-			var road=road_line(start,stop)
-			var zone=w.shop_zone(stop)
-			if road.size()>1:
-				draw_polyline(road,Color("131c33ad"),5.5,true)
-				draw_polyline(road,Color("cca8ff") if zone>=0 else Color("ffda77"),2.4,true)
-			start=stop
 	if motion.active: motion.draw(self)
-	elif wild_hot!=-1:
-		var city=w.lair_gate if wild_hot==DRAGON else wild_hot
-		if city>=0:
-			var a=wild_point(wild_hot)
-			var b=bases[city]
-			var dir=a.direction_to(b)
-			var foreshorten=Vector2(dir.x,dir.y/SLOPE).length()
-			marks.connector(self,a+dir*wild_radius(wild_hot)/foreshorten,b-dir*radii[city]/foreshorten,Landmark.EDGES[4])
-	for id in terrain.habitats:
-		var p=wild_point(id)
-		var r=wild_radius(id)
-		if view.grow(r+5).has_point(p): marks.border(self,p,r+2.,id==wild_hot)
-	for id in ([focus_city,hot] if hot!=focus_city and not motion.active else [focus_city]):
-		if id>=0:
-			Marks.ring(self,bases[id],city_radius(id),SLOPE,Marks.GOLD if id==focus_city else Marks.CREAM,id==focus_city)
+	planner.draw(self)
 	marks.draw(self)
 	stalls.draw(self)
 	if wild_hot!=-1: _wild_card()
@@ -708,3 +715,4 @@ func _draw():
 			draw_line(spires[id],end,Marks.CREAM,2,true)
 		Marks.royal_pin(self,box,ally)
 	if royal.has_area() and view.intersects(royal) and (home!=terrain.changing or elapsed>=.96): motion.crown(self,royal)
+	if planning: planner.card(self)

@@ -11,6 +11,7 @@ var height=0.0
 var _cloth=[]
 var _building=[]
 var _paint:ShaderMaterial
+var _campaign=false
 var _pole=0.0
 var footing=0.
 var limit=0.
@@ -20,7 +21,7 @@ static func allegiance(w,owner:int)->int:
 	if owner==w.player: return 0
 	return 2 if owner==w.parties[w.player].ally else 1
 
-func build(key:String,side:int):
+func build(key:String,side:int,campaign=false):
 	code=key
 	var scene=load("res://art/landmarks/"+key+".glb").instantiate()
 	add_child(scene)
@@ -28,7 +29,7 @@ func build(key:String,side:int):
 	banner=scene.get_node_or_null("Banner")
 	if banner: _pole=banner.position.y
 	for part in scene.get_children():
-		if not part is MeshInstance3D: continue
+		if not part is MeshInstance3D or (campaign and part.name=="Base"): continue
 		height=maxf(height,part.position.y+part.get_aabb().end.y)
 		for i in part.mesh.get_surface_count():
 			var mat=ShaderMaterial.new()
@@ -45,32 +46,73 @@ func build(key:String,side:int):
 			part.set_surface_override_material(i,mat)
 	paint(side)
 
-# Figure 37A is a separate map presentation. The selection screen continues
-# to instantiate the original unmodified landmark scene.
-func broad_walls():
-	var span={"H":1.54,"C":1.53,"E":1.31,"U":1.41,"O":1.49}.get(code,1.)
-	keep.scale=Vector3(span,1.15,span)
-	height=keep.position.y+keep.get_aabb().end.y*keep.scale.y
-	var belt=MeshInstance3D.new()
-	belt.mesh=preload("fort_walls.gd").mesh(code)
-	belt.material_override=_building[0]
-	belt.position.y=-keep.position.y/keep.scale.y
-	belt.scale=Vector3.ONE/keep.scale
-	keep.add_child(belt)
+# Campaign only. The selector keeps its original imported silhouettes.
+const Castle=preload("castle48.gd")
+func broad_walls(level:int,specialty:String):
+	_campaign=true
+	_dye()
+	var pieces=Castle.new()
+	var base=keep.get_parent().get_node("Base")
+	base.mesh=pieces.ground(code,level)
+	base.position.y=.17
+	var earth=ShaderMaterial.new()
+	earth.shader=SHADER
+	base.material_override=earth
+
+	var village=level<=2 and code!="C"
+	if village:
+		keep.mesh=pieces.body(code,level)
+		keep.material_override=_paint
+		height=keep.position.y+keep.get_aabb().end.y
+	else:
+		var span={"H":1.54,"C":1.53,"E":1.31,"U":1.41,"O":1.49}[code]
+		var size=1. if code=="C" else [0.,0.,0.,.83,.90,1.][level]
+		keep.scale=Vector3(span,1.15,span)*size
+		height=keep.position.y+keep.get_aabb().end.y*keep.scale.y
+		if code in ["H","C"] or level>=4:
+			_add_module("Walls",preload("fort_walls.gd").mesh(code),size,0.)
+		if code!="C" and (level>=4 or code=="U"):
+			_add_module("Towers",pieces.body(code,level))
+	if specialty in ["空港","军械所","兵营"]:
+		var scale_by_level=[0.,.69,.77,.86,.96,1.]
+		_add_module("Workshop",pieces.facility(code,specialty),1. if code=="C" else scale_by_level[level])
 	if banner:
-		_pole=keep.position.y+(_pole-keep.position.y)*keep.scale.y
+		# Reuse the animated ownership banner at the new roofline. The
+		# undead pennant's pole is offset in its imported local mesh.
+		if village:
+			var roof={"H":[12.,12.],"O":[18.,20.],"E":[24.,31.],"U":[17.,23.]}[code]
+			_pole=keep.position.y+roof[level-1]*Castle.UNIT
+			if code=="U":banner.position.x=-.26
+		elif level==5 and code in ["H","E"]:
+			_pole=keep.position.y+60.*Castle.UNIT
+			banner.position.z=-.25 if code=="H" else -.44
+		else:
+			_pole=keep.position.y+(_pole-keep.position.y)*keep.scale.y
 		banner.position.y=_pole
 		height=maxf(height,_pole+banner.get_aabb().end.y)
-	var base=keep.get_parent().get_node_or_null("Base")
-	if base:
-		for j in base.mesh.get_surface_count():
-			base.get_surface_override_material(j).set_shader_parameter("broad_base",true)
+		if level==5:height+=.16
+
+func _add_module(label:String,mesh:ArrayMesh,size:float=1.,base_y:float=.17):
+	var module=MeshInstance3D.new()
+	module.name=label
+	module.mesh=mesh
+	module.material_override=_paint
+	module.position.y=(base_y-keep.position.y)/keep.scale.y
+	module.scale=Vector3.ONE*size/keep.scale
+	keep.add_child(module)
+	height=maxf(height,base_y+mesh.get_aabb().end.y*size)
 
 func paint(side:int):
 	if relation==side: return
 	relation=side
+	_dye()
+
+func _dye():
 	for entry in _cloth:
-		entry[0].set_shader_parameter("dye",EDGES[side] if entry[1] else FLAGS[side])
+		var tint=EDGES[relation] if entry[1] else FLAGS[relation]
+		if _campaign:
+			tint={"H":Color("4ebdff"),"O":Color("ff6744"),"U":Color("c18aff"),"E":Color("4febb0")}.get(code,tint)
+		entry[0].set_shader_parameter("dye",tint)
 
 func set_highlight(on:bool):
 	for mat in _building: mat.set_shader_parameter("glow",.55 if on else 0.)

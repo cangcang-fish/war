@@ -73,6 +73,7 @@ var spell_hand
 var spell_zone=-1
 var spell_panel
 var remaining_route=[]
+var siege_destination=-1
 var visited_shops=[]
 var deploy_controls=[]
 var air_hint
@@ -1264,6 +1265,7 @@ func mount_map(watching:bool):
 	if not reuse:
 		ui.clean()
 		map_view=Continent.new()
+		map_view.king_pressed.connect(toggle_king)
 		map_view.city_pressed.connect(select.bind(0))
 		map_view.site_pressed.connect(select.bind(3))
 		map_view.lair_pressed.connect(open_lair)
@@ -1418,9 +1420,15 @@ func prepare_home():
 	var id=w.parties[w.player].king
 	if w.can_manage(id): select(id,0)
 
+func toggle_king():
+	var enable=not map_view.planning
+	if tab>=0 or menu_open: close_panel()
+	map_view.plan(enable)
+
 func locate_king():
 	close_panel()
 	map_view.center_on(w.parties[w.player].king)
+	map_view.plan(true)
 
 func locate_enemy():
 	var seats=map_view.enemy_seats()
@@ -1554,7 +1562,10 @@ func draw_order_costs(row):
 
 func hover_city(id:int):
 	if mode!="map" or not is_instance_valid(map_status): return
-	var k=selected if id<0 else id
+	if id<0 or map_view.planning:
+		hover_panel.hide()
+		return
+	var k=id
 	var c=w.cities[k]
 	var ruler=w.cfg.races[c.owner] if c.owner>=0 else "中立"
 	var guests=PackedStringArray()
@@ -1637,7 +1648,12 @@ func attack_panel(c):
 	var can_loot=w.first_capture_available(c) and not troops.is_empty()
 	var order_y=180 if can_loot else 146
 	var route=route_to_selected()
-	var via=route_store(route)>=0 or (selected==w.parties[w.player].king and w.shop_zone(selected)>=0)
+	var quote=map_view.planner.quotes.get(selected,{})
+	var combined=quote.get("battle",false) and quote.get("reason","") == "" and not quote.launch.is_empty()
+	var approach=quote.launch if combined else []
+	var stop_for_attack=route_store(approach)>=0
+	var stop_for_march=route_store(route)>=0
+	var via=stop_for_attack or stop_for_march or (selected==w.parties[w.player].king and w.shop_zone(selected)>=0)
 	map_panel=ui.art("frame",0,0,304,order_y+62+(44 if via else 0))
 	var box=map_panel
 	box.mouse_filter=Control.MOUSE_FILTER_STOP
@@ -1669,6 +1685,20 @@ func attack_panel(c):
 		ui.text(offer,62,143,226,31,15,HUD.SUN,0,box)
 	box.tooltip_text="\n".join(summary)
 	var mover=w.parties[w.player]
+	if combined:
+		if route.size()>1:
+			ui.action("只借道",20,order_y,128,44,march,"on","",17,box,w.route_cost(route))
+		var x=156 if route.size()>1 else 20
+		var strike=ui.action("行军攻城",x,order_y,284-x,44,route_siege.bind(false),"gold","" if x>20 else "swords",17,box,quote.total)
+		strike.tooltip_text="行军到"+w.cities[approach.back()].name+"，再花 %d 点攻城。"%quote.step
+		if stop_for_attack and stop_for_march:
+			ui.button("✦  进店借道",20,order_y+49,128,37,route_order.bind(true),Color("4c3174"),HUD.PALE,15,box)
+			ui.button("✦  进店攻城",156,order_y+49,128,37,route_siege.bind(true),Color("4c3174"),HUD.PALE,15,box)
+		elif stop_for_attack:
+			ui.button("✦  途经进店，继续后攻城",20,order_y+49,264,37,route_siege.bind(true),Color("4c3174"),HUD.PALE,15,box)
+		elif via: route_option(box,route,order_y+49,264)
+		position_popup()
+		return
 	if via: route_option(box,route,order_y+49,264)
 	if route.size()>1:
 		var walk=ui.action("行军 %d 步"%route.size(),20,order_y,264,44,march,"on","flag",17,box,w.route_cost(route))
@@ -1817,46 +1847,27 @@ func site_panel(site,own,p):
 	ui.label("所属城池    "+w.cities[selected].name,21,84,368,37,19,ICE,1,box)
 	var note="先占领 "+w.cities[selected].name+("  ·  本轮已售" if site.sold else "")
 	if own:
-		if site.claimed: note="本轮已售  ·  下轮恢复招募" if site.sold else "已认领   ·   本轮可招募 1 团"
-		elif p.gold<w.site_cost: note="认领需 %d 金  ·  还差 %d 金"%[w.site_cost,w.site_cost-p.gold]
-		else: note="认领  %d 金  ·  解锁招募"%w.site_cost+("  ·  本轮已售" if site.sold else "")
-	ui.action(note,23,136,364,45,claim_land,"on","",17,box).disabled=not own or site.claimed or p.gold<w.site_cost
+		note="本轮已售  ·  下轮恢复招募" if site.sold else "随城开放   ·   本轮可招募 1 团"
+	ui.label(note,23,136,364,45,17,GOLD,1,box)
 	if own:
 		for i in 2:
 			var u=w.db.units[site.units[i]]
-			var reason="认领后可购 · %d 金"%u.price
-			if site.claimed: reason="本轮已售" if site.sold else ("金币不足" if p.gold<u.price else "")
-			if site.claimed and not site.sold and not w.can_recruit(selected): reason="国王驻城后可购"
+			var reason="本轮已售" if site.sold else ("金币不足" if p.gold<u.price else "")
+			if not site.sold and (p.king!=selected or not w.can_recruit(selected)): reason="驻城可购 · %d"%u.price
 			offer(box,u,p,211+i*190,reason)
 	else:
 		ui.icon("flag",205,317,2.1)
-		ui.text("攻下"+w.cities[selected].name+"后可占领",19,374,372,72,20,HUD.SUN,1,box)
-	ui.label("认领不耗行动力，只解锁招募，卡价另付。\n两种共用每轮 1 团，守住城就不用再交钱。\n易主需重新认领，当轮已用名额不恢复。",14,587,382,105,15,MUTED,1,box)
+		ui.text("攻下"+w.cities[selected].name+"后开放招募",19,374,372,72,20,HUD.SUN,1,box)
+	ui.label("栖息地随城池转移，国王驻城可按卡价招募。\n两种生物每轮共用 1 个名额。\n换主不重置名额，已招募的生物保留。",14,587,382,105,15,MUTED,1,box)
 	ui.action("返回城池",23,706,173,50,select.bind(selected,0),"plain","",17,box)
 	if w.has_lair() and selected in w.Sites.cores(w.map_snapshot):
 		ui.action("查看龙巢",210,706,177,50,open_lair,"plain","",17,box)
-
-func claim_land():
-	if mode!="map" or tab!=3 or w.turn!=w.player: return
-	var p=w.parties[w.player]
-	var log_before=w.logbook.duplicate()
-	if not w.claim_site(selected): return
-	if w.save():
-		notice_text="已解锁招募  ·  "+("本轮已售，下轮恢复" if w.site_at(selected).sold else "任选一种，另付卡价")
-	else:
-		w.sites[str(selected)].owner=-1
-		p.gold+=w.site_cost
-		p.ledger.site-=w.site_cost
-		w.logbook.assign(log_before)
-	map_ui()
 
 func open_lair():
 	if not w.has_lair(): return
 	menu_open=false
 	tab=4
 	map_ui()
-
-func bind_lair(): done(w.claim_lair())
 
 func recruit_dragon():
 	if tab!=4 or w.lair_owner()!=w.player: return
@@ -1874,6 +1885,7 @@ func lair_panel(p):
 	if held:
 		var reason=""
 		if w.dragon_ready>w.cycle: reason="第 %d 轮恢复招募"%w.dragon_ready
+		elif p.king!=w.lair_gate: reason="驻守可购 · %d"%u.price
 		elif w.dragon_owned(w.player): reason="已持有一只古龙"
 		elif p.gold<u.price: reason="金币不足"
 		offer(box,u,p,138,reason)
@@ -1889,12 +1901,10 @@ func lair_panel(p):
 		var c=w.cities[id]
 		var prefix="守城 " if id==w.lair_gate else ("驻地 " if id==p.king else "")
 		ui.action(prefix+c.name,21+i%2*188,440+(i>>1)*48,180,41,select.bind(id,0),"on" if c.owner==w.player else "plain","",16,box)
-	var eligible=p.king in core_ids and w.can_manage(p.king)
-	var claim="派国王驻守任一己方核心城"
-	if eligible: claim="从"+w.cities[p.king].name+"占领" if p.ap>=2 else "行动力不足"
-	if ruler>=0: claim="守住"+w.cities[w.lair_gate].name if held else "夺取"+w.cities[w.lair_gate].name+"，解除对方控制"
-	ui.action(claim,21,552,369,49,bind_lair,"on","",16,box,2 if ruler<0 else 0).disabled=ruler>=0 or not eligible or p.ap<2
-	var note=ui.label("占领花 2 点行动力，招募另付 %d 金。国王可离开，失去守城才会失去龙巢。全图每 3 轮可招一只，每方限一只。"%u.price,23,622,365,125,16,MUTED,0,box)
+	var gate="第一座被攻下的核心城将成为守城"
+	if w.lair_gate>=0: gate="守城  ·  "+w.cities[w.lair_gate].name+"   /   "+("我方控制" if held else "夺下此城即可控制龙巢")
+	ui.label(gate,21,552,369,49,16,GOLD,1,box)
+	var note=ui.label("龙巢随守城转移，国王驻守时可花 %d 金招募。全图每 3 轮可招一只，每方限一只。易主不重置冷却。"%u.price,23,622,365,125,16,MUTED,0,box)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
 func select(k,index):
@@ -1916,6 +1926,7 @@ func done(ok):
 func open_spell_shop(zone:int,choice="M01",en_route=false):
 	if mode not in ["map","spell_shop"] or w.turn!=w.player or not w.shop_edge(zone): return
 	if not en_route:
+		siege_destination=-1
 		remaining_route=[]
 		visited_shops=[]
 	spell_zone=zone
@@ -1930,7 +1941,7 @@ func open_spell_shop(zone:int,choice="M01",en_route=false):
 	mode="spell_shop"
 	map_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	spell_panel=ui.place(SpellShop.new(),0,0,1440,900)
-	spell_panel.build(self,zone,choice,en_route and not remaining_route.is_empty())
+	spell_panel.build(self,zone,choice,en_route and (siege_destination>=0 or not remaining_route.is_empty()))
 
 func buy_spell(code:String):
 	if mode!="spell_shop" or w.turn!=w.player or not w.SpellBook.CARDS.has(code): return
@@ -1943,10 +1954,11 @@ func close_spell_shop(resume_route=false):
 	if mode!="spell_shop": return
 	mode="map"
 	spell_zone=-1
-	if resume_route and not remaining_route.is_empty():
+	if resume_route and (siege_destination>=0 or not remaining_route.is_empty()):
 		travel(true)
 		return
 	remaining_route=[]
+	siege_destination=-1
 	visited_shops=[]
 	selected=w.parties[w.player].king
 	tab=-1
@@ -1968,34 +1980,56 @@ func travel(stop_at_shop:bool):
 	if mode!="map" or w.turn!=w.player: return
 	var p=w.parties[w.player]
 	var path=remaining_route
+	var goal=siege_destination
+	siege_destination=-1
 	remaining_route=[]
 	while not path.is_empty():
 		var dest=path.pop_front()
 		var origin=p.king
 		var points=p.ap
 		if not w.march(dest):
+			goal=-1
 			notice_text="路线已变化或行动力不足，停在"+w.cities[p.king].name
 			break
 		if not w.save():
 			p.king=origin
 			p.ap=points
+			goal=-1
 			break
 		var zone=w.shop_zone(dest)
 		if stop_at_shop and zone>=0 and zone not in visited_shops:
 			visited_shops.append(zone)
 			remaining_route=path
+			siege_destination=goal
 			selected=dest
 			map_view.center_on(dest)
 			open_spell_shop(zone,"M01",true)
 			return
 	visited_shops=[]
+	if goal>=0 and path.is_empty() and p.king in w.neighbors(goal):
+		var order=w.action_at(goal)
+		if order.legal and order.kind=="invade":
+			selected=goal
+			tab=0
+			invade()
+			return
 	selected=p.king
 	tab=-1
 	map_view.center_on(selected)
 	if notice_text=="": notice_text="已抵达"+w.cities[selected].name
 	map_ui()
 
+func route_siege(stop_at_shop:bool):
+	if mode!="map" or w.turn!=w.player: return
+	var quote=map_view.planner.quotes.get(selected,{})
+	if not quote.get("battle",false) or quote.reason!="" or quote.launch.is_empty(): return
+	remaining_route=quote.launch.duplicate()
+	siege_destination=selected
+	visited_shops=[]
+	travel(stop_at_shop)
+
 func route_order(stop_at_shop:bool):
+	siege_destination=-1
 	if mode!="map": return
 	remaining_route=route_to_selected().duplicate()
 	if remaining_route.is_empty(): return
@@ -2108,9 +2142,9 @@ func show_ledger():
 	ui.button("返回沙盘",1150,64,205,53,map_ui,ACTIVE,GOLD)
 	ui.label("第 %d 轮   ·   %s   ·   地图 %d   ·   AI %d   ·   座次 %s   ·   %s"%[w.cycle,w.db.profile_name,w.map_snapshot.map_seed,w.campaign_seed,w.seats,w.map_snapshot.variant],82,132,1186,38,18,MUTED,0)
 	var left=[["期初金币",opening],["累计税收",ledger.income],["购入军团",-ledger.recruit],["城市升级",-ledger.upgrade],["补给军费",-ledger.supply],["现有金币",p.gold]]
-	var right=[["城池",w.lands(w.player).size()],["当前每轮税收",w.income(w.player)],["随军 / 驻军","%d / %d"%[p.army.size(),troops]],["未使用手牌",w.cards(p)],["夺城 / 进攻","%d / %d"%[ledger.conquests,ledger.attacks]],["守住 / 防守","%d / %d"%[ledger.holds,ledger.defenses]]]
-	left.insert(5,["占领地块",-ledger.get("site",0)])
-	left.insert(6,["购入魔法",-ledger.get("magic",0)])
+	var right=[["城池",w.lands(w.player).size()],["下轮预计收入" if w.duel else "当前每轮税收",w.income(w.player)],["随军 / 驻军","%d / %d"%[p.army.size(),troops]],["未使用手牌",w.cards(p)],["夺城 / 进攻","%d / %d"%[ledger.conquests,ledger.attacks]],["守住 / 防守","%d / %d"%[ledger.holds,ledger.defenses]]]
+	if ledger.get("site",0)>0: left.insert(5,["历史地块支出",-ledger.site])
+	left.insert(left.size()-1,["购入魔法",-ledger.get("magic",0)])
 	right.insert(4,["携带魔法","%d / 4"%p.spells.size()])
 	right.append(["已占地块",w.sites.values().filter(func(s): return s.owner==w.player).size()+int(w.lair_owner()==w.player)])
 	for side in 2:
@@ -2122,7 +2156,7 @@ func show_ledger():
 			ui.label(table[i][0],x+25,y,372,68,22,HUD.PALE,0)
 			var amount=table[i][1]
 			ui.label(str(amount) if amount is String else "%d"%amount,x+388,y,209,68,24,GOLD if i==7 else ICE,2)
-	ui.label("本轮底薪 %d 金，城税 %d 金。每城分段累加，前两城各 80 金，第 3～6 城各 60 金，之后各 40 金。"%[p.tax_base,p.tax_lands] if w.duel else "收入按回合开始时的领地结算。旧版存档从首次载入时起记账。",82,771,1220,54,18,MUTED,0)
+	ui.label("本轮实收 %d 金（底薪 %d，城税 %d）。前两城各 80 金，第 3～6 城各 60 金，之后各 40 金。"%[p.tax_base+p.tax_lands,p.tax_base,p.tax_lands] if w.duel else "收入按回合开始时的领地结算。旧版存档从首次载入时起记账。",82,771,1220,54,18,MUTED,0)
 
 func show_report():
 	mode="report"
@@ -2153,7 +2187,7 @@ func show_report():
 		elif line.has("final"):
 			var final=w.db.units[line.final]
 			if line.kind=="fixed": columns[2]="固定守军"
-			elif line.final!=line.code: columns[2]="整团晋升"
+			elif line.final!=line.code: columns[2]="晋升  ·  生命 %d"%line.health if w.duel else "整团晋升"
 			elif not line.entered: columns[2]="未上场"
 			elif line.fought: columns[2]="交战幸存"
 			else: columns[2]="未交战"

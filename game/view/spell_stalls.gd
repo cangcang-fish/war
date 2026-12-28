@@ -56,19 +56,20 @@ func draw(n):
 	for q in boxes:
 		var box=boxes[q]
 		var p=box.get_center()
-		var lit=hot==q or n.w.shop_zone(n.w.parties[n.w.player].king)==q or q*12+2 in n.route_preview or q*12+5 in n.route_preview
+		var lit=hot==q
 		var edge=GOLD if lit else Color("c495ff")
 		if not box.has_point(anchors[q]):
 			var end=box.get_center()+((anchors[q]-p).normalized()*box.size.x*.42)
 			n.draw_line(anchors[q],end,Color("261434"),3.5,true)
 			n.draw_line(anchors[q],end,edge,1.4,true)
+		n.outline.draw_stall(n,q,box,mini)
 		if mini:
 			n.draw_circle(p,13.,Color("160d27"),true,-1,true)
 			n.draw_circle(p,11.5,edge,true,-1,true)
 			n.draw_circle(p,10.,VIOLET,true,-1,true)
 			n.motion.star(n,p,8.,GOLD)
 		else:
-			if lit: n.motion.glow(n,p,box.size.x*.86,Color("c797ff"))
+			n.motion.glow(n,p,box.size.x*.57,Color("c797ff44"))
 			n.draw_texture_rect_region(STALL,box,Rect2(156,187,408,473))
 		if hot==q:
 			var text="魔法商店   %d/4   ·   "%n.w.parties[n.w.player].spells.size()

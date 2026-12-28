@@ -66,7 +66,7 @@ static func valid_lair(state):
 	var lair=state.lair
 	if not lair is Dictionary or not Validator.number(lair.get("gate"),-1,state.cities.size()-1): return false
 	if not Validator.number(lair.get("ready"),1,state.cycle+3): return false
-	if lair.gate!=-1 and (int(lair.gate) not in cores(state) or state.cities[int(lair.gate)].owner<0): return false
+	if lair.gate!=-1 and (int(lair.gate) not in cores(state) or (not state.has("site_revision") and state.cities[int(lair.gate)].owner<0)): return false
 	var purchased=0
 	for i in state.parties.size():
 		var party=state.parties[i]
@@ -128,6 +128,7 @@ static func valid(state: Dictionary, cost: int) -> bool:
 		else:
 			if kind!=4: return false
 			if state.map_version==2: seen.clear()
+		if state.has("site_revision") and s.owner!=state.cities[k].owner: return false
 		if s.owner >= 0:
 			if s.owner != state.cities[k].owner: return false
 			claimed[int(s.owner)] += 1
@@ -135,5 +136,5 @@ static func valid(state: Dictionary, cost: int) -> bool:
 	if coverage.min()<1 or coverage.max()-coverage.min()>1: return false
 	for i in state.parties.size():
 		var paid = state.parties[i].get("ledger", {}).get("site", -1)
-		if not Validator.number(paid, claimed[i] * cost, 9007199254740991) or int(paid) % cost != 0: return false
+		if not Validator.number(paid, 0 if state.has("site_revision") else claimed[i] * cost, 9007199254740991) or int(paid) % cost != 0: return false
 	return true
