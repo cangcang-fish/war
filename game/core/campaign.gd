@@ -4,7 +4,7 @@ func start_sandbox(code:String,players:int,map_seed:int,ai_seed:int):
 	if not SandboxAI.valid_rules(sandbox_rules):
 		last_map_error="沙盒性格配置无效，保留了原存档"
 		return false
-	if not start_regions(code,players,map_seed,ai_seed): return false
+	if not start_regions(code,players,map_seed,ai_seed,true): return false
 	SandboxAI.deal(parties,player,campaign_seed)
 	return true
 
@@ -50,16 +50,14 @@ func power(army):
 	return n
 
 func routes():
+	if duel: return roads.weighted_paths(parties[turn].king,turn,cities,roads.supply_prices(turn,cities))
 	return roads.travel_paths(parties[turn].king,turn,cities,parties[turn].ally)
 
 func expedition_power(reverse=false):
 	var p=parties[turn]
 	var strength=power(p.army)
-	var remaining=ai_attack_cards(reverse)
-	for code in p.hand:
-		var used=mini(remaining,int(p.hand[code]))
-		strength+=used*db.units[code].price
-		remaining-=used
+	for code in card_slice(turn,ai_attack_cards(reverse),protected_cards(turn)):
+		strength+=db.units[code].price
 	return strength
 
 func reverse_siege(k):
@@ -84,6 +82,8 @@ func target(betray=false,available=-1):
 	# Vary only exact ties in the selected profile. Do not reseed from wall time.
 	var rng=decision_rng(14) if map_snapshot.map_version==0 and campaign_seed and cfg.ai.get("target_ties",0)>0 else null
 	var tied=0
+	var prices=roads.supply_prices(turn,cities) if duel else []
+	var best_cost=INF
 	for k in paths:
 		var path=paths[k]
 		var threat=0.0
@@ -120,9 +120,13 @@ func target(betray=false,available=-1):
 					score+=cfg.ai.intercept+int(power(parties[c.owner].army)/cfg.ai.get("power_divisor",100))
 			# Prefer a siege that can be completed with this turn's remaining AP.
 			# If none is reachable, keep the best longer route for marching.
+			var fare=route_cost(path,prices)+attack_price(c.owner,false,duel)
+			if duel and available>=0 and path.is_empty() and fare>available:
+				if c.owner>=0 or n==p.king or prices[n]>available: continue
+			if duel and available>=0 and not path.is_empty() and prices[path[0]]>available: continue
 			if available>=2 and best.id>=0:
-				var feasible=path.size()+2<=available
-				var earlier=best.path.size()+2<=available
+				var feasible=fare<=available
+				var earlier=best_cost<=available
 				if earlier and not feasible: continue
 				if feasible and not earlier: best.score=-INF
 			var pick=score>best.score or (score==best.score and path.size()<best.path.size())
@@ -133,6 +137,7 @@ func target(betray=false,available=-1):
 			if pick:
 				best.score=score
 				best.id=n
+				best_cost=fare
 				best.path=path
 		if cities[k].owner!=turn: continue
 		if threat>best.threat or (threat==best.threat and (path.size()<best.guard_path.size() or (path.size()==best.guard_path.size() and k<best.guard))):
@@ -341,7 +346,7 @@ func prepare():
 			for destination in paths:
 				if can_recruit(destination):
 					for step in paths[destination]:
-						if not march_and_shop(step): break
+						if not march_and_shop(step) or duel: break
 					break
 		return false
 	var choice=target(false,p.ap)
@@ -379,16 +384,83 @@ func march_and_shop(id):
 func execute_order(choice):
 	var p=parties[turn]
 	if choice.id>=0 and choice.path.is_empty():
-		if p.ap>=2: return invade(choice.id)
+		if action_at(choice.id).legal: return invade(choice.id)
 		# One remaining point can put the king in a neutral town for tomorrow.
 		if choice.id!=p.king and cities[choice.id].owner==-1: march_and_shop(choice.id)
 		return false
 	for k in (choice.path if choice.id>=0 else choice.guard_path):
-		if not march_and_shop(k): break
+		if not march_and_shop(k) or duel: break
 	return false
 
 func can_continue():
 	return ended<0 and attack.is_empty() and not parties[turn].out and parties[turn].ap>0
+
+func defense_estimate(point:int,paths:Dictionary)->float:
+	var p=parties[turn]
+	var troops=defense(cities[point])
+	var present=p.king==point
+	if not present and paths.has(point) and route_cost(paths[point])<=p.ap:
+		troops=troops+p.army
+		present=true
+	var slots=troops.size()+int(present)
+	var value=power(troops)
+	for code in card_slice(turn,relief_count(turn,point,slots)):
+		value+=db.units[code].price
+	return value
+
+func reinforce_home():
+	var p=parties[turn]
+	if not can_recruit(p.king): return
+	var rng=decision_rng(10)
+	# Pay for genuine stock before optional spending. No attempt to buy remotely.
+	var desired=reserve_count(turn)
+	while cards(p)<desired:
+		var selection=find_recruit([p.king],cards(p)%2==1,p.gold,rng)
+		if not purchase_selection(selection): break
+
+func defend_home(point:int,prepared:bool):
+	var p=parties[turn]
+	var foe=parties[1-turn]
+	var paths=routes()
+	var last=lands(turn).size()==1
+	var enemy=power(foe.army)
+	if not prepared:
+		reinforce_home()
+		for g in p.army: Legion.supply([g],p,db)
+		restock_spells()
+	var strength=defense_estimate(point,paths)
+	var home_path=paths.get(point,[])
+	if not last and enemy>0:
+		if strength>=enemy*1.2:
+			var target_id=foe.king
+			if cities[target_id].owner==1-turn and expedition_power(reverse_siege(target_id))>=power(defense(cities[target_id])):
+				var launch=-1
+				var best=INF
+				for k in neighbors(target_id):
+					if not paths.has(k): continue
+					var cost=route_cost(paths[k])+attack_price(1-turn,false,duel)
+					if cost<=p.ap and cost<best:
+						launch=k
+						best=cost
+				if launch>=0:
+					return execute_order({id=target_id,path=paths[launch]})
+		elif strength<enemy*0.70:
+			# A different owned city is already a safe stopping point. Don't
+			# shuttle between it and the capital as the budget changes.
+			if p.king!=point and cities[p.king].owner==turn: return false
+			for k in paths:
+				if k!=point and cities[k].owner==turn:
+					if not paths[k].is_empty(): march_and_shop(paths[k][0])
+					return false
+			return false
+		elif strength<enemy*0.90 and not prepared and can_recruit(p.king):
+			# Normal reserve may exceed two. Only shop once per turn; future
+			# steps and resumed orders cannot enter this preparation phase.
+			for g in cities[p.king].extra:
+				if p.king==point: Legion.supply([g],p,db)
+	# Last city, zero enemy army, comparable strength or no legal interception.
+	if not home_path.is_empty(): march_and_shop(home_path[0])
+	return false
 
 func ai_action():
 	blocked_order=-1
@@ -397,10 +469,12 @@ func ai_action():
 	# Persist the opening phase before invade() checkpoints the order. Subsequent
 	# decisions (including a resumed save) spend only the remaining points.
 	var prepared=p.get("ai_prepared",false)
-	if not prepared: restock_spells()
 	p.ai_prepared=true
+	var point=threatened_city(turn)
+	if point>=0: return defend_home(point,prepared)
+	if not prepared: restock_spells()
 	if p.counter>=0:
-		if p.ap<2: return false
+		if p.ap<attack_price(cities[p.counter].owner,true,duel): return false
 		# This is the only legal attack. Do not hold cards back for a future
 		# city, or charge blindly against visibly superior defenders.
 		var strength=expedition_power(reverse_siege(p.counter))

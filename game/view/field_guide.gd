@@ -43,7 +43,10 @@ var chapter=0
 var stepped=false
 var previous=""
 
-func open(ui,origin):
+var duel=false
+
+func open(ui,origin,small=false):
+	duel=small
 	hud=ui
 	previous=origin
 	mouse_filter=Control.MOUSE_FILTER_STOP
@@ -96,11 +99,16 @@ func build():
 		var tab=action("%02d      %s"%[i+1,CHAPTERS[i]],157+284*i,171,270,53,show_page.bind(i),TEAL if current else SEA,GOLD if current else PAPER)
 		tab.name="Page%d"%i
 		if current: box(171+284*i,221,242,3,GOLD)
-	text_line(TITLE[chapter],158,246,1088,54,29,PAPER)
+	text_line("小型沙盒的主城与收入" if duel and chapter==3 else TITLE[chapter],158,246,1088,54,29,PAPER)
 	box(157,320,504,383,Color("122d40"),EDGE,9)
 	for i in 3:
 		var y=310+i*134
 		var entry=TEXT[chapter][i]
+		if duel:
+			match [chapter,i]:
+				[0,1]: entry=["小图行军与攻城","每轮 4 点。行军 1 点，借道距己城三段以上或补给不通的中立城需 2 点。攻敌城 3 点，攻中立城和末城反攻 2 点。"]
+				[2,2]: entry=["晋升保留生命比例","交战存活每战最多得 1 经验。各阶需 2、3、4、5 经验。晋升按原生命比例换算，低于一半补到一半。全灭不复活。"]
+				[3,1]: entry=["主城防守与税收","原主守出生城多一团二阶固定兵。每轮有城领 150 金，前两城各加 80 金，第 3～6 城各加 60 金，之后各加 40 金。"]
 		text_line("0%d"%(i+1),705,y,44,38,20,GOLD)
 		text_line(entry[0],751,y,525,38,21,GOLD)
 		var desc=text_line(entry[1],752,y+40,520,88,18,PAPER)
@@ -111,8 +119,12 @@ func build():
 		0: march()
 		1: reserve()
 		2: heal()
-		3: lair()
-	action(BACK[chapter] if stepped else ACTION[chapter],243,624,332,54,flip,TEAL,GOLD).name="TryStep"
+		3:
+			if duel: taxes()
+			else: lair()
+	var caption=BACK[chapter] if stepped else ACTION[chapter]
+	if duel and chapter==3: caption="回到两城" if stepped else "再占一城"
+	action(caption,243,624,332,54,flip,TEAL,GOLD).name="TryStep"
 	box(157,729,1122,1,EDGE)
 	text_line(HOTKEYS[chapter],158,746,898,55,17,LIGHT)
 	var last=chapter==3
@@ -128,7 +140,7 @@ func city(x,y,title,ours,king):
 	text_line(title,x-60,y-25,120,56,19,PAPER,1)
 
 func march():
-	text_line("新战役    /    攻城示例",184,341,433,36,17,LIGHT)
+	text_line("新战役    /    攻中立城示例",184,341,433,36,17,LIGHT)
 	box(304,463,214,4,ICE if stepped else GOLD)
 	city(276,465,"主城",true,not stepped)
 	city(540,465,"邻城",stepped,stepped)
@@ -158,6 +170,13 @@ func heal():
 	for j in 10:
 		box(206+j*41,473,36,39,ICE if j<5 or stepped else Color("2d4557"))
 	text_line("恢复满编，保留经验" if stepped else "100 × 50% × 80% = 40 金",185,548,448,46,20,PAPER,1)
+
+func taxes():
+	text_line("小型沙盒    /    下轮收入",184,341,433,36,17,LIGHT)
+	var count=3 if stepped else 2
+	for i in count:
+		city(409+(2*i-count+1)*75,457,"主城" if i==0 else "城池",true,i==0)
+	text_line("150 ＋ 160 ＋ 60 ＝ 370 金" if stepped else "150 ＋ 160 ＝ 310 金",176,547,465,42,21,PAPER,1)
 
 func lair():
 	text_line("大型战役    /    四座核心城",184,341,433,36,17,LIGHT)

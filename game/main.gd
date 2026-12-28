@@ -214,7 +214,7 @@ func show_guide():
 	if mode=="map": map_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	guide=Guide.new()
 	guide.closed.connect(close_guide,CONNECT_ONE_SHOT)
-	guide.open(ui,mode)
+	guide.open(ui,mode,campaign_players==2 if mode=="menu" else (w.duel and (mode=="map" or not training)))
 	mode="guide"
 	if guide.previous=="battle": sync_battle_grid()
 
@@ -1346,7 +1346,10 @@ func map_header(p):
 	ui.icon("coin",350,34,1.06)
 	ui.text("%d"%p.gold,374,3,117,35,25 if p.gold<100000 else 21,HUD.SUN,0,null,"number")
 	var income=int(p.get("tax_base",0))+int(p.get("tax_lands",0))
-	ui.label("购入  −%d"%purchase_cost if purchase!="" else "税收  +%d"%income,374,38,119,25,15,PINK if purchase!="" else Color("7dedbd"),0)
+	var tax_label=ui.label("购入  −%d"%purchase_cost if purchase!="" else "税收  +%d"%income,374,38,119,25,15,PINK if purchase!="" else Color("7dedbd"),0)
+	if w.duel and purchase=="":
+		tax_label.mouse_filter=Control.MOUSE_FILTER_PASS
+		tax_label.tooltip_text="本轮底薪 %d 金  ·  城税 %d 金\n前两城各 80 金，第 3～6 城各 60 金，之后各 40 金。\n按当前领地，下轮预计收入 %d 金。"%[p.tax_base,p.tax_lands,w.income(w.player)]
 	ui.icon("ap",537,35,.96,ICE)
 	ui.text(str(p.ap),558,14,36,43,21,HUD.PALE,1,null,"number")
 	ui.label("/  %d"%w.cfg.ap,597,14,47,43,18,MUTED)
@@ -1565,18 +1568,16 @@ func hover_city(id:int):
 	var actions=[]
 	var here=k==w.parties[w.player].king
 	if c.owner==-1 and order.kind=="invade" and not here:
-		actions.append(["行军",w.action_at(k,true)])
-		actions.append(["攻城",order])
-	elif order.kind=="march":
-		actions.append(["行军" if c.owner==w.player else "借道盟城",order])
-	elif order.kind=="invade":
-		actions.append(["就地攻城" if here else "出兵攻城",order])
-	elif order.kind=="counter":
-		actions.append(["反攻末城",order])
+		var transit=w.action_at(k,true)
+		actions.append([w.order_label(k,transit),transit])
+		actions.append([w.order_label(k,order),order])
+	elif order.cost>0:
+		actions.append([w.order_label(k,order),order])
 	if actions.is_empty() and not here and w.parties[w.player].counter<0:
 		var path=w.routes().get(k,[])
-		if path.size()>1 and path.size()<=w.parties[w.player].ap:
-			actions.append(["途经商店" if route_store(path)>=0 else "行军",{cost=path.size(),legal=true}])
+		var fare=w.route_cost(path)
+		if path.size()>1 and (w.duel or fare<=w.parties[w.player].ap):
+			actions.append(["途经商店" if route_store(path)>=0 else "行军",{cost=fare,legal=fare<=w.parties[w.player].ap}])
 	map_costs.text=order.reason if actions.is_empty() else ""
 	map_costs.set_meta("orders",actions)
 	map_costs.queue_redraw()
@@ -1673,7 +1674,7 @@ func attack_panel(c):
 	var mover=w.parties[w.player]
 	if via: route_option(box,route,order_y+49,264)
 	if route.size()>1:
-		var walk=ui.action("行军 %d 步"%route.size(),20,order_y,264,44,march,"on","flag",17,box,route.size())
+		var walk=ui.action("行军 %d 步"%route.size(),20,order_y,264,44,march,"on","flag",17,box,w.route_cost(route))
 		var path_names=[]
 		for k in route: path_names.append(w.cities[k].name)
 		walk.tooltip_text=" → ".join(path_names)+"\n借道，不占城。"
@@ -1681,10 +1682,11 @@ func attack_panel(c):
 		return
 	if c.owner==-1 and orders.kind=="invade" and selected!=mover.king:
 		var step=w.action_at(selected,true)
-		var pass_btn=ui.action("行军",20,order_y,128,44,march,"on","flag",17,box,step.cost)
+		var pass_btn=ui.action(w.order_label(selected,step),20,order_y,128,44,march,"on","" if w.duel else "flag",17,box,step.cost)
 		pass_btn.disabled=not step.legal
 		pass_btn.tooltip_text="只赶路，不战斗、不占城。可停留或继续行军。" if step.legal else step.reason
-		var siege_btn=ui.action("攻城",156,order_y,128,44,invade,"gold","swords",17,box,orders.cost)
+		if step.cost>1: pass_btn.tooltip_text+="\n距最近己城至少三段或补给不通，借道需 2 点。"
+		var siege_btn=ui.action(w.order_label(selected,orders),156,order_y,128,44,invade,"gold","" if w.duel else "swords",17,box,orders.cost)
 		siege_btn.disabled=not orders.legal
 		siege_btn.tooltip_text="与守军交战，获胜后占城。" if orders.legal else orders.reason
 		position_popup()
@@ -1697,7 +1699,7 @@ func attack_panel(c):
 		move_btn.tooltip_text="只借道，不接管城池或参与守城。\n解盟或此城失守，借驻国王返回最近的己城。"
 		position_popup()
 		return
-	var action="反攻末城" if orders.kind=="counter" else ("就地攻城" if c.owner==-1 and selected==mover.king else "出兵攻城")
+	var action=w.order_label(selected,orders)
 	var btn=ui.action(action if orders.cost>0 else orders.reason,20,order_y,264,44,invade,"gold","swords" if orders.cost>0 else "",18,box,orders.cost)
 	btn.disabled=not orders.legal
 	btn.tooltip_text="随军军力 %d  ·  城内可见军力 %d\n双方均可用全局手牌增援"%[roundi(w.power(w.parties[w.player].army)),roundi(w.power(troops))]
@@ -1778,7 +1780,7 @@ func garrison_panel(box,c,p):
 	ui.label("守备 %d 团  ·  军力 %d  ·  %s%s"%[army.size(),roundi(w.power(army)),w.cfg.races[c.local],w.specialty(c.id) if w.specialty(c.id)!="" else "兵源"],20,137,370,38,17,ICE,1,box)
 	var route=route_to_selected()
 	var via=route_store(route)>=0 or (selected==p.king and w.shop_zone(selected)>=0)
-	ui.action("行军" if not route.is_empty() else order.reason,20,186,115,41,march,"on","",16,box,route.size()).disabled=route.is_empty()
+	ui.action("行军" if not route.is_empty() else order.reason,20,186,115,41,march,"on","",16,box,w.route_cost(route)).disabled=route.is_empty()
 	if via: route_option(box,route,235,368)
 	ui.action(up,143,186,121,41,upgrade,"on","",15,box).disabled=fee==0 or p.gold<fee or c.up==w.cycle or not w.can_manage(selected)
 	ui.action("全补 %d"%total if total else "无需补给",271,186,117,41,supply_all,"on","",15,box).disabled=total<=0 or total>p.gold or not w.can_manage(selected)
@@ -1795,6 +1797,7 @@ func garrison_panel(box,c,p):
 		ui.portrait(portraits,field.models,g.code,1,y+6,55,68,list,ICE)
 		ui.text("%s   %s   %d/%d 人"%[kind,u.name,g.hp.size(),u.count],68,y,278,36,16,HUD.PALE,0,list)
 		var xp="固定编制" if g.kind=="fixed" else ("满阶" if u.next=="" else "经验 %d/%d"%[g.xp,u.tier+1])
+		if g.get("home_guard",false): xp="主城增援"
 		ui.label("生命 %d\n%s"%[Legion.health(g),xp],68,y+35,114,44,13,MUTED,0,list)
 		if g.kind!="fixed":
 			var cost=Legion.cost(g,w.db)
@@ -1956,7 +1959,7 @@ func route_to_selected()->Array:
 	var p=w.parties[w.player]
 	if p.counter>=0 or w.turn!=w.player or p.king==selected: return []
 	var route=w.routes().get(selected,[])
-	return route if route.size()<=p.ap else []
+	return route if w.route_cost(route)<=p.ap else []
 
 func route_store(route:Array)->int:
 	for k in route:
@@ -2122,7 +2125,7 @@ func show_ledger():
 			ui.label(table[i][0],x+25,y,372,68,22,HUD.PALE,0)
 			var amount=table[i][1]
 			ui.label(str(amount) if amount is String else "%d"%amount,x+388,y,209,68,24,GOLD if i==7 else ICE,2)
-	ui.label("收入按回合开始时的领地结算。旧版存档从首次载入时起记账。",82,771,1220,54,18,MUTED,0)
+	ui.label("本轮底薪 %d 金，城税 %d 金。每城分段累加，前两城各 80 金，第 3～6 城各 60 金，之后各 40 金。"%[p.tax_base,p.tax_lands] if w.duel else "收入按回合开始时的领地结算。旧版存档从首次载入时起记账。",82,771,1220,54,18,MUTED,0)
 
 func show_report():
 	mode="report"
@@ -2168,7 +2171,7 @@ func show_report():
 			ui.label(columns[i],xs[i],y,220,60,17,color,0,list)
 		y+=67
 	list.custom_minimum_size.y=maxi(70,y)
-	ui.label("未晋升的军团保留逐人伤势。补给费用按结算时的伤势计算。",55,838,1318,42,16,MUTED,0)
+	ui.label("晋升保留总生命比例，最低 50%。未晋升的军团保留逐人伤势。" if w.duel else "未晋升的军团保留逐人伤势。补给费用按结算时的伤势计算。",55,838,1318,42,16,MUTED,0)
 
 func end_turn():
 	if w.parties[w.player].counter>=0:

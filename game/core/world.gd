@@ -79,6 +79,8 @@ func set_seats(layout):
 # Keep the original map economy snapshot intact for seed validation.
 var turn_rules=db.read("profiles/campaign/turn")
 var guard_rules=db.read("profiles/campaign/garrisons_v1")
+const DUEL_REVISION=1
+var duel=false
 var regional_guards=false
 var captures={}
 var shop_rules=db.read("profiles/campaign/shops_v1")
@@ -127,9 +129,12 @@ func install_map(snapshot):
 	cfg.upgrade=economy.upgrade.duplicate()
 	roads=Roads.new(map_snapshot.nodes.size(),map_snapshot.edges)
 
+static func duel_tax(count:int)->int:
+	return mini(count,2)*80+clampi(count-2,0,4)*60+maxi(count-6,0)*40
+
 func income_for(count:int)->int:
 	if count<=0: return 0
-	return int(economy.base)+count*int(economy.per_city)
+	return int(economy.base)+(duel_tax(count) if duel else count*int(economy.per_city))
 
 func income(side:int)->int:
 	return income_for(lands(side).size())
@@ -188,7 +193,7 @@ func start_continent(code:String,map_seed:int,ai_seed:int,layout:String="",gener
 		return false
 	return start(layout.find(code),ai_seed,layout,snapshot)
 
-func start_regions(code:String,players:int,map_seed:int,ai_seed:int):
+func start_regions(code:String,players:int,map_seed:int,ai_seed:int,sandbox=false):
 	if players<2 or players>4 or code.length()!=1 or not db.world.codes.has(code) or map_seed<0 or map_seed>2147483647:
 		last_map_error="无效的战役规模、国王或地图种子"
 		return false
@@ -205,9 +210,9 @@ func start_regions(code:String,players:int,map_seed:int,ai_seed:int):
 	if snapshot.is_empty():
 		last_map_error="分区地图未通过校验，保留了原存档"
 		return false
-	return start(layout.find(code),ai_seed,layout,snapshot)
+	return start(layout.find(code),ai_seed,layout,snapshot,0,sandbox and players==2)
 
-func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0):
+func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0,small_sandbox=false):
 	last_map_error=""
 	if not Validator.valid_seats(layout) or not integer_between(opening,0,3) or not integer_between(side,-1,3) or not integer_between(match_seed,0,1073741823):
 		last_map_error="无效的座次、先手或种子"
@@ -248,6 +253,7 @@ func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0):
 		last_map_error="空港与分城兵源配置无效"
 		return false
 	install_map(snapshot)
+	duel=small_sandbox and side>=0 and snapshot.map_version==2 and snapshot.players==2
 	specialties=types
 	regional_guards=snapshot.map_version==2
 	captures={}
@@ -306,6 +312,10 @@ func refresh():
 			var codes=guard_rules.realm[cfg.codes[c.local]] if regional_guards else cfg.guards[c.local]
 			for i in int(c.level):
 				c.fixed.append(b.make_group(codes[i],"fixed"))
+			if duel and c.owner>=0 and cfg.start[c.owner]==c.id:
+				var home=b.make_group(guard_rules.realm[cfg.codes[c.owner]][1],"fixed")
+				home.home_guard=true
+				c.fixed.append(home)
 		c.sold={}
 
 func lands(side):
@@ -491,6 +501,27 @@ func transfer(k,g):
 	dest.append(g)
 	return true
 
+func route_cost(path:Array,prices=[]) -> int:
+	if not duel or path.is_empty(): return path.size()
+	if prices.is_empty(): prices=roads.supply_prices(turn,cities)
+	var total=0
+	for k in path: total+=prices[k]
+	return total
+
+static func attack_price(owner:int,counter:bool,small:bool)->int:
+	return 3 if small and owner>=0 and not counter else 2
+
+func order_label(k:int,order:Dictionary)->String:
+	if order.kind=="march":
+		if order.cost>1: return "远征借道"
+		return "借道盟城" if cities[k].owner>=0 and cities[k].owner!=turn else "行军"
+	if order.kind=="counter": return "反攻末城"
+	if order.kind=="invade":
+		if parties[turn].king==k: return "就地攻城"
+		if duel: return "攻中立城" if cities[k].owner<0 else "攻敌城"
+		return "攻城" if cities[k].owner<0 else "出兵攻城"
+	return order.reason
+
 # Neutral towns have two distinct orders. Siege callers retain the original
 # attack quote, even if the cheaper travel order is the only affordable one.
 func action_at(k:int,pass_neutral:bool=false)->Dictionary:
@@ -505,7 +536,7 @@ func action_at(k:int,pass_neutral:bool=false)->Dictionary:
 			result.reason="仅可反攻末城"
 			return result
 		result.kind="counter"
-		result.cost=2
+		result.cost=attack_price(c.owner,true,duel)
 	elif k==p.king and (c.owner>=0 or pass_neutral):
 		result.reason="国王驻地"
 		return result
@@ -514,13 +545,13 @@ func action_at(k:int,pass_neutral:bool=false)->Dictionary:
 		return result
 	elif (c.owner>=0 or pass_neutral) and Roads.passable(c.owner,turn,p.ally):
 		result.kind="march"
-		result.cost=1
+		result.cost=route_cost([k])
 	else:
 		result.kind="invade"
-		result.cost=2
+		result.cost=attack_price(c.owner,false,duel)
 	if result.kind=="counter" and p.ally>=0 and c.owner==p.ally: result.reason="须先解盟"
 	elif p.ap<result.cost: result.reason="行动点不足"
-	elif result.cost==2 and p.army.is_empty() and cards(p)==0: result.reason="缺少随军或手牌"
+	elif result.kind in ["invade","counter"] and p.army.is_empty() and cards(p)==0: result.reason="缺少随军或手牌"
 	else: result.legal=true
 	return result
 
@@ -547,10 +578,40 @@ func king(side):
 	if side==player: g.slot=int(parties[side].get("king_slot",-1))
 	return g
 
-func reserve_count(side):
+func stronghold(side:int)->int:
+	if not duel or side==player or parties[side].counter>=0 or parties[side].out: return -1
+	var owned=lands(side)
+	if owned.size()==1: return owned[0]
+	var capital=cfg.start[side]
+	return capital if capital in owned else -1
+
+func threatened_city(side:int)->int:
+	var point=stronghold(side)
+	if point<0: return -1
+	var foe=1-side
+	var enemy=parties[foe]
+	if enemy.out or enemy.counter>=0: return -1
+	# The final edge is a siege. Only an enemy-owned or neutral intermediate
+	# town can be crossed by that enemy, irrespective of remaining AP.
+	var adjacent=neighbors(enemy.king)
+	if point in adjacent: return point
+	for hop in adjacent:
+		if Roads.passable(cities[hop].owner,foe,-1) and point in neighbors(hop): return point
+	return -1
+
+func protected_cards(side:int)->int:
+	return mini(2,cards(parties[side])) if threatened_city(side)>=0 else 0
+
+func ordinary_reserve(side):
+	if duel: return clampi(lands(side).size()-8,1,6)
 	if living()>2:
 		return int(cfg.ai.get("front_reserve",1)) if lands(side).size()>=cfg.ai.get("reserve_threshold",8) else 1
 	return clampi(lands(side).size()-int(cfg.ai.reserve_after),1,int(cfg.ai.reserve_cap))
+
+func reserve_count(side):
+	if duel and parties[side].counter>=0: return 0
+	var base=ordinary_reserve(side)
+	return maxi(base,2) if threatened_city(side)>=0 else base
 
 func ai_attack_cards(reverse=false):
 	# The attacking king takes one place. Existing groups may overflow into
@@ -559,14 +620,31 @@ func ai_attack_cards(reverse=false):
 	var held=cards(p)
 	var free=maxi(0,(17 if reverse else 23)-p.army.size())
 	if p.counter>=0: return mini(free,held)
+	if duel: return mini(free,maxi(0,held-reserve_count(turn)))
 	return mini(free,mini(held,maxi(int(p.army.is_empty()),int(held-reserve_count(turn)))))
 
-func deploy_ai(side,army,kind,limit):
-	var p=parties[side]
-	for code in p.hand:
-		while p.hand[code]>0 and army.size()<limit:
-			p.hand[code]-=1
-			army.append(b.make_group(code,kind))
+# Reserve the first cards in hand order. Projections and deployment use
+# the same slice, including when there are several cards of the same type.
+func card_slice(side:int,count:int,skip:int=0)->Array:
+	var result=[]
+	var hand=parties[side].hand
+	for code in hand:
+		var bypass=mini(skip,int(hand[code]))
+		skip-=bypass
+		var take=mini(count-result.size(),int(hand[code])-bypass)
+		for i in take: result.append(code)
+		if result.size()==count: break
+	return result
+
+func deploy_ai(side,army,kind,limit,skip=0):
+	for code in card_slice(side,maxi(0,limit-army.size()),skip):
+		parties[side].hand[code]-=1
+		army.append(b.make_group(code,kind))
+
+func relief_count(side:int,k:int,occupied:int)->int:
+	var key=k==stronghold(side)
+	var pool=cards(parties[side])-(0 if key else protected_cards(side))
+	return mini(maxi(0,18-occupied),mini(pool,2 if key else ordinary_reserve(side)))
 
 func first_capture_available(c):
 	return regional_guards and c.owner<0 and c.id%12!=0 and not captures.has(str(c.id))
@@ -587,7 +665,7 @@ func award_capture(c,codes):
 func invade(k):
 	blocked_order=-1
 	var action=action_at(k)
-	if not action.legal or action.cost!=2: return false
+	if not action.legal or action.kind not in ["invade","counter"]: return false
 	var c=cities[k]
 	var p=parties[turn]
 	if not save(k):
@@ -595,22 +673,26 @@ func invade(k):
 		return false
 	pending_city=-1
 	var reverse = player>=0 and c.owner==player
-	attack={id=next_battle_id,city=k,attacker=turn,defender=c.owner,reverse=reverse,
+	attack={id=next_battle_id,city=k,attacker=turn,defender=c.owner,reverse=reverse,kind=action.kind,cost=action.cost,
 		first_capture=first_capture_available(c),
 		defender_hand=parties[c.owner].hand.duplicate() if c.owner>=0 else {}}
 	next_battle_id+=1
 	var a=[king(turn)]+p.army.duplicate(true)
 	var d=defense(c).duplicate(true)
 	if c.owner>=0 and parties[c.owner].king==k: d.push_front(king(c.owner))
-	if turn!=player: deploy_ai(turn,a,"army",a.size()+ai_attack_cards(reverse))
+	if turn!=player: deploy_ai(turn,a,"army",a.size()+ai_attack_cards(reverse),protected_cards(turn))
 	if c.owner>=0 and c.owner!=player:
 		var limit=18
-		if living()==2:
+		var skip=0
+		if duel:
+			limit=d.size()+relief_count(c.owner,k,d.size())
+			if k!=stronghold(c.owner): skip=protected_cards(c.owner)
+		elif living()==2:
 			limit=mini(limit,d.size()+reserve_count(c.owner))
 		elif cfg.ai.get("front_response",0)>0:
 			# A relief force may not consume all the cards being saved for a siege.
 			limit=mini(limit,d.size()+int(cfg.ai.front_response))
-		deploy_ai(c.owner,d,"extra",limit)
+		deploy_ai(c.owner,d,"extra",limit,skip)
 	b.defensive=reverse
 	if reverse: b.setup(d,a,parties[player].hand)
 	else: b.setup(a,d,p.hand if turn==player else {})
@@ -678,7 +760,7 @@ func finish():
 	# Resolve removes the fallen and can change survivors' codes. Keep the entry list first.
 	var first=attack.get("first_capture",false) and old<0 and b.winner==0 and first_capture_available(c)
 	var pool=Guards.pool(c.neutral,b.groups) if first else []
-	var results=Legion.resolve(b)
+	var results=Legion.resolve(b,duel)
 	if participating: complete_report(results[0])
 	if attack.reverse: results.reverse()
 	p.army=results[0]
@@ -694,7 +776,7 @@ func finish():
 		else:
 			g.kind="extra"
 			c.extra.append(g)
-	p.ap-=2
+	p.ap-=attack.cost
 	p.ledger.attacks+=1
 	if old>=0: parties[old].ledger.defenses+=1
 	if b.winner==int(attack.reverse):
@@ -711,6 +793,7 @@ func finish():
 		p.counter=-1
 		c.owner=turn
 		if regional_guards: c.neutral=[]
+		if duel: c.fixed=c.fixed.filter(func(g): return not g.get("home_guard",false))
 		if first: award_capture(c,pool)
 		# The new ruler must pay to claim the land. Its shared sale is not reset.
 		if sites.has(str(c.id)): sites[str(c.id)].owner=-1
@@ -798,6 +881,15 @@ func save(upcoming=pending_city):
 		return false
 	var state={version=2,pending=upcoming,report=last_report,next_battle=next_battle_id,profile=db.profile,seed=campaign_seed,seats=seats,player=player,cycle=cycle,turn=turn,cities=cities,parties=parties,serial=b.serial,logbook=logbook,ended=ended}
 	state.first_seat=first_seat
+	if duel:
+		state.duel_rules_revision=DUEL_REVISION
+		state.mode="sandbox"
+		if upcoming>=0:
+			var order=action_at(upcoming)
+			if not order.legal or order.kind not in ["counter","invade"]:
+				last_save_error="待战命令已失效"
+				return false
+			state.pending_order={target=upcoming,side=turn,owner=cities[upcoming].owner,kind=order.kind,cost=order.cost}
 	if map_snapshot.map_version>0:
 		state.version=3
 		var fields=Regions.FIELDS if map_snapshot.map_version==2 else Validator.FIELDS
@@ -908,6 +1000,13 @@ func validate_state(state,library,snapshot):
 	if state.cities.size()!=n or state.parties.size()!=side_count: return false
 	if not integer_between(state.turn,0,side_count-1) or not integer_between(state.player,0,side_count-1): return false
 	if not SandboxAI.valid_parties(state.parties,state.player,regional,sandbox_rules): return false
+	var small=state.has("duel_rules_revision")
+	if small:
+		if not integer_between(state.duel_rules_revision,DUEL_REVISION,DUEL_REVISION): return false
+		if state.version!=3 or state.get("mode")!="sandbox" or not regional or side_count!=2: return false
+		if not state.has("shop_revision") or not state.parties[1-int(state.player)].has("sandbox_role"): return false
+		if n!=24 or snapshot.starts.size()!=2 or snapshot.starts[0]!=0 or snapshot.starts[1]!=12: return false
+	elif state.has("pending_order") or state.get("mode")=="sandbox": return false
 	if not integer_between(state.get("first_seat",0),0,side_count-1): return false
 	if not integer_between(state.ended,-1,4) or not integer_between(state.cycle,1) or not integer_between(state.serial,1): return false
 	if not integer_between(state.get("seed",0),0,1073741823) or not integer_between(state.get("pending",-1),-1,n-1): return false
@@ -940,7 +1039,8 @@ func validate_state(state,library,snapshot):
 		if not integer_between(c.id,i,i) or not integer_between(c.owner,-1,side_count-1) or not integer_between(c.level,1,5) or not integer_between(c.local,0,3): return false
 		if not integer_between(c.up,-1,state.cycle) or not c.name is String or not valid_inventory(c.sold,library): return false
 		if c.owner>=0: owned[int(c.owner)]+=1
-		if not c.extra is Array or not c.fixed is Array or c.fixed.size()>c.level: return false
+		var bonus=small and c.owner>=0 and snapshot.starts[int(c.owner)]==i
+		if not c.extra is Array or not c.fixed is Array or c.fixed.size()>c.level+int(bonus): return false
 		if c.owner<0 and not c.extra.is_empty(): return false
 		if state.version==3:
 			var node=snapshot.nodes[i]
@@ -972,7 +1072,15 @@ func validate_state(state,library,snapshot):
 			var base=int(snapshot.economy.base)
 			var rate=int(snapshot.economy.per_city)
 			if not integer_between(p.get("tax_base"),0,base) or not integer_between(p.get("tax_lands"),0,n*rate): return false
-			if int(p.tax_lands)%rate!=0 or p.tax_base!=(base if p.tax_lands else 0): return false
+			if p.tax_base!=(base if p.tax_lands else 0): return false
+			if small:
+				var valid_tax=false
+				for amount in range(n+1):
+					if duel_tax(amount)==p.tax_lands:
+						valid_tax=true
+						break
+				if not valid_tax: return false
+			elif int(p.tax_lands)%rate!=0: return false
 		if not integer_between(p.get("losses",0),0,5) or not integer_between(p.get("repeat_count",0),0,4): return false
 		var taken=p.get("taken",{})
 		if not taken is Dictionary: return false
@@ -1015,12 +1123,19 @@ func validate_state(state,library,snapshot):
 		var old_defeat=not regional and expected==4 and alive.size()==1 and owned[alive[0]]==n and state.ended==alive[0]
 		if not (old_neutral or old_defeat): return false
 	if state.version==3 and not valid_history(state,n): return false
+	if small and state.has("pending_order")!=(state.get("pending",-1)>=0): return false
 	if state.get("pending",-1)>=0:
 		var p=state.parties[int(state.turn)]
 		var k=int(state.pending)
 		var city=state.cities[k]
 		if p.army.is_empty() and cards(p)==0: return false
-		if city.owner==state.turn or (city.owner>=0 and p.ally==city.owner) or p.ap<2 or p.out or state.ended>=0: return false
+		var cost=attack_price(int(city.owner),p.counter>=0,small)
+		if city.owner==state.turn or (city.owner>=0 and p.ally==city.owner) or p.ap<cost or p.out or state.ended>=0: return false
+		if small:
+			var pending=state.pending_order
+			if not pending is Dictionary or not pending.has_all(["target","side","owner","kind","cost"]): return false
+			if pending.target!=k or pending.side!=state.turn or pending.owner!=city.owner or pending.cost!=cost: return false
+			if pending.kind!=("counter" if p.counter>=0 else "invade"): return false
 		var graph=Roads.new(n,snapshot.edges)
 		var local_siege=city.owner==-1 and k==p.king
 		if p.counter>=0:
@@ -1029,6 +1144,7 @@ func validate_state(state,library,snapshot):
 	for entry in lists:
 		var army=entry[0]
 		var guard_tiers={}
+		var has_bonus=false
 		var neutral=entry.size()==4
 		var allowed=[]
 		if neutral:
@@ -1041,7 +1157,14 @@ func validate_state(state,library,snapshot):
 			seen[int(g.id)]=true
 			var u=library[g.code]
 			if not integer_between(g.slot,-1,53) or not integer_between(g.xp,0,u.tier): return false
-			if neutral:
+			if g.has("home_guard"):
+				if not small or neutral or g.kind!="fixed" or has_bonus or g.xp!=0: return false
+				if not g.home_guard is bool or not g.home_guard: return false
+				var host=entry[2]
+				if host.owner<0 or snapshot.starts[int(host.owner)]!=host.id: return false
+				if g.code!=guard_rules.realm[order[int(host.owner)]][1]: return false
+				has_bonus=true
+			elif neutral:
 				if g.xp!=0 or g.code not in allowed: return false
 				allowed.erase(g.code)
 			elif g.kind=="fixed":
@@ -1132,6 +1255,7 @@ func restore():
 		if not configure(profile): continue
 		if state.version==3 and not db.enable_neutrals(): continue
 		install_map(snapshot)
+		duel=state.has("duel_rules_revision")
 		_restore_layout(state)
 		specialties=Shops.assign(snapshot,shop_rules,db.units) if state.has("shop_revision") else []
 		regional_guards=state.has("garrison_revision")

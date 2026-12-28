@@ -126,7 +126,7 @@ func bind_world(world,selected:int,state:Dictionary,watch=false):
 	route_preview=[]
 	if not observing and w.turn==w.player and w.parties[w.player].counter<0 and focus_city>=0:
 		var path=w.routes().get(focus_city,[])
-		if path.size()<=w.parties[w.player].ap: route_preview=path
+		if w.route_cost(path)<=w.parties[w.player].ap: route_preview=path
 	if not camera.has("center"):
 		_frame_home(home)
 	else:
@@ -515,9 +515,11 @@ func _get_tooltip(at:Vector2)->String:
 	var ruler=w.cfg.races[c.owner] if c.owner>=0 else "中立"
 	var order=orders[id]
 	var hint=order.reason
-	if order.legal: hint=("行军" if order.cost==1 else "攻城")+"  ⚡ %d"%order.cost
-	if c.owner==-1 and w.action_at(id).legal:
-		hint="行军 ⚡ 1 / 攻城 ⚡ 2" if order.legal else "就地攻城 ⚡ 2"
+	if order.legal: hint=w.order_label(id,order)+" ⚡ %d"%order.cost
+	if c.owner==-1:
+		var siege=w.action_at(id)
+		if siege.legal:
+			hint=(hint+" / " if order.legal else "")+w.order_label(id,siege)+" ⚡ %d"%siege.cost
 	var adj=[]
 	for k in w.neighbors(id): adj.append(w.cities[k].name)
 	return "%s  %s级  ·  %s\n驻军 %d 团   军力 %d     %s\n直达  %s"%[c.name,TIERS[c.level],ruler,w.defense(c).size(),roundi(w.power(w.defense(c))),hint,"、".join(adj)]

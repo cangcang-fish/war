@@ -316,6 +316,9 @@ func footer(u):
 	else:
 		family=route_units(u.route)
 		meta="本路线已达最高阶" if u.next=="" else "交战并存活，每战最多 1 经验   ·   累计 %d 经验晋升并恢复满编"%(u.tier+1)
+		var app=atlas.get_parent()
+		if u.next!="" and (app.campaign_players==2 if app.return_mode=="menu" else (app.w.duel and (app.return_mode=="map" or not app.training))):
+			meta="交战存活每战最多 1 经验   ·   满 %d 经验晋升，保留生命比例，最低 50%%"%(u.tier+1)
 	ui.text("四族国王" if king else "晋升路线",370,680,141,43,22,GOLD,0)
 	ui.label(meta,505,680,873,43,17,MUTED,2)
 	var step=1032.0/family.size()

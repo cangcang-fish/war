@@ -30,16 +30,24 @@ static func supply(army,party,db):
 	for g in army: g.hp=full(db.units[g.code])
 	return true
 
-static func advance(g,db):
+static func advance(g,db,duel=false):
 	var u = db.units[g.code]
 	if not g.fought or g.kind=="fixed" or u.next=="": return
 	g.xp+=1
 	if g.xp>=u.tier+1:
 		g.code=u.next
 		g.xp=0
-		g.hp=full(db.units[g.code])
+		var promoted=db.units[g.code]
+		if duel:
+			# Round once for the whole company. Distribute the remainder in slot order.
+			var fraction=clampf(float(health(g))/(u.hp*u.count),0.5,1.0)
+			var count=int(promoted.count)
+			var total=ceili(promoted.hp*count*fraction-0.0000001)
+			g.hp=[]
+			for i in count: g.hp.append(int(total/count)+int(i<total%count))
+		else: g.hp=full(promoted)
 
-static func resolve(board):
+static func resolve(board,duel=false):
 	var result = [[],[]]
 	for g in board.groups:
 		if g.kind=="king" or g.removed or g.live<=0: continue
@@ -48,5 +56,5 @@ static func resolve(board):
 	for s in board.alive:
 		if not s.group.removed and s.group.kind!="king": s.group.hp.append(s.hp)
 	for army in result:
-		for g in army: advance(g,board.db)
+		for g in army: advance(g,board.db,duel)
 	return result

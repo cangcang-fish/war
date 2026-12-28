@@ -243,7 +243,9 @@ func _lineup():
 		_txt(u.name,x+131,916,20,WHITE)
 		_txt("%d 人"%u.count,x+131,945,18,edge)
 	if not is_instance_valid(app.menu_message) or app.menu_message.text=="":
-		_txt("每轮 %d 点   ·   行军 1   ·   攻城 2"%app.w.turn_rules.ap,220,705,17,WHITE)
+		var hint="每轮 %d 点   ·   行军 1   ·   攻城 2"%app.w.turn_rules.ap
+		if current.players==2: hint="行军 1～2   ·   攻中立 2   ·   攻敌 3"
+		_txt(hint,220,705,17,WHITE)
 
 func _draw():
 	if not current: return
