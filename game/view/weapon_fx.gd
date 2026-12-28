@@ -1,0 +1,231 @@
+extends Node2D
+# Normal alpha for braids and electric filaments. The other attacks keep
+# their existing additive canvas. All positions below are presentation only.
+const JADE=Color("2ff6c7")
+const ICE=Color("a7dbff")
+const STORM=Color("8172ff")
+const FIRE=Color("ff7225")
+const HONEY=Color("ffcc65")
+const LIGHTS=3
+var host
+var field
+var sim
+var flights={}
+var charges=[]
+var contacts=[]
+var lights=[]
+var cells={}
+var budget=0
+var k=1.
+
+func bind(fx):
+	host=fx
+	field=fx.field
+	for i in LIGHTS:
+		var lamp=OmniLight3D.new()
+		lamp.shadow_enabled=false
+		lamp.omni_range=.34
+		lamp.hide()
+		field.models.add_child(lamp)
+		lights.append(lamp)
+
+func reset():
+	flights.clear()
+	charges.clear()
+	contacts.clear()
+	sim=null
+	if field: field.models.clear_charge()
+	for l in lights: l.hide()
+	queue_redraw()
+
+func _lamp(at,color,power):
+	if budget>=LIGHTS or power<.1: return
+	for i in budget:
+		if lights[i].position.distance_squared_to(at)<.12: return
+	var lamp=lights[budget]
+	lamp.position=at+Vector3.UP*.07
+	lamp.light_color=color
+	lamp.light_energy=power
+	lamp.show()
+	budget+=1
+
+func _source(s,base):
+	var p=field.models.socket(s,true)
+	return p+field.world(base-field.models.displayed(s),0)
+
+func sync(board):
+	sim=board
+	budget=0
+	field.models.clear_charge()
+	charges.clear()
+	contacts.clear()
+	# Resolve contacts before expiring missiles. Attack interval exceeds flight
+	# time on both rigs. Never retain a reference to a pooled simulation Shot.
+	for i in range(host.events.size()-1,-1,-1):
+		var e=host.events[i]
+		var age=(sim.tick-e.tick)*sim.dt
+		if age>.4: break
+		var actor=sim.soldiers[e.actor]
+		var code=actor.u.id
+		if not field.models.ELEMENTS.has(code): continue
+		contacts.append(e)
+		if not e.has("weapon"):
+			e.weapon=code
+			if code!="O84":
+				var shot=flights.get(e.actor)
+				e.source=shot.start if shot and shot.target==e.target and shot.due==e.tick else _source(actor,e.origin)
+				var victim=sim.soldiers[e.target]
+				if not victim.airborne and victim.hp>0 and field.models.used.has(victim.id):
+					e.at=field.models.socket(victim)+field.world(e.point-field.models.displayed(victim),0.)
+		if age<.21:
+			var power=2.55*(1.-age/.21)
+			_lamp(e.get("ground",e.at),field.models.ELEMENTS[code],power)
+	for id in flights.keys():
+		if flights[id].due<=sim.tick: flights.erase(id)
+	for entry in field.models.windups:
+		var m=entry.player
+		if m.current_animation!="Attack": continue
+		var left=entry.meta.hit-m.current_animation_position
+		if left<0. or left>.4: continue
+		var level=1.-left/.4
+		field.models.charge_weapon(entry,level)
+		if not entry.has("release_pin") or entry.release_pin[0]<0: continue
+		var p=field.models.pin_position(entry,"release_pin",Vector3.ZERO)
+		charges.append({item=entry,point=p,amount=level,code=entry.code})
+		_lamp(p,field.models.ELEMENTS[entry.code],level*1.38)
+	for i in range(budget,lights.size()): lights[i].hide()
+	queue_redraw()
+
+func track(shot,s):
+	if not flights.has(s.id) or flights[s.id].tick!=shot.fired:
+		flights[s.id]={start=_source(s,shot.start),target=shot.b,tick=shot.fired,due=shot.due,storm=s.u.id=="O15"}
+
+func _glow(p,r,c,a):
+	draw_texture_rect(host.halo,Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2.),false,Color(c,clampf(a,0.,1.)))
+
+func _gain(p,kind):
+	var cell=Vector3i(floori(p.x/104.),floori(p.y/78.),kind)
+	var n=cells.get(cell,0)
+	cells[cell]=n+1
+	if n==0: return 1.
+	return .39 if n==1 and not host.busy else 0.
+
+func _bolt(p,q,seed_id,alpha,strong):
+	var delta=q-p
+	if delta.length_squared()<2.: return
+	var length=delta.length()
+	var steps=clampi(ceili(length/7.),4,44)
+	var n=delta.normalized().orthogonal()
+	var pts=PackedVector2Array([p])
+	for i in range(1,steps):
+		var f=float(i)/steps
+		var turn=sin(seed_id*1.9+i*5.61)
+		var h=(sin(f*11.+seed_id)*.55+turn*.52+.29*cos(i*16.2))*minf(18.*k,length*.12)
+		var b=p+delta*f+n*h*sin(f*PI)
+		pts.append(b)
+		if strong and not host.busy and i%8==3:
+			var fork=n*(1. if i%16==3 else -1.)*minf(length*.22,25.*k)
+			var along=delta.normalized()*minf(22.*k,length*.19)
+			var c=b+along*.4+fork*.52
+			var tip=b+along+fork*(1.+.23*turn)
+			draw_polyline([b,c,c-fork*.15+along*.26,tip],Color(ICE,.86*alpha),1.14*k,true)
+			draw_line(c,c+fork*.55-along*.08,Color(ICE,.68*alpha),.9*k,true)
+	pts.append(q)
+	draw_polyline(pts,Color(STORM,.23*alpha),6.*k,true)
+	draw_polyline(pts,Color(STORM,.87*alpha),2.75*k,true)
+	draw_polyline(pts,Color("daefff",alpha),maxf(1.,1.12*k),true)
+
+func _threads(p,q,phase,amount,alpha,seed_id):
+	if amount<=.01 or p.distance_squared_to(q)<2.: return
+	var n=p.direction_to(q).orthogonal()
+	var radius=minf(16.*k,p.distance_to(q)*.14)
+	for j in (1 if host.busy or alpha<.45 else 2):
+		var pts=PackedVector2Array()
+		var steps=clampi(ceili(p.distance_to(q)/9.),12,48)
+		for h in steps+1:
+			var f=float(h)/steps*amount
+			var wave=sin(f*(7.6+1.3*j)-phase*12.+j*3.2+seed_id*2.4)+.24*sin(f*18.+phase*5.)
+			pts.append(p.lerp(q,f)+n*wave*radius*sin(PI*f))
+		draw_polyline(pts,Color("05192b",alpha*.73),4.*k,true)
+		draw_polyline(pts,Color(JADE,alpha*.91),1.5*k,true)
+		var q1=pts[roundi(steps*(1.-smoothstep(.02,.39,phase)))]
+		_glow(q1,8.*k,JADE,alpha)
+		draw_circle(q1,1.62*k,Color("c4ffed",alpha))
+
+func _coil(e,center,age,a):
+	var rise=smoothstep(.0,.15,age)
+	if rise<=0.: return
+	var width=lerpf(.106,.053,smoothstep(.13,.39,age))
+	var last
+	for j in 33:
+		var f=j/32.*rise
+		var angle=f*11.9+age*12.+e.actor
+		var pt=host._px(center+Vector3(cos(angle)*width,(f-.5)*.208,sin(angle)*width))
+		if j>0 and (sin(angle)>0. or absf(cos(angle))>.68):
+			draw_line(last,pt,Color("062c34",.8*a),3.9*k,true)
+			draw_line(last,pt,Color(JADE,a),1.36*k,true)
+		last=pt
+	_glow(last,7.*k,JADE,a)
+
+func _hit(e,age,p,a):
+	if e.weapon=="O15":
+		var pulse=maxf(1.-age/.14,.8*(1.-absf(age-.159)/.059))
+		if pulse<=0.: return
+		var seed_id=e.actor+(17 if age>.123 else 1)
+		_bolt(host._px(e.source),p,seed_id,pulse*a,true)
+		for end in e.extra_at:
+			var q=host._px(end)
+			_bolt(p,q,seed_id+3,pulse*a*.8,false)
+			_glow(q,13.*k,STORM,a*pulse)
+		_glow(p,23.*k,ICE,pulse*a)
+	elif e.weapon=="U84":
+		var victim=sim.soldiers[e.target]
+		var center=field.models.socket(victim) if victim.hp>0 and field.models.used.has(victim.id) else e.at
+		_threads(host._px(e.source),host._px(center),age,1.,a*(1.-smoothstep(.20,.39,age)),e.actor)
+		_coil(e,center,age,a)
+		return
+	elif e.has("ground"):
+		_glow(host._px(e.ground),23.*k,FIRE,a*.68)
+	var color=HONEY if e.weapon=="O84" else ICE
+	var f=age/.24
+	if f>=1.: return
+	for j in (5 if host.busy else 10):
+		var dir=Vector2.from_angle(j*2.4+e.actor)
+		var v=dir*(9+j%5*4)*k
+		var tip=p+v*sqrt(f)+Vector2.DOWN*(f*f*13.-f*11.)*k
+		draw_line(tip,tip-v*.26,Color(color,a*(1.-f)),1.25*k,true)
+	_glow(p,13*k,color,a*(1.-f))
+
+func _draw():
+	if not sim or not field.show_effects or not host.visible: return
+	cells.clear()
+	k=clampf(9./field.lens.distance,.86,2.)
+	var tick=sim.tick+host.fraction
+	for e in charges:
+		var p=host._px(field.models.pin_position(e.item,"release_pin",e.point))
+		var a=_gain(p,0)*e.amount
+		if a<.06: continue
+		var c=field.models.ELEMENTS[e.code]
+		_glow(p,14.*k,c,.8*a)
+		if e.code=="O15":
+			var d=Vector2.from_angle(tick*.4)*11.*k
+			_bolt(p-d,p+d,sim.tick,a*.75,false)
+		else: draw_circle(p,k*1.8,Color(HONEY if e.code=="O84" else JADE,a))
+	for id in flights:
+		var shot=flights[id]
+		var f=clampf((tick-shot.tick)/(shot.due-shot.tick),0.,1.)
+		var p=host._px(shot.start)
+		var q=host._px(field.models.socket(sim.soldiers[shot.target]))
+		var front=p.lerp(q,f)
+		var a=_gain(front,1)
+		if a<=0.: continue
+		if shot.storm:
+			_bolt(p,front,id+floori(tick*.5),a*.86,false)
+			_glow(front,9.*k,ICE,a)
+		else: _threads(p,q,(tick-shot.due)*sim.dt,f,a,id)
+	for e in contacts:
+		var age=(tick-e.tick)*sim.dt
+		if age>.4: break
+		var p=host._px(e.at)
+		var amount=_gain(p,2)
+		if amount>0.: _hit(e,age,p,amount*(1.-smoothstep(.22,.4,age)))

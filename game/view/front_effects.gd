@@ -160,10 +160,11 @@ func _sample(item,sk: Skeleton3D) -> PackedVector3Array:
 	var path = PackedVector3Array()
 	var route = item.meta.get("proxy",item.code).left(2)
 	if not WEAPONS.has(route): return path
-	var bone = sk.find_bone(WEAPONS[route][0])
+	var pin=item.get("release_pin")
+	var bone = pin[0] if pin and pin[0]>=0 else sk.find_bone(WEAPONS[route][0])
 	if bone<0: return path
-	var tip = _tip(item,sk,bone,WEAPONS[route][1],false)
-	if tip == Vector3.ZERO: return path
+	var tip = pin[1] if pin and pin[0]>=0 else _tip(item,sk,bone,WEAPONS[route][1],false)
+	if not pin and tip == Vector3.ZERO: return path
 	var anim = item.player.get_animation("Attack")
 	var chain = []
 	while bone>=0:
