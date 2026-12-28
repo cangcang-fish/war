@@ -377,38 +377,6 @@ func terrain():
 func ramparts():
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 709
-	for j in 39:
-		var x = (j-19)*.32+3.5
-		box("ground",Vector3(x,.125,-.85),Vector3(.32,.26,.25),Color("34313b"))
-		for course in 3:
-			var stone=Color(["57515b","544d54","625958","514b52"][(j+3*course)%4])
-			box("ground",Vector3(x+.155*(course%2),.043+.083*course,-.715),Vector3(.309,.077,.057),stone)
-		box("ground",Vector3(x,.27,-.85),Vector3(.319,.05,.35),Color("827770"))
-		if j%2==0:
-			box("ground",Vector3(x,.38,-.85),Vector3(.17,.18,.25),Color("625b5a"))
-			box("ground",Vector3(x,.48,-.85),Vector3(.19,.04,.28),Color("88786b"))
-		if j%4==0:
-			box("ground",Vector3(x,.38,-.82),Vector3(.34,.76,.31),Color("423c48"))
-			for h in [0.065,.17,.70]:
-				box("ground",Vector3(x,h,-.82),Vector3(.395,.064,.38),Color("766862"))
-			for side in [-1,1]:
-				box("ground",Vector3(x+side*.145,.30,-.661),Vector3(.046,.56,.061),Color("776759"))
-			for roof in 5:
-				var span=.54-roof*.095
-				box("ground",Vector3(x,.774+roof*.064,-.82),Vector3(span,.076,span),Color("354054").lightened(.025*roof))
-			box("ground",Vector3(x,1.105,-.82),Vector3(.051,.095,.051),Color("daa150"))
-			box("ground",Vector3(x,.50,-.65),Vector3(.23,.49,.02),Color("146fa4" if x<4.5 else "b53c23"))
-			for k in 5:
-				box("ground",Vector3(x,.51+(k-2)*.028,-.63),Vector3(.024+.043*(2-abs(k-2)),.029,.015),Color("ffcf65"))
-		elif j%4==2:
-			box("ground",Vector3(x,.16,-.674),Vector3(.042,.117,.032),Color("181524"))
-			box("ground",Vector3(x,.168,-.654),Vector3(.017,.079,.006),Color("ffa348"))
-		for branch in 2:
-			var mid = Vector3(x,rng.randf_range(.59,1.19),rng.randf_range(-2.05,-1.32))
-			for leaf in 16:
-				var spot = mid+Vector3(rng.randf_range(-.45,.45),rng.randf_range(-.26,.38),rng.randf_range(-.27,.27))
-				var col = ["64321d","8a471f","a3541b","85501a","ad6f21"][rng.randi_range(0,4)]
-				box("ground",spot,Vector3(.29,.18,.32),Color(col),rng.randf_range(-.4,.4))
 	for i in 600:
 		var x = rng.randf_range(-2.5,9.5)
 		var z = rng.randf_range(-.65,6)
@@ -500,7 +468,9 @@ func sync(sim,after=0.0):
 	else:
 		if not gallery and aftermath.last_tick>=0: aftermath.reset()
 		battle_fx.reset()
-	if not overview_fx: atmosphere.stop()
+	atmosphere.host.tents.visible=front and sim.running and not gallery
+	if overview_fx: atmosphere.host.select_ranks(sim,detailed)
+	else: atmosphere.stop()
 	if not close_fx: front_fx.clear()
 	batches.units.visible_instance_count = 0
 	if not sim.running:

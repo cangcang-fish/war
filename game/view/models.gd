@@ -85,6 +85,8 @@ var pose_interval=1./60.
 var available={}
 var used={}
 var templates={}
+var uniforms={}
+var bearers={}
 var manifest={}
 var idle_count=0
 var created=0
@@ -342,7 +344,15 @@ func borrow(code):
 			if material is BaseMaterial3D:
 				material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	player.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	var item={node=model,player=player,code=code,meta=manifest[code],meshes=meshes,tone=-1,walk=null}
+	var meta=uniforms[code] if uniforms.has(code) else manifest[code]
+	var item={node=model,player=player,code=code,meta=meta,meshes=meshes,tone=-1,walk=null}
+	if uniforms.has(code):
+		# Hide the sewn-in plain flag. All three tiers use the same socket.
+		for mesh in meshes:
+			if mesh.name.ends_with("_Cloth") or mesh.name.ends_with("_Pole"): mesh.hide()
+		item.rig=model.find_child("Skeleton3D",true,false)
+		item.standard=item.rig.find_bone("Standard")
+		item.rest_inverse=item.rig.get_bone_global_rest(item.standard).basis.inverse()
 	if item.meta.has("pins"): attach_weapon(item)
 	if item.meta.has("high"):
 		var skeletons=model.find_children("*","Skeleton3D",true,false)
@@ -439,9 +449,9 @@ func _air_pose(s,sim,after,live_view,meta):
 	return true
 
 func pose(s,sim,after=0.0,live_view=false):
-	var code=s.u.id
-	if not manifest.has(code): return false
-	var meta=manifest[code]
+	var code=bearers.get(s.id,s.u.id)
+	if not manifest.has(code) and not uniforms.has(code): return false
+	var meta=uniforms[code] if uniforms.has(code) else manifest[code]
 	if meta.has("high"): return _air_pose(s,sim,after,live_view,meta)
 	var clip="Move"
 	var time=0.0

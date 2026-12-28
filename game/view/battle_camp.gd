@@ -1,9 +1,8 @@
 extends Node3D
-# One static draw for the outer landscape. The road and wall use their
-# original meshes. Everything here is outside the eight by six board.
+# One static draw for the outer landscape. The host kit owns the fort
+# and the six tents on either flank. Everything here is outside the eight by six board.
 var st=SurfaceTool.new()
 var rng=RandomNumberGenerator.new()
-var beacons=[]
 
 func tri(a,b,c,tone):
 	st.set_color(tone)
@@ -19,27 +18,6 @@ func bank(at,r,h,n,tone,lean):
 		var l=ring[j]
 		var m=ring[(j+1)%n]
 		tri(l,at+Vector3(lean,h,0),m,tone.lightened(rng.randf_range(.0,.075)))
-
-func tent(x,z,size,blue):
-	var o=Vector3(x,-.015,z)
-	var h=o+Vector3.UP*.46*size
-	var ink=Color("375368" if blue else "783b32")
-	var canvas=Color("bd8950")
-	var ring=[]
-	for j in 8:
-		var a=TAU*j/8.+PI/8.
-		ring.append(Vector3(cos(a),0,sin(a))*.35*size)
-	for j in 8:
-		var a=ring[j]
-		var b=ring[(j+1)%8]
-		var low=o+a
-		var high=o+a*.84+Vector3.UP*.24*size
-		var other=o+b*.84+Vector3.UP*.24*size
-		tri(high,h,other,canvas if j%2 else ink)
-		var cloth=Color("241d25") if j==1 else ink.darkened(.20)
-		tri(low,high,other,cloth)
-		tri(low,other,o+b,cloth)
-	tri(h,h+Vector3.UP*.105,h+Vector3(.154,.09,0),canvas)
 
 func build():
 	rng.seed=48877
@@ -58,24 +36,20 @@ func build():
 	for side in 2:
 		var sign_x=1 if side else -1
 		var rim=8. if side else 0.
-		# Leave the center, spawn lanes, flight paths and all foot rings clear.
-		for i in 9:
-			var z=.17+i*.69
-			tent(rim+sign_x*(.75+.77*(i%2)),z,rng.randf_range(.70,1.19),side==0)
 		for i in 34:
 			var z=rng.randf_range(-1.25,7.55)
 			var x=rim+sign_x*rng.randf_range(1.92,3.48)
 			var tall=rng.randf_range(.53,1.95)
 			for k in 3:
 				bank(Vector3(x,.03+tall*k*.22,z),(.33-.07*k)*tall,.52*tall,6,Color("1e3435"),.012)
-		for i in 3:
-			beacons.append(Vector3(rim+sign_x*.41,.12,.49+i*2.32))
-	for i in 14:
-		var x=-1.08+i*.78
-		if i%3==1: beacons.append(Vector3(x,.11,-.248))
-		for j in 3:
-			var at=Vector3(x+j*.15,.0,-.34-rng.randf()*.18)
-			bank(at,.066,.19+rng.randf_range(.0,.13),5,Color("614731"),-.049)
+	# Keep the warm treeline behind the stonework, even at the gate.
+	for j in 47:
+		var x=-4.+j*.36
+		var z=rng.randf_range(-2.38,-1.62)
+		var h=rng.randf_range(.64,1.52)
+		var tint=Color(["6e4530","614431","5a392d","43513d","374737"][j%5])
+		for k in 3:
+			bank(Vector3(x,h*.205*k,z),(.36-.063*k)*h,h*.62,7,tint.lightened(.022*k),.043)
 	# Frame the near bank with low roots and backlit undergrowth.
 	for i in 148:
 		var o=Vector3(rng.randf_range(-3.,11.),-.023,rng.randf_range(6.43,7.70))

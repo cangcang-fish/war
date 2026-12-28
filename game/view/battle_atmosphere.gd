@@ -1,11 +1,10 @@
 extends Node3D
 # All lifetimes are measured in board seconds. Particles are overwritten in
-# fixed-size rings. Flags keep a bearer id only until the next sample.
+# fixed-size rings. The field host owns the soldiers carrying the flags.
 const Camp=preload("battle_camp.gd")
 const MIST=preload("battle_plume.gdshader")
-const CLOTH=preload("standard.gdshader")
+var host=preload("field_host.gd").new()
 const GRADE=preload("dusk_grade.gdshader")
-const BANNERS=24
 const STEPS=192
 const HITS=128
 const CHIPS=280
@@ -15,21 +14,15 @@ var sun
 var camp=Camp.new()
 var grade=ShaderMaterial.new()
 var plume=ShaderMaterial.new()
-var cloth=ShaderMaterial.new()
-var standards:MultiMesh
-var posts:MultiMesh
 var pools=[]
 var cursor=[0,0,0]
 var used=[0,0,0]
-var here=[]
-var carried={}
-var groups={}
 var recent={}
-var screen={}
 var wake={}
 var last=-1
 var running=false
 var fire
+var warmth=ShaderMaterial.new()
 
 func _pool(mesh,n,custom=true):
 	var instance=MultiMeshInstance3D.new()
@@ -67,24 +60,13 @@ func setup(view,light):
 	var quad=QuadMesh.new()
 	quad.material=plume
 	for n in [STEPS,HITS,CHIPS]: pools.append(_pool(quad,n))
-	var flag=QuadMesh.new()
-	flag.subdivide_width=9
-	flag.subdivide_depth=3
-	cloth.shader=CLOTH
-	flag.material=cloth
-	standards=_pool(flag,BANNERS)
-	var post=BoxMesh.new()
-	post.size=Vector3(.008,.394,.008)
-	var metal=StandardMaterial3D.new()
-	metal.albedo_color=Color("bb8d48")
-	metal.roughness=.46
-	post.material=metal
-	posts=_pool(post,BANNERS,false)
+	field.scenery.add_child(host)
+	host.build(field)
 	# Low firelight and rising smoke on the camp side of the boundary.
-	fire=_pool(quad,camp.beacons.size()*5)
-	var lights=_pool(_beacon_mesh(),camp.beacons.size(),false)
-	for i in camp.beacons.size():
-		var at=camp.beacons[i]
+	fire=_pool(quad,host.beacons.size()*5)
+	var lights=_pool(_beacon_mesh(),host.beacons.size(),false)
+	for i in host.beacons.size():
+		var at=host.beacons[i]
 		lights.set_instance_transform(i,Transform3D(Basis(Vector3.RIGHT,-.65),at))
 		for j in 5:
 			var idx=i*5+j
@@ -98,18 +80,24 @@ func setup(view,light):
 func _beacon_mesh():
 	var mesh=QuadMesh.new()
 	mesh.size=Vector2(.69,.69)
-	var m=ShaderMaterial.new()
-	m.shader=Shader.new()
-	m.shader.code="""shader_type spatial;
+	warmth.shader=Shader.new()
+	warmth.shader.code="""shader_type spatial;
 	render_mode unshaded,blend_add,depth_draw_never,cull_disabled;
+	uniform float seconds;
+	varying float phase;
+	void vertex(){ phase=float(INSTANCE_ID)*3.8+seconds*10.5; }
 	void fragment(){
 		vec2 p=UV-.5;
+		float beat=sin(phase)+.44*sin(phase*2.7);
+		float height=clamp(-p.y*6.,0.,1.);
 		float r=length(p);
-		float flame=1.-smoothstep(.014,.086,length(vec2(p.x*1.68,p.y)));
-		ALBEDO=mix(vec3(1.,.27,.035),vec3(1.,.86,.34),flame);
-		ALPHA=.72*pow(max(0.,1.-2.*r),3.)+flame;
+		p.x+=.03*height*sin(phase+height*4.);
+		float radius=length(vec2(p.x*(1.5+height), (p.y+.036)*(.69-.094*beat)));
+		float flame=1.-smoothstep(.022,.093,radius);
+		ALBEDO=mix(vec3(1.,.27,.035),vec3(1.,.88,.39),flame);
+		ALPHA=(.71+.11*beat)*pow(max(0.,1.-2.*r),3.)+flame;
 	}"""
-	mesh.material=m
+	mesh.material=warmth
 	return mesh
 
 func _billboard(at,w,h):
@@ -132,14 +120,9 @@ func stop():
 		pools[i].visible_instance_count=0
 		cursor[i]=0
 		used[i]=0
-	posts.visible_instance_count=0
-	standards.visible_instance_count=0
+	host.reset()
 	last=-1
-	carried.clear()
-	here.clear()
-	groups.clear()
 	recent.clear()
-	screen.clear()
 	wake.clear()
 
 func _start():
@@ -227,40 +210,6 @@ func _impacts(sim,fx,t,busy):
 		for c in recent.keys():
 			if recent[c]<=t: recent.erase(c)
 
-func _bearer(s):
-	# One standard follows a real rear-rank member, never an extra fighter.
-	if not s.group.has("id") or s.group.get("live",0)<3 or s.u.id.left(1)=="N": return
-	var id=s.group.id
-	if carried.get(id,-1)==s.id:
-		groups[id]=s
-		return
-	var prev=groups.get(id)
-	if prev:
-		if carried.get(id,-1)==prev.id: return
-		var side=1. if s.team==0 else -1.
-		if (s.pos.x-prev.pos.x)*side+(s.pos.y-prev.pos.y)*.36>=0: return
-	groups[id]=s
-
-func _ranks(sim):
-	here.clear()
-	screen.clear()
-	carried.clear()
-	for id in groups:
-		var s=groups[id]
-		var cell=Vector2i((s.pos*2.25).floor())
-		if screen.has(cell): continue
-		screen[cell]=true
-		carried[id]=s.id
-		var i=here.size()
-		here.append(s.id)
-		var sign_x=-1. if s.team==0 else 1.
-		var crest="HOEU".find(s.u.id.left(1))*.25
-		standards.set_instance_custom_data(i,Color(id*3.27,sign_x,crest,1. if s.moving else 0.))
-		if here.size()==BANNERS: break
-	standards.visible_instance_count=here.size()
-	posts.visible_instance_count=here.size()
-	groups.clear()
-
 func sync(sim,fx):
 	if sim.tick<last: stop()
 	if not running: _start()
@@ -272,9 +221,7 @@ func sync(sim,fx):
 		wake.clear()
 		for s in sim.alive:
 			if s.hp<=0 or s.airborne: continue
-			_bearer(s)
 			if s.moving: _stride(s,t,busy)
-		_ranks(sim)
 		for i in 3: pools[i].visible_instance_count=used[i]
 	present(sim,fx.fraction)
 
@@ -287,11 +234,5 @@ func present(sim,fraction):
 	grade.set_shader_parameter("width_scale",field.image.size.aspect()*.625)
 	field.image.material=grade
 	plume.set_shader_parameter("seconds",seconds)
-	cloth.set_shader_parameter("seconds",seconds)
-	for i in here.size():
-		var s=sim.soldiers[here[i]]
-		var p=field.models.displayed(s) if field.detailed else s.pos
-		var base=Vector3(p.x+(-.041 if s.team==0 else .041),.0,p.y-.043)
-		if s.moving: base.y+=.009*sin(seconds*16.+s.id)
-		standards.set_instance_transform(i,Transform3D(Basis.IDENTITY,base))
-		posts.set_instance_transform(i,Transform3D(Basis.IDENTITY,base+Vector3.UP*.196))
+	warmth.set_shader_parameter("seconds",seconds)
+	host.present(sim,seconds)

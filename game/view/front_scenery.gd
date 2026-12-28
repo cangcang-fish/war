@@ -26,7 +26,6 @@ func setup(field):
 			_energy.append(child.light_energy)
 	_contacts = _batch(_contact_mesh(),1024)
 	_air = _batch(_chip_mesh(),LEAVES+DUST+EMBERS*_fires.size())
-	_banner_trim()
 	visibility_changed.connect(_restore_lights)
 	set_process(false)
 
@@ -83,28 +82,6 @@ func _chip_mesh()->BoxMesh:
 	var chip = BoxMesh.new()
 	chip.material = mat
 	return chip
-
-func _banner_trim():
-	# Bronze hems and split tails on the ten existing parapet standards.
-	var edges = _batch(_chip_mesh(),50)
-	var count = 0
-	for j in range(0,39,4):
-		var x = (j-19)*.32+3.5
-		var cloth = Color("185e8a") if x<4.5 else Color("963e2a")
-		var bronze = Color("bb8b42")
-		edges.set_instance_transform(count,Transform3D(Basis.from_scale(Vector3(.23,.016,.008)),Vector3(x,.27,-.637)))
-		edges.set_instance_color(count,bronze)
-		count+=1
-		for sign_x in [-1,1]:
-			var edge = Vector3(x+sign_x*.109,.48,-.637)
-			edges.set_instance_transform(count,Transform3D(Basis.from_scale(Vector3(.009,.421,.008)),edge))
-			edges.set_instance_color(count,bronze)
-			count+=1
-			var tail = Vector3(x+sign_x*.06,.232,-.65)
-			edges.set_instance_transform(count,Transform3D(Basis.from_scale(Vector3(.106,.048,.016)),tail))
-			edges.set_instance_color(count,cloth)
-			count+=1
-	edges.visible_instance_count = count
 
 func _foot(index:int,point:Vector2,radius:float,tint:Color,altitude=0.):
 	var size = Basis.from_scale(Vector3(radius,1.+altitude,radius))
