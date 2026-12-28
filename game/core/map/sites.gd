@@ -26,13 +26,17 @@ static func dragon_count(p, cities, side):
 	return n
 
 # Called after the individual inventories and every army have been checked.
-# Neutrals are always purchased. They can die but can never be promoted
-# into another type, looted on capture or obtained as a free fixed guard.
+# First-capture awards are validated against the original garrison before this
+# check. They add to the stock ceiling without spending a shop slot or gold.
 static func valid_stock(state):
 	if not state.has("sites"): return true
 	for side in state.parties.size():
 		var party=state.parties[side]
 		var bought=party.get("ledger",{}).get("bought",{})
+		var gifts={}
+		for capture in state.get("captures",{}).values():
+			if capture.side==side and capture.code!="":
+				gifts[capture.code]=gifts.get(capture.code,0)+1
 		var stock=party.hand.duplicate()
 		for troop in party.army:
 			if troop.code.begins_with("N"):
@@ -43,7 +47,7 @@ static func valid_stock(state):
 				if troop.code.begins_with("N"):
 					stock[troop.code]=stock.get(troop.code,0)+1
 		for code in stock:
-			if code.begins_with("N") and stock[code]>bought.get(code,0): return false
+			if code.begins_with("N") and stock[code]>bought.get(code,0)+gifts.get(code,0): return false
 	return true
 
 static func valid_lair(state):

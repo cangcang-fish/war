@@ -48,6 +48,7 @@ func altered_snapshot(count):
 	w.cities[foreign].owner=side
 	w.cities[home+3].owner=side
 	w.cities[home+11].owner=side
+	w.refresh() # Rebuild defenders after the fixture changes the habitats and owners.
 	var card=order[3]+"11"
 	var neutral=w.site_at(home+3).units[0]
 	assert(w.buy(foreign,card) and w.claim_site(home+3) and w.buy(home+3,neutral))
@@ -125,6 +126,7 @@ func endings(count):
 	for city in w.cities: city.owner=side
 	for i in range(1,side): w.eliminate(i)
 	w.cities[1].owner=-1
+	w.refresh()
 	w.parties[0].counter=0
 	w.check_end()
 	assert(w.ended==-1 and w.save() and cold_load())
@@ -138,6 +140,7 @@ func endings(count):
 	assert(cold_load() and w.ended==side and w.pending_city==-1 and w.cities[1].owner==-1)
 	assert(w.start(side,114,"HOUE",snapshot,side))
 	for city in w.cities: city.owner=0
+	w.refresh()
 	for i in range(1,count): w.eliminate(i)
 	w.check_end()
 	assert(w.ended==4 and w.save() and cold_load() and w.ended==4)
@@ -160,6 +163,7 @@ func lair_contest(count):
 		var k=side*12+11
 		w.cities[k].owner=side
 		w.parties[side].king=k
+	w.refresh()
 	advance_round()
 	assert(w.cycle==2 and w.claim_lair() and w.buy(11,"N11"))
 	var ready=w.cycle+3
@@ -193,11 +197,36 @@ func lair_contest(count):
 	assert(w.lair_owner()==1 and not w.buy(11,"N11"))
 	return true
 
+func first_capture(count):
+	assert(fresh("capture"+str(count)))
+	assert(w.start(0,114,"HOUE",Regions.generate(w.db,SEED,"HOUE",count)))
+	assert(w.defense(w.cities[11]).size()==count+3)
+	assert(w.defense(w.cities[1]).size()==1)
+	# Only one animal actually enters. A fallen guard is still eligible.
+	w.parties[0].king=1
+	var town=w.cities[3]
+	var code=town.neutral[1].code
+	town.neutral.remove_at(0)
+	assert(w.invade(3) and cold_load() and w.pending_city==3)
+	assert(w.invade(3) and w.b.begin())
+	for s in w.b.teams[1]: s.pending=s.hp
+	w.b.step()
+	assert(w.b.winner==0 and w.finish())
+	assert(not w.finish() and cold_load())
+	assert(w.capture_card(w.last_report)==code and w.parties[0].hand[code]==1)
+	assert(not w.parties[0].ledger.bought.has(code) and not w.sites["3"].sold)
+	assert(w.station(3,code) and w.save() and cold_load())
+	assert(w.cities[3].neutral.is_empty() and w.cities[3].extra[0].code==code)
+	var bad=read()
+	bad.parties[0].hand[code]=1
+	reject(bad,"gift counted twice")
+	return true
+
 func _initialize():
 	for arg in OS.get_cmdline_user_args():
 		if not arg.begins_with("--"): profile=arg
 	for count in [2,3,4]:
-		if not openings(count) or not altered_snapshot(count) or not corruptions(count) or not endings(count):
+		if not first_capture(count) or not openings(count) or not altered_snapshot(count) or not corruptions(count) or not endings(count):
 			verify(false,"regional save "+str(count)+" "+w.last_save_error)
 		if count>=3 and not lair_contest(count):
 			verify(false,"lair campaign "+str(count)+" "+w.last_save_error)
