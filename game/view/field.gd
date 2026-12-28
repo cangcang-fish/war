@@ -173,7 +173,7 @@ func zoom_overview(sim,amount):
 	else:
 		var uv=image.get_local_mouse_position()/image.size
 		var pixel=uv*Vector2(stage.size)
-		var ground=FLOOR.intersects_ray(camera.project_ray_origin(pixel),camera.project_ray_normal(pixel))
+		var ground=Plane(Vector3.UP,lens.HEIGHT).intersects_ray(camera.project_ray_origin(pixel),camera.project_ray_normal(pixel))
 		if ground==null: return
 		lens.wheel(amount,Vector2(ground.x,ground.z))
 	lens.apply(camera,sim,-1.)

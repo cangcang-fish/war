@@ -14,7 +14,9 @@ const TINT={
 	"M10":Color("78f5d8")
 }
 const EFFECT_TIME=.64
+const Elements=preload("element_fx.gd")
 const STATUS={"M02":"frost_until","M03":"stun_until","M05":"root_until","M06":"shred_until","M07":"silence_until"}
+var elements=Elements.new()
 var game
 var field
 var preview={}
@@ -28,6 +30,8 @@ func _init():
 func bind_game(app):
 	game=app
 	field=app.field
+	add_child(elements)
+	elements.setup(field)
 	queue_redraw()
 
 func aim(sample:Dictionary,origin:Vector2):
@@ -45,7 +49,10 @@ func _process(_delta):
 	var show_battle=game.mode=="battle" and b.running and not field.gallery
 	var live=show_battle and (not preview.is_empty() or
 		(field.show_effects and not b.magic.events.is_empty() and b.tick-b.magic.events.back().tick<=100))
-	if active or live: queue_redraw()
+	if active or live:
+		var extra=game.after if b.winner>=0 else clampf(game.accumulator,0.,b.dt)
+		elements.present(b,show_battle and field.show_effects,extra)
+		queue_redraw()
 	active=live
 
 func _draw():
@@ -62,7 +69,8 @@ func _draw():
 			if b.winner<0 and STATUS.has(e.code): _status(b,e)
 		for i in b.magic.events.size():
 			var e=b.magic.events[i]
-			var t=((b.tick-e.tick)*b.dt+extra)/EFFECT_TIME
+			var duration=Elements.DURATION if Elements.KINDS.has(e.code) else EFFECT_TIME
+			var t=((b.tick-e.tick)*b.dt+extra)/duration
 			if t>=0. and t<1.: _impact(e,t,latest-i)
 	if not preview.is_empty() and b.winner<0: _target(b,preview)
 
@@ -324,38 +332,6 @@ func _status(b,e):
 			"M06": _laser([p+Vector2(-4,-16)*k,p+Vector2(1,-12)*k,p+Vector2(-2,-10)*k,p+Vector2(3,-6)*k],c,1.5,.92)
 			"M07": _seal(p+Vector2(7,-10)*k,.47*k,c,.95)
 
-func _meteor(point:Vector2,k:float,c:Color,a:float,t:float,detail:bool):
-	var at=_screen(point)
-	var air=maxf(0.,1.-t*3.75)
-	var p=at+Vector2(104,-172)*k*air
-	var d=Vector2(.51,-.86)
-	var n=d.orthogonal()
-	var r=24.*k*(1.-smoothstep(.26,.57,t))
-	if r>.4:
-		_glow(p,3.35*r,c,a)
-		var tail=d*r*(1.+4.*clampf(air*3.,0.,1.))
-		_fill([p-n*r,p+tail,p+n*r],Color(c,.75*a))
-		_fill([p-n*r*.74,p+tail*.82,p+n*r*.72],Color("ffe16a",a))
-		_fill([p-n*r*.41,p+tail*.6,p+n*r*.39],Color("fff6bf",a))
-		draw_circle(p,r,Color("611923",a),true,-1,true)
-		draw_circle(p,r,Color("ffe886",a),false,minf(r,maxf(1.,r*.12)),true)
-		_laser([p+Vector2(-.7,-.53)*r,p-r*Vector2(.19,.08),p+r*Vector2(.48,-.21),p+r*Vector2(.64,.55)],c,2.,a)
-		_star(p+Vector2(-.25,.04)*r,r*.86,c,a)
-	var f=clampf((t-.18)/.82,0.,1.)
-	if f<=0.: return
-	var wave=PackedVector2Array()
-	for j in 41: wave.append(_screen(point+Vector2.from_angle(j*TAU/40.)*lerpf(.08,.91,sqrt(f))))
-	_laser(wave,c,4.*k*(1.-f)+1.,a*(1.-f))
-	_glow(at,84.*k,Color("ff6c10"),(1.-f)*a)
-	if detail:
-		for j in 19:
-			var v=Vector2.from_angle(2.4*j)
-			var h=4.*f*(1.-f)
-			var pos=_screen(point+v*f*(.42+.12*(j%5)))+Vector2.UP*k*h*(19.+j%6*6.)
-			var axis=Vector2.from_angle(j+f*11.)*k*(1.1+2.6*h)
-			var side=axis.orthogonal()
-			_fill([pos-axis,pos+side,pos+axis*1.3,pos-.65*side],Color("852a1e" if j%3 else "ffca5a",a),Color(c,a),1.)
-
 func _fissure(e,c,k,t,a):
 	var start=_screen(e.point)
 	var stop=_screen(e.tip)
@@ -401,13 +377,6 @@ func _scales(p:Vector2,k:float,c:Color,a:float,t:float):
 		_skull(pan-Vector2(0,6)*k,4.1*k,Color(c,a))
 	_star(p,12.*k,c,a)
 
-func _moon(p:Vector2,k:float,c:Color,a:float):
-	_glow(p,75.*k,c,a*.65)
-	draw_circle(p,32.*k,Color(c,a),true,-1,true)
-	var center=p+Vector2(7,-7)*k
-	draw_circle(center,28.*k,Color("40102c",a),true,-1,true)
-	_skull(center,9.2*k,Color("ffc1a7",a))
-
 func _impact(e,t:float,order:int):
 	if e.targets.is_empty(): return
 	var c=TINT[e.code]
@@ -419,9 +388,7 @@ func _impact(e,t:float,order:int):
 	var emblem=center+Vector2.UP*(60.+20.*t)*k
 	emblem.y=maxf(119.,emblem.y)
 	match e.code:
-		"M01": _meteor(e.point,k,c,a,t,detail)
 		"M08": _fissure(e,c,k,t,a)
-		"M09": _moon(emblem,k,c,a)
 		"M10": _scales(emblem,k,c,a,t)
 	var previous=Vector2.ZERO
 	for i in e.positions.size():
@@ -431,24 +398,12 @@ func _impact(e,t:float,order:int):
 		var heavy=(e.code=="M01" and e.damage[i]==140) or (e.code=="M09" and e.damage[i]==200)
 		var gain=a
 		match e.code:
-			"M01": gain*=smoothstep(.08,.24,t)
-			"M02":
-				var f=clampf(t*2.6-fmod(i*.17,.53),0.,1.)
-				var shard=base+Vector2(22,-92)*m*(1.-f)
-				if f<1.:
-					_laser([shard+Vector2(8,-31)*m,shard],c,1.4,gain)
-					_ice(shard,13.*m,.27,c,gain)
-				if f>.62:
-					for s in [-1,1]: _ice(base+Vector2(s*8.,-5)*m,8.*m,s*.37,c,gain)
-				gain*=smoothstep(.55,.88,f)
-			"M03":
-				var peak=Vector2(chest.x+29.*m,maxf(54.,chest.y-184.*m))
-				var split=peak.lerp(chest,.56)
-				_bolt(peak,split,c,3.2*m,t,a,1)
-				_bolt(split,chest,c,3.*m,t,a,2)
-				_bolt(split+Vector2(-44,-24)*m,chest,c,1.7*m,t,a*.84,3)
-				_oval(chest+Vector2(0,-25)*m,Vector2(13.,4.)*m,Color(GOLD,a),2.)
-				_glow(chest,48.*m,c,.85*a)
+			# Small impact cues use each locked recipient even when more than
+			# four simultaneous casts exhaust the large surface budget.
+			"M01": gain*=smoothstep(.24,.33,t)
+			"M02": gain*=smoothstep(.22,.51,t)*.66
+			"M03": gain*=smoothstep(.13,.19,t)*.48
+			"M09": gain*=smoothstep(.39,.53,t)
 			"M04":
 				if i>0 and t>=i*.053: _bolt(previous,chest,c,2.7*m,t,a,i)
 				previous=chest
@@ -464,20 +419,19 @@ func _impact(e,t:float,order:int):
 						_fill([q,q+v*7.,q+v.orthogonal()*5.],Color("667185",gain),Color(GOLD,gain),1.)
 			"M07": _seal(chest,m,c,gain)
 			"M08": gain*=smoothstep(0.,.15,t)
-			"M09":
-				var x=Vector2(1.-t*.26,1.)*m
-				_fill([chest+Vector2(-15,6)*x,chest+Vector2(2,-1)*x,chest+Vector2(16,-19)*x,
-					chest+Vector2(8,0)*x,chest+Vector2(-12,11)*x],Color(GOLD if heavy else c,gain))
-				if heavy: _laser([chest,chest.lerp(emblem,.45)+Vector2(9.,-8.),emblem],c,1.2,gain*.69)
 			"M10":
 				var bend=chest.lerp(emblem,.45)+Vector2(18.*sin(i),-16.)
 				var soul=chest.lerp(bend,t).lerp(bend.lerp(emblem,t),t)
 				_line([chest,soul,emblem],Color(c,gain*.5),1.4)
 				_star(soul,6.*m,c,gain)
 		if gain<.04: continue
-		if e.code!="M07":
-			_star(chest,(31. if e.code=="M03" else (17. if heavy else 9.))*m,c,gain)
-		if detail:
+		if e.code=="M09":
+			_glow(chest,(15. if heavy else 9.)*m,c,gain*.45)
+		elif Elements.KINDS.has(e.code):
+			_star(chest,(12. if heavy else 6.)*m,c,gain)
+		elif e.code!="M07":
+			_star(chest,9.*m,c,gain)
+		if detail and not Elements.KINDS.has(e.code):
 			for j in 4:
 				var angle=i*2.7+e.serial+j*2.4
 				var pos=chest+Vector2.from_angle(angle)*(7.+t*16.)*m+Vector2.UP*(25.*t-8.*t*t)

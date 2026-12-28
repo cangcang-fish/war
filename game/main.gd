@@ -886,6 +886,9 @@ func _input(event):
 
 func window_changed():
 	resize_bars()
+	if mode=="battle" and field.front and b.paused and not field.gallery and is_instance_valid(front_hud):
+		field.follow(b,0.)
+		front_hud.radar.sync(field,b)
 	if is_instance_valid(map_view) and map_view.get_parent()==ui.panel:
 		map_view.position.x=-ui.panel.position.x
 		map_view.size.x=1440+2*ui.panel.position.x
