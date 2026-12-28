@@ -8,6 +8,7 @@ const Validator = preload("map/validator.gd")
 const Generator = preload("map/generator.gd")
 const Regions = preload("map/regions.gd")
 const Sites = preload("map/sites.gd")
+const Guards = preload("map/garrisons.gd")
 const site_cost = 80
 var save_name = "campaign"
 var b = Board.new()
@@ -75,6 +76,9 @@ func set_seats(layout):
 # Campaign rules apply across unit profiles, including existing Demo saves.
 # Keep the original map economy snapshot intact for seed validation.
 var turn_rules=db.read("profiles/campaign/turn")
+var guard_rules=db.read("profiles/campaign/garrisons_v1")
+var regional_guards=false
+var captures={}
 
 # Presentation only. Neither the logical graph nor its generation stream changes.
 func pick_layout():
@@ -194,7 +198,12 @@ func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0):
 	elif not db.site_defs.is_empty() and not configure(db.profile):
 		last_map_error="旧版数值配置无效"
 		return false
+	if snapshot.map_version==2 and not Guards.valid_catalog(guard_rules,db.units):
+		last_map_error="区域守军配置无效"
+		return false
 	install_map(snapshot)
+	regional_guards=snapshot.map_version==2
+	captures={}
 	sites=Sites.create(snapshot)
 	lair_gate=-1
 	dragon_ready=1
@@ -242,8 +251,14 @@ func refresh():
 	for s in sites.values(): s.sold=false
 	for c in cities:
 		c.fixed=[]
-		for i in int(c.level):
-			c.fixed.append(b.make_group(cfg.guards[c.local][i],"fixed"))
+		if regional_guards: c.neutral=[]
+		if regional_guards and c.owner<0:
+			for code in Guards.lineup(guard_rules,parties.size(),c.id,cfg.codes[c.local],sites):
+				c.neutral.append(b.make_group(code,"fixed"))
+		else:
+			var codes=guard_rules.realm[cfg.codes[c.local]] if regional_guards else cfg.guards[c.local]
+			for i in int(c.level):
+				c.fixed.append(b.make_group(codes[i],"fixed"))
 		c.sold={}
 
 func lands(side):
@@ -453,7 +468,7 @@ func cards(p):
 	return n
 
 func defense(c):
-	var army=c.fixed+c.extra
+	var army=c.get("neutral",[])+c.fixed+c.extra
 	if c.owner>=0 and parties[c.owner].king==c.id: army+=parties[c.owner].army
 	return army
 
@@ -483,6 +498,22 @@ func deploy_ai(side,army,kind,limit):
 			p.hand[code]-=1
 			army.append(b.make_group(code,kind))
 
+func first_capture_available(c):
+	return regional_guards and c.owner<0 and c.id%12!=0 and not captures.has(str(c.id))
+
+func capture_card(report):
+	if report.is_empty(): return ""
+	var item=captures.get(str(int(report.city)))
+	return item.code if item and item.battle==report.id and item.side==player else ""
+
+func award_capture(c,codes):
+	var code=Guards.draw_card(campaign_seed,c.id,codes)
+	captures[str(c.id)]={side=turn,battle=attack.id,pool=codes,code=code}
+	if code!="":
+		var hand=parties[turn].hand
+		hand[code]=int(hand.get(code,0))+1
+		note("%s 首占%s，获得%s ×1"%[cfg.races[turn],c.name,db.units[code].name])
+
 func invade(k):
 	blocked_order=-1
 	var action=action_at(k)
@@ -495,6 +526,7 @@ func invade(k):
 	pending_city=-1
 	var reverse = player>=0 and c.owner==player
 	attack={id=next_battle_id,city=k,attacker=turn,defender=c.owner,reverse=reverse,
+		first_capture=first_capture_available(c),
 		defender_hand=parties[c.owner].hand.duplicate() if c.owner>=0 else {}}
 	next_battle_id+=1
 	var a=[king(turn)]+p.army.duplicate(true)
@@ -569,6 +601,9 @@ func finish():
 	var old=c.owner
 	var participating=player>=0 and (turn==player or attack.reverse)
 	if participating: collect_report()
+	# Resolve removes the fallen and can change survivors' codes. Keep the entry list first.
+	var first=attack.get("first_capture",false) and old<0 and b.winner==0 and first_capture_available(c)
+	var pool=Guards.pool(c.neutral,b.groups) if first else []
 	var results=Legion.resolve(b)
 	if participating: complete_report(results[0])
 	if attack.reverse: results.reverse()
@@ -576,9 +611,11 @@ func finish():
 	for g in p.army: g.kind="army"
 	c.extra=[]
 	c.fixed=[]
+	if regional_guards: c.neutral=[]
 	if old>=0 and parties[old].king==c.id: parties[old].army=[]
 	for g in results[1]:
-		if g.kind=="fixed": c.fixed.append(g)
+		if g.kind=="fixed" and regional_guards and old<0: c.neutral.append(g)
+		elif g.kind=="fixed": c.fixed.append(g)
 		elif g.kind=="army": parties[old].army.append(g)
 		else:
 			g.kind="extra"
@@ -599,6 +636,8 @@ func finish():
 		p.king=c.id
 		p.counter=-1
 		c.owner=turn
+		if regional_guards: c.neutral=[]
+		if first: award_capture(c,pool)
 		# The new ruler must pay to claim the land. Its shared sale is not reset.
 		if sites.has(str(c.id)): sites[str(c.id)].owner=-1
 		if c.id==lair_gate:
@@ -692,6 +731,9 @@ func save(upcoming=pending_city):
 			state.layout_version=layout_version
 		else:
 			state.merge(_unknown_layout)
+		if regional_guards:
+			state.garrison_revision=Guards.REVISION
+			state.captures=captures
 		state.sites=sites
 		state.lair={gate=lair_gate,ready=dragon_ready}
 		state.history=round_history
@@ -798,6 +840,11 @@ func validate_state(state,library,snapshot):
 		if not entry is String: return false
 	var order=state.get("seats","HOUE")
 	if not Validator.valid_seats(order) or order!=snapshot.seats: return false
+	var revised=state.has("garrison_revision")
+	if revised:
+		if not regional or state.garrison_revision!=Guards.REVISION or not state.has("sites"): return false
+		if not Guards.valid_catalog(guard_rules,library): return false
+	elif state.has("captures"): return false
 	var seen={}
 	var lists=[]
 	var owned=[]
@@ -816,6 +863,12 @@ func validate_state(state,library,snapshot):
 			if c.level<node.level or node.name!=c.name or order[int(c.local)]!=node.race: return false
 		for code in c.sold:
 			if c.level!=5 or code[0]!=order[int(c.local)] or library[code].tier!=5 or c.sold[code]!=state.cycle: return false
+		if revised:
+			if not c.get("neutral") is Array: return false
+			if c.owner>=0 and not c.neutral.is_empty(): return false
+			if c.owner<0 and (not c.fixed.is_empty() or i%12==0): return false
+			if c.owner<0: lists.append([c.neutral,"fixed",c,true])
+		elif c.has("neutral"): return false
 		lists.append([c.extra,"extra"])
 		lists.append([c.fixed,"fixed",c])
 	for i in side_count:
@@ -845,6 +898,7 @@ func validate_state(state,library,snapshot):
 				if item!="bought" and not integer_between(p.ledger.get(item),0): return false
 		lists.append([p.army,"army"])
 	if state.has("sites") and not Sites.valid(state,site_cost): return false
+	if revised and not Guards.valid_captures(state,guard_rules): return false
 	var alive=[]
 	for i in side_count:
 		var p=state.parties[i]
@@ -884,6 +938,11 @@ func validate_state(state,library,snapshot):
 	for entry in lists:
 		var army=entry[0]
 		var guard_tiers={}
+		var neutral=entry.size()==4
+		var allowed=[]
+		if neutral:
+			var id=int(entry[2].id)
+			allowed=Guards.lineup(guard_rules,side_count,id,snapshot.nodes[id].race,state.sites)
 		for g in army:
 			if not g is Dictionary or not g.has_all(["id","code","kind","xp","hp","slot"]): return false
 			if not g.code is String or not library.has(g.code) or not g.kind is String or g.kind!=entry[1]: return false
@@ -891,11 +950,15 @@ func validate_state(state,library,snapshot):
 			seen[int(g.id)]=true
 			var u=library[g.code]
 			if not integer_between(g.slot,-1,53) or not integer_between(g.xp,0,u.tier): return false
-			if g.kind=="fixed":
+			if neutral:
+				if g.xp!=0 or g.code not in allowed: return false
+				allowed.erase(g.code)
+			elif g.kind=="fixed":
 				var city=entry[2]
 				if g.xp!=0 or g.code[0]!=order[int(city.local)] or u.tier>city.level or guard_tiers.has(u.tier): return false
+				if revised and g.code not in guard_rules.realm[g.code[0]]: return false
 				guard_tiers[u.tier]=true
-			if g.code[0]=="N" and (g.kind=="fixed" or g.xp!=0): return false
+			if g.code[0]=="N" and ((g.kind=="fixed" and not neutral) or g.xp!=0): return false
 			if u.tier<=0 or not g.hp is Array or g.hp.is_empty() or g.hp.size()>u.count: return false
 			for hp in g.hp:
 				if not integer_between(hp,1,u.hp): return false
@@ -976,6 +1039,8 @@ func restore():
 		if state.version==3 and not db.enable_neutrals(): continue
 		install_map(snapshot)
 		_restore_layout(state)
+		regional_guards=state.has("garrison_revision")
+		captures=state.get("captures",{})
 		sites=state.sites if state.has("sites") else Sites.create(snapshot)
 		lair_gate=int(state.get("lair",{}).get("gate",-1))
 		dragon_ready=int(state.get("lair",{}).get("ready",1))
@@ -1006,6 +1071,7 @@ func restore():
 		logbook=state.logbook
 		for c in cities:
 			for key in ["id","owner","local","level","up"]: c[key]=int(c[key])
+			if regional_guards: restore_groups(c.neutral)
 			restore_groups(c.fixed)
 			restore_groups(c.extra)
 		for p in parties:

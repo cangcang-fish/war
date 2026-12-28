@@ -879,10 +879,15 @@ func finish():
 	if w.attack.is_empty(): return
 	var id=w.attack.city
 	var previous=w.cities[id].owner
+	var battle_id=w.attack.id
 	if not w.finish(): return
+	var reward=w.capture_card(w.last_report) if w.last_report.get("id")==battle_id else ""
+	if reward!="": notice_text="首占%s  ·  %s ×1 已加入手牌"%[w.cities[id].name,w.db.units[reward].name]
 	if w.turn!=w.player: w.next()
 	proceed()
-	if mode=="map" and is_instance_valid(map_view): map_view.begin_transfer(id,previous)
+	if mode=="map" and is_instance_valid(map_view):
+		map_view.begin_transfer(id,previous)
+		if reward!="": map_hand.flash(reward)
 
 func menu():
 	turn_watch=null
@@ -1409,7 +1414,9 @@ func attack_panel(c):
 	var troops=w.defense(c)
 	var ruler=w.cfg.races[c.owner] if c.owner>=0 else "中立"
 	siege=true
-	map_panel=ui.art("frame",0,0,304,208)
+	var can_loot=w.first_capture_available(c) and not troops.is_empty()
+	var order_y=180 if can_loot else 146
+	map_panel=ui.art("frame",0,0,304,order_y+62)
 	var box=map_panel
 	box.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.text(c.name,21,8,116,47,26 if c.name.length()<5 else 21,HUD.SUN,0,box,"title")
@@ -1428,14 +1435,20 @@ func attack_panel(c):
 	ui.label("%d 人"%n,217,69,61,33,16,PINK,2,box)
 	ui.label("守军军力",98,103,100,31,16,MUTED,0,box)
 	ui.text(str(roundi(w.power(troops))),198,103,80,31,17,PINK,2,box,"number")
+	if can_loot:
+		ui.rect(21,140,262,1,Color("4c647b"),Color.TRANSPARENT,0,box)
+		ui.icon("cards",42,159,.72,GOLD,box)
+		var offer="首占随机获得 1 张参战守军牌"
+		if troops.size()==1: offer="首占获得  "+w.db.units[troops[0].code].name+" ×1"
+		ui.text(offer,62,143,226,31,15,HUD.SUN,0,box)
 	box.tooltip_text="\n".join(summary)
 	var mover=w.parties[w.player]
 	if c.owner==-1 and orders.kind=="invade" and selected!=mover.king:
 		var step=w.action_at(selected,true)
-		var pass_btn=ui.action("行军",20,146,128,44,march,"on","flag",17,box,step.cost)
+		var pass_btn=ui.action("行军",20,order_y,128,44,march,"on","flag",17,box,step.cost)
 		pass_btn.disabled=not step.legal
 		pass_btn.tooltip_text="只赶路，不战斗、不占城。可停留或继续行军。" if step.legal else step.reason
-		var siege_btn=ui.action("攻城",156,146,128,44,invade,"gold","swords",17,box,orders.cost)
+		var siege_btn=ui.action("攻城",156,order_y,128,44,invade,"gold","swords",17,box,orders.cost)
 		siege_btn.disabled=not orders.legal
 		siege_btn.tooltip_text="与守军交战，获胜后占城。" if orders.legal else orders.reason
 		position_popup()
@@ -1449,7 +1462,7 @@ func attack_panel(c):
 		position_popup()
 		return
 	var action="反攻末城" if orders.kind=="counter" else ("就地攻城" if c.owner==-1 and selected==mover.king else "出兵攻城")
-	var btn=ui.action(action if orders.cost>0 else orders.reason,20,146,264,44,invade,"gold","swords" if orders.cost>0 else "",18,box,orders.cost)
+	var btn=ui.action(action if orders.cost>0 else orders.reason,20,order_y,264,44,invade,"gold","swords" if orders.cost>0 else "",18,box,orders.cost)
 	btn.disabled=not orders.legal
 	btn.tooltip_text="随军军力 %d  ·  城内可见军力 %d\n双方均可用全局手牌增援"%[roundi(w.power(w.parties[w.player].army)),roundi(w.power(troops))]
 	if not orders.legal: btn.tooltip_text=orders.reason
@@ -1767,6 +1780,10 @@ func show_report():
 	ui.label("第 %d 轮   /   %s   /   %s%s"%[r.cycle,w.cities[int(r.city)].name,title,outcome],52,39,1086,63,30,GOLD,0)
 	ui.button("返回沙盘" if w.ended<0 else "返回结局",1190,47,193,50,map_ui if w.ended<0 else proceed,ACTIVE,GOLD)
 	ui.label("战斗 %.1f 秒     我方阵亡 %d 人     对手阵亡 %d 人     结算编号 %d"%[r.seconds,r.losses[0],r.losses[1],r.id],55,105,1324,55,20,ICE,0)
+	var reward=w.capture_card(r)
+	if reward!="":
+		ui.icon("cards",987,132,.83,GOLD)
+		ui.text("首占奖励  ·  "+w.db.units[reward].name+" ×1",1010,107,372,50,19,HUD.SUN,0)
 	var xs=[19,253,478,706,956,1123]
 	var titles=["参战军团","出战  →  生还","处理结果","保留军团","当前经验","补给费用"]
 	ui.rect(45,187,1350,58,Color("233b4e"))
