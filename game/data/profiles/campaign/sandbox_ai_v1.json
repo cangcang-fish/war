@@ -1,0 +1,37 @@
+{
+  "revision": 1,
+  "opening_rounds": 2,
+  "opening_bonus": 5,
+  "roles": {
+    "vanguard": {
+      "name": "先锋", "hint": "抢边路，追击敌王。第三方领先自己两城才求援。",
+      "route": [1, 3, 6], "level": 2, "march": 2, "advantage": 1, "leader": 3,
+      "neutral": -3, "focus": 6, "groups": 1, "guard_pct": 70
+    },
+    "settler": {
+      "name": "开拓", "hint": "偏爱高阶中立城。只在另有不弱于自己的对手时接受邀盟。",
+      "route": [2, 5, 8], "level": 3, "march": 2, "advantage": 1, "leader": 2,
+      "neutral": 6, "focus": 0, "groups": 0, "guard_pct": 90
+    },
+    "warden": {
+      "name": "守土", "hint": "优先收复本区，倾向留兵。第三轮起找近邻结盟。",
+      "route": [2, 4, 7], "level": 2, "march": 4, "advantage": 1, "leader": 2,
+      "neutral": 1, "focus": 8, "groups": -1, "guard_pct": 125
+    },
+    "oath": {
+      "name": "守盟", "hint": "优先联弱，攻打威胁盟友的邻城。三方在场时不会为夺城背盟。",
+      "route": [1, 3, 8], "level": 2, "march": 2, "advantage": 1, "leader": 4,
+      "neutral": 0, "focus": 8, "groups": 0, "guard_pct": 110
+    },
+    "raider": {
+      "name": "逐利", "hint": "第二轮起依附强国。占全图三分之一且反超盟友后可能背盟。",
+      "route": [2, 5], "level": 1, "march": 3, "advantage": 2, "leader": 0,
+      "neutral": 0, "focus": 6, "groups": 0, "guard_pct": 75
+    },
+    "rival": {
+      "name": "制衡", "hint": "优先压制领土最多的敌国。会找强援，共同对付领先双方的第三国。",
+      "route": [1, 3, 6], "level": 3, "march": 3, "advantage": 1, "leader": 10,
+      "neutral": 0, "focus": 0, "groups": 1, "guard_pct": 100
+    }
+  }
+}
