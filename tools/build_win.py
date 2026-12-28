@@ -213,7 +213,7 @@ def main():
     print('Staging',workspace,profile,flush=True)
     demo_name=folder.replace('_',' ') if opts.demo else None
     if folder=='军团征战_Demo01' and opts.demo: demo_name='军团征战 Demo'
-    if folder in ('军团征战_Demo05_动向版','军团征战_Demo05_前线版','军团征战_Demo05_总览版','军团征战_Demo05_军团版','军团征战_Demo05_地标版','军团征战_Demo05_战痕版','军团征战_Demo05_潮汐版','军团征战_Demo05_行军版','军团征战_Demo05_九图版','军团征战_Demo05_视野版','军团征战_Demo05_九图视野版','军团征战_Demo05_借道版','军团征战_Demo05_借道修订版','军团征战_Demo05_战况版') and opts.demo: demo_name='军团征战 Demo05'
+    if folder in ('军团征战_Demo05_动向版','军团征战_Demo05_前线版','军团征战_Demo05_总览版','军团征战_Demo05_军团版','军团征战_Demo05_地标版','军团征战_Demo05_战痕版','军团征战_Demo05_潮汐版','军团征战_Demo05_行军版','军团征战_Demo05_九图版','军团征战_Demo05_视野版','军团征战_Demo05_九图视野版','军团征战_Demo05_借道版','军团征战_Demo05_借道修订版','军团征战_Demo05_战况版','军团征战_Demo05_兵力条版') and opts.demo: demo_name='军团征战 Demo05'
     stage(project,profile,demo_name,opts.card_ids)
     out=workspace/RELEASE
     out.mkdir()
