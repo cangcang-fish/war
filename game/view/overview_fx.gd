@@ -8,6 +8,7 @@ const VOLT=Color("ab5dff")
 const HOT=Color("fff6bb")
 const LANCE=["H3","H7","E5","U7","H2","E2"]
 const THROWN=["O4","E7"]
+var weapons=preload("weapon_fx.gd").new()
 var arrows=preload("arrow_volley.gd").new()
 var fraction=0.
 var field
@@ -33,6 +34,8 @@ func _ready():
 	blend.blend_mode=CanvasItemMaterial.BLEND_MODE_ADD
 	material=blend
 	add_child(arrows)
+	add_child(weapons)
+	weapons.bind(self)
 	halo.width=64
 	halo.height=64
 	halo.fill=GradientTexture2D.FILL_RADIAL
@@ -54,6 +57,7 @@ func clear_flashes():
 	traces.clear()
 	air_shots.clear()
 	arrows.clear()
+	weapons.reset()
 	last_tick=-1
 	hide()
 	queue_redraw()
@@ -108,7 +112,7 @@ func sync(board,after):
 					if sk:
 						e.space=sk.global_transform
 						e.space.origin+=field.world(e.origin-a.pos,0)
-			elif e.route=="O1":
+			elif e.route=="O1" and a.u.id!="O15":
 				e.origin=field.world(e.origin,.16).lerp(e.at,.055)
 		if e.has("ground"):
 			var age=(sim.tick-e.tick)*sim.dt+after
@@ -116,17 +120,21 @@ func sync(board,after):
 			if age>=.045 and not waves.has(key):
 				field.ox_wave.impact(e.ground,age,field.OX_RADIUS,e.actor,false)
 				waves[key]=true
+	weapons.sync(board)
 	if last_tick!=sim.tick:
 		arrows.count=0
 		var active={}
 		var airborne={}
 		for shot in sim.shots:
-			var route=sim.soldiers[shot.a].u.route
+			var caster=sim.soldiers[shot.a]
+			var route=caster.u.route
+			if caster.u.id in ["O15","U84"]:
+				weapons.track(shot,caster)
+				continue
 			if route in arrows.ROUTES:
 				arrows.sample(shot,sim.tick)
 				continue
 			var key=Vector3i(shot.a,shot.b,shot.fired)
-			var caster=sim.soldiers[shot.a]
 			if caster.airborne or sim.soldiers[shot.b].airborne:
 				if air_shots.has(key):
 					airborne[key]=air_shots[key]
@@ -147,6 +155,10 @@ func sync(board,after):
 		air_shots=airborne
 	last_tick=sim.tick
 	queue_redraw()
+
+func redraw():
+	queue_redraw()
+	weapons.queue_redraw()
 
 func _px(p):
 	var pixel=field.camera.unproject_position(p)
@@ -264,6 +276,7 @@ func _trace(actor,item,stamp,phase,gain):
 	var mid=pts[half-1].lerp(pts[half],inverse_lerp(arc[half-1],arc[half],distance*.5))
 	var handle=2*mid-(prev+head)*.5
 	if route=="H1": handle.y-=minf(distance*.32,16.*unit_px)
+	if item.code=="O84": gain*=.66
 	var color=AXE if heavy else WARM
 	var width=(8. if heavy else 3.4)*maxf(unit_px,5./field.lens.distance)
 	var line=PackedVector2Array()
@@ -414,6 +427,13 @@ func _draw():
 		if age>.30 or (age>.15 and e.route not in ["U2","N11"]): continue
 		var p=_px(e.at)
 		var route=e.route
+		if e.has("weapon"):
+			if e.weapon=="O84" and age<.125 and field.detailed:
+				var actor=sim.soldiers[e.actor]
+				var item=field.models.used.get(e.actor)
+				var gain=_gain(p,3,2)
+				if item and gain>0.: _trace(actor,item,e,1.,gain*maxf(0.,1.-(age+fraction*sim.dt)/.125))
+			continue
 		if route in arrows.ROUTES:
 			# A few dim flecks at the recorded contact, with no white core.
 			var t=(age+fraction*sim.dt)/.09

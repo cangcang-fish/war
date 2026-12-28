@@ -165,7 +165,7 @@ func follow(sim,delta):
 	if not front or gallery or sim.winner>=0: return
 	if watch_mode==0: lens.apply(camera,sim,delta)
 	elif not sim.paused: director.update(camera,sim,watch_mode,delta)
-	if battle_fx.visible and not sim.paused: battle_fx.queue_redraw()
+	if battle_fx.visible and not sim.paused: battle_fx.redraw()
 	if overlay.show_grid or not overlay.arcs.is_empty(): overlay.queue_redraw()
 
 func zoom_overview(sim,amount):
@@ -177,7 +177,7 @@ func zoom_overview(sim,amount):
 		if ground==null: return
 		lens.wheel(amount,Vector2(ground.x,ground.z))
 	lens.apply(camera,sim,-1.)
-	if battle_fx.visible: battle_fx.queue_redraw()
+	if battle_fx.visible: battle_fx.redraw()
 	overlay.queue_redraw()
 
 func set_grid_visible(enabled: bool):
@@ -207,7 +207,7 @@ func _layout():
 	overlay.position = (canvas-HUD_SIZE)*.5
 	battle_fx.position=overlay.position
 	battle_fx.size=HUD_SIZE
-	if battle_fx.visible: battle_fx.queue_redraw()
+	if battle_fx.visible: battle_fx.redraw()
 	overlay.size = HUD_SIZE
 	overlay.queue_redraw()
 

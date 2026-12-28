@@ -89,6 +89,62 @@ var idle_count=0
 var created=0
 var missing={}
 var tints=[]
+const WeaponSurface=preload("res://view/weapon_surface.gdshader")
+const CrystalMask=preload("res://view/O15_CoreMask.png")
+const ELEMENTS={"O84":Color("ff782b"),"O15":Color("839aff"),"U84":Color("2df5ca")}
+var surfaces={}
+var charging=[]
+var windups=[]
+var swings=[]
+
+func attach_weapon(item):
+	var sk=item.node.find_child("Skeleton3D",true,false) as Skeleton3D
+	if not sk: return
+	item.rig=sk
+	for pair in [["release","Socket_Release"],["chest","Socket_Hit"]]:
+		var key=pair[0]
+		var pin=item.meta.pins[key]
+		var idx=sk.find_bone(pair[1])
+		var offset=Vector3.ZERO
+		if idx<0:
+			idx=sk.find_bone(pin.bone)
+			offset=Vector3(pin.offset[0],pin.offset[1],pin.offset[2])
+		item[key+"_pin"]=[idx,offset]
+	for mesh in item.meshes:
+		var base=mesh.get_active_material(0)
+		if not base is BaseMaterial3D: continue
+		var part=mesh.name
+		var role=1 if part.ends_with("_Greataxe") else (2 if part.ends_with("_StormStaff") else (3 if part.ends_with("_ColdFlame") else 0))
+		var key=item.code+str(role)
+		if not surfaces.has(key):
+			var mat=ShaderMaterial.new()
+			mat.shader=WeaponSurface
+			mat.set_shader_parameter("albedo_map",base.albedo_texture)
+			mat.set_shader_parameter("mr_map",base.roughness_texture if base.roughness_texture else base.metallic_texture)
+			mat.set_shader_parameter("mask_map",CrystalMask)
+			mat.set_shader_parameter("element",ELEMENTS[item.code])
+			mat.set_shader_parameter("part",role)
+			surfaces[key]=mat
+		if role!=0:
+			item.weapon=surfaces[key].duplicate()
+			mesh.material_override=item.weapon
+		else: mesh.material_override=surfaces[key]
+
+func pin_position(item,key:String,fallback:Vector3)->Vector3:
+	if not item or not item.has(key): return fallback
+	var pin=item[key]
+	if pin[0]<0: return fallback
+	return item.rig.global_transform*(item.rig.get_bone_global_pose(pin[0])*pin[1])
+
+func clear_charge():
+	for material in charging: material.set_shader_parameter("charge",0.)
+	charging.clear()
+
+func charge_weapon(item,amount:float):
+	if not item.has("weapon"): return
+	item.weapon.set_shader_parameter("charge",amount)
+	charging.append(item.weapon)
+
 const BeastRig=preload('beast_rig.gd')
 const RoyalGuard=preload('royal_guard.gd')
 
@@ -117,6 +173,9 @@ func _ready():
 	RoyalGuard.add_manifest(manifest)
 
 func clear():
+	clear_charge()
+	windups.clear()
+	swings.clear()
 	walkers.clear()
 	alpha=0.
 	for id in used.keys(): release(id)
@@ -124,6 +183,7 @@ func clear():
 func release(id):
 	tint(id,-1)
 	var item=used[id]
+	if item.has("weapon"): item.weapon.set_shader_parameter("charge",0.)
 	item.walk=null
 	used.erase(id)
 	var cache=available[item.code]
@@ -187,6 +247,7 @@ func borrow(code):
 				material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	player.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	var item={node=model,player=player,code=code,meta=manifest[code],meshes=meshes,tone=-1,walk=null}
+	if item.meta.has("pins"): attach_weapon(item)
 	if item.meta.has("high"):
 		var skeletons=model.find_children("*","Skeleton3D",true,false)
 		item.rig=model if model is Skeleton3D else (null if skeletons.is_empty() else skeletons[0])
@@ -223,10 +284,15 @@ func draw_model(id,code,position_3d,heading,clip,time,scale_factor=1.0):
 	return true
 
 func begin_sample(count:int):
+	windups.clear()
+	swings.clear()
 	walkers.clear()
 	pose_interval=1./(30. if count>180 else 60.)
 
 func between_steps(contacts:MultiMesh):
+	for item in swings:
+		if item.player.current_animation=="Attack":
+			item.player.seek(item.sample_time+item.sample_step*alpha,true)
 	for walk in walkers:
 		walk.present(alpha,pose_interval)
 		walk.move_contact(contacts)
@@ -242,7 +308,8 @@ func flight_height(s)->float:
 func socket(s,muzzle=false)->Vector3:
 	if not s.airborne:
 		var p=displayed(s)
-		return Vector3(p.x,.135,p.y)
+		var key="release_pin" if muzzle else "chest_pin"
+		return pin_position(used.get(s.id),key,Vector3(p.x,.135,p.y))
 	var item=used.get(s.id)
 	if item and item.rig:
 		var bone=item.muzzle if muzzle else item.chest
@@ -319,6 +386,16 @@ func pose(s,sim,after=0.0,live_view=false):
 		elif s.target>=0 and s.cooldown>=0 and s.cooldown*speed<=meta.hit:
 			clip="Attack"
 			time=maxf(0.0,meta.hit-s.cooldown*speed)
+	# Only interpolate the brief swing. Never cross the hit marker early.
+	if live_view and clip=="Attack" and meta.has("pins") and used.has(s.id):
+		var item=used[s.id]
+		var left=meta.hit-time
+		if left>=0. and left<=.4: windups.append(item)
+		if left<.31 and left>-.22 and swings.size()<24:
+			item.sample_time=time
+			item.sample_step=minf(sim.dt*meta.seconds.Attack/s.u.interval,left if left>0. else meta.seconds.Attack-time)
+			swings.append(item)
+			time+=item.sample_step*alpha
 	var pos=Vector3(s.pos.x,0.004,s.pos.y)
 	return draw_model(s.id,code,pos,-atan2(s.facing.y,s.facing.x),clip,time)
 
