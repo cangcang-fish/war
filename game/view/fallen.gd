@@ -14,6 +14,10 @@ const WEAPONS={
 	"TwinAxes":1, "PairedSabres":1, "Daggers":1, "Chakrams":1, "Sling":1
 }
 const PAIRS=["TwinAxes","PairedSabres","Daggers","Chakrams"]
+# Rigid binds in the supplied one-piece air rigs. Keep the original atlas,
+# extracting only the broken weapon, drum, rudder, wing or bell rim.
+const WRECK={"H94":"Bow","HA4":"Rudder_L","O94":"Axe_R","OA4":"Drum",
+	"E94":"Wing_L","EA4":"Wing_R","U94":"Wing_R","UA4":"Bell"}
 var bodies=[]
 var equipment=[]
 var _models
@@ -129,11 +133,26 @@ class Shape:
 			remap[i]=points.size()
 			points.append(vertices[i])
 			normals.append(arrays[Mesh.ARRAY_NORMAL][i])
-			colors.append(arrays[Mesh.ARRAY_COLOR][i])
+			colors.append(arrays[Mesh.ARRAY_COLOR][i] if arrays[Mesh.ARRAY_COLOR]!=null else Color.WHITE)
 			uv.append(arrays[Mesh.ARRAY_TEX_UV][i])
 		for i in range(0,order.size(),3):
 			if remap[order[i]]<0 or remap[order[i+1]]<0 or remap[order[i+2]]<0: continue
 			for j in 3: indices.append(remap[order[i+j]])
+
+	func fracture(code:String):
+		lay_flat()
+		if code not in ["H94","O94","UA4","U94","OA4"]: return
+		# Break the bind across its long axis. Keep triangles on one side
+		# of the fracture line, including torn edges at its seam.
+		var bounds=AABB(points[0],Vector3.ZERO)
+		for p in points: bounds=bounds.expand(p)
+		var edge=bounds.position.x+bounds.size.x*(.48 if code=="UA4" else .24)
+		var keep=PackedInt32Array()
+		for j in range(0,indices.size(),3):
+			var center=(points[indices[j]]+points[indices[j+1]]+points[indices[j+2]])/3.
+			if center.x+center.z*.21<edge: continue
+			for k in 3: keep.append(indices[j+k])
+		if keep.size()>=3: indices=keep
 
 	func build(mat:Material)->ArrayMesh:
 		var arrays=[]
@@ -237,6 +256,15 @@ func prepare(code:String):
 			if source is BaseMaterial3D and source.albedo_texture:
 				mat.set_shader_parameter("atlas",source.albedo_texture)
 			var arrays=part.mesh.surface_get_arrays(i)
+			if WRECK.has(code):
+				var skin=part.skin
+				if not skin: continue
+				var skeleton=part.get_node(part.skeleton)
+				for bind in skin.get_bind_count():
+					var label=skin.get_bind_name(bind)
+					if label==&"": label=skeleton.get_bone_name(skin.get_bind_bone(bind))
+					if String(label)==WRECK[code]: body.add(arrays,bind)
+				continue
 			if not WEAPONS.has(key):
 				_freeze(part,root,arrays)
 				body.add(arrays)
@@ -254,6 +282,11 @@ func prepare(code:String):
 				if not weapons.has(key): weapons[key]=Shape.new()
 				weapons[key].add(arrays)
 	root.free()
+	if WRECK.has(code):
+		if body.points.is_empty() or body.indices.is_empty(): return
+		body.fracture(code)
+		_templates[code]={fragment=body.build(mat)}
+		return
 	var parts=[]
 	for id in weapons:
 		var shape=weapons[id]
@@ -329,6 +362,12 @@ func drop(s,at:Vector3,direction:Vector2,seed_value:int):
 	var yaw=PI-axis.angle()+deg_to_rad(meta.yaw)+rng.randf_range(-.62,.62)
 	at.y=.0036
 	var flip=rng.randf()<.40
+	if kit.has("fragment"):
+		var fragment=_placement(kit.fragment,at,yaw,1.,flip,false)
+		fragment.kind=WRECK[code]
+		fragment.priority=2
+		_offer(equipment,fragment,false)
+		return
 	# Widen the low, prone silhouette slightly to read at the 56° overview.
 	var scale_factor=meta.scale*(1.12 if not code.begins_with("N") else 1.)
 	var pose=_placement(kit.body,at,yaw,scale_factor,flip,true)

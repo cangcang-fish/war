@@ -9,6 +9,7 @@ const Generator = preload("map/generator.gd")
 const Regions = preload("map/regions.gd")
 const Sites = preload("map/sites.gd")
 const Guards = preload("map/garrisons.gd")
+const Shops = preload("map/shops.gd")
 const site_cost = 80
 var save_name = "campaign"
 var b = Board.new()
@@ -79,6 +80,8 @@ var turn_rules=db.read("profiles/campaign/turn")
 var guard_rules=db.read("profiles/campaign/garrisons_v1")
 var regional_guards=false
 var captures={}
+var shop_rules=db.read("profiles/campaign/shops_v1")
+var specialties=[]
 
 # Presentation only. Neither the logical graph nor its generation stream changes.
 func pick_layout():
@@ -201,7 +204,12 @@ func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0):
 	if snapshot.map_version==2 and not Guards.valid_catalog(guard_rules,db.units):
 		last_map_error="区域守军配置无效"
 		return false
+	var types=Shops.assign(snapshot,shop_rules,db.units) if snapshot.map_version==2 else []
+	if snapshot.map_version==2 and types.is_empty():
+		last_map_error="空港与分城兵源配置无效"
+		return false
 	install_map(snapshot)
+	specialties=types
 	regional_guards=snapshot.map_version==2
 	captures={}
 	sites=Sites.create(snapshot)
@@ -274,6 +282,7 @@ func open_turn():
 	var p = parties[turn]
 	p.ap=cfg.ap
 	p.invited=false
+	p.ai_prepared=false
 	var count=lands(turn).size()
 	var tax=income_for(count)
 	p.tax_base=int(economy.base) if count else 0
@@ -376,8 +385,30 @@ func claim_lair():
 	note(cfg.races[turn]+" 从"+cities[lair_gate].name+"占领龙巢")
 	return true
 
+func specialty(k:int)->String:
+	return specialties[k] if k>=0 and k<specialties.size() else ""
+
+func shop_codes(k:int)->Array:
+	if k<0 or k>=cities.size(): return []
+	var c=cities[k]
+	var race=cfg.codes[c.local]
+	var kind=specialty(k)
+	var codes=[]
+	if kind=="":
+		for u in db.units.values():
+			if u.id[0]==race and u.tier>0 and u.tier<=c.level and not u.get("airborne",false):
+				codes.append(u.id)
+	else:
+		for code in shop_rules.shops[race][kind]:
+			if db.units[code].tier<=c.level: codes.append(code)
+	return codes
+
+func can_recruit(k:int)->bool:
+	return can_manage(k) and (specialties.is_empty() or parties[turn].king==k)
+
 func buy(k,code):
 	if not can_manage(k) or not db.units.has(code): return false
+	if code!=DRAGON and not can_recruit(k): return false
 	var c=cities[k]
 	var p=parties[turn]
 	var u=db.units[code]
@@ -390,7 +421,7 @@ func buy(k,code):
 		var offer=site_at(k)
 		if offer.is_empty() or not offer.claimed or offer.sold or code not in offer.units: return false
 		sites[str(int(k))].sold=true
-	elif u.tier>c.level or code[0]!=cfg.codes[c.local]: return false
+	elif code not in shop_codes(k): return false
 	elif u.tier==5:
 		if c.sold.has(code): return false
 		c.sold[code]=cycle
@@ -654,9 +685,9 @@ func finish():
 		note(c.name+" 守住了进攻")
 		if p.counter>=0: eliminate(turn)
 	attack={}
-	# The campaign UI hands off after an AI siege. A save made here must
-	# resume the hand-off, not grant an extra AI order after a reload.
-	if player>=0 and turn!=player: p.ap=0
+	# Save the attacker's real remaining AP. Only a failed last-city
+	# counter eliminates the actor before the next decision.
+	if p.out: p.ap=0
 	check_end()
 	if ended>=0: record_round()
 	save()
@@ -731,6 +762,7 @@ func save(upcoming=pending_city):
 			state.layout_version=layout_version
 		else:
 			state.merge(_unknown_layout)
+		if not specialties.is_empty(): state.shop_revision=Shops.REVISION
 		if regional_guards:
 			state.garrison_revision=Guards.REVISION
 			state.captures=captures
@@ -841,6 +873,11 @@ func validate_state(state,library,snapshot):
 	var order=state.get("seats","HOUE")
 	if not Validator.valid_seats(order) or order!=snapshot.seats: return false
 	var revised=state.has("garrison_revision")
+	var types=[]
+	if state.has("shop_revision"):
+		if not revised or state.shop_revision!=Shops.REVISION: return false
+		types=Shops.assign(snapshot,shop_rules,library)
+		if types.is_empty(): return false
 	if revised:
 		if not regional or state.garrison_revision!=Guards.REVISION or not state.has("sites"): return false
 		if not Guards.valid_catalog(guard_rules,library): return false
@@ -863,6 +900,7 @@ func validate_state(state,library,snapshot):
 			if c.level<node.level or node.name!=c.name or order[int(c.local)]!=node.race: return false
 		for code in c.sold:
 			if c.level!=5 or code[0]!=order[int(c.local)] or library[code].tier!=5 or c.sold[code]!=state.cycle: return false
+			if not types.is_empty() and code not in shop_rules.shops[code[0]][types[i]]: return false
 		if revised:
 			if not c.get("neutral") is Array: return false
 			if c.owner>=0 and not c.neutral.is_empty(): return false
@@ -876,6 +914,7 @@ func validate_state(state,library,snapshot):
 		if not p is Dictionary or not p.has_all(["king","ally","counter","ap","gold","army","hand","out","invited"]): return false
 		if not integer_between(p.king,0,n-1) or not integer_between(p.ally,-1,side_count-1) or p.ally==i or not integer_between(p.gold,0): return false
 		if not integer_between(p.counter,-1,n-1) or not integer_between(p.ap,0,int(turn_rules.ap)) or not integer_between(p.get("king_slot",-1),-1,47): return false
+		if not p.get("ai_prepared",false) is bool: return false
 		if not p.out is bool or not p.invited is bool or not p.army is Array or not valid_inventory(p.hand,library): return false
 		# Last tax reflects the start of this side's turn, before conquests or losses.
 		if state.version==3 or p.has("tax_base") or p.has("tax_lands"):
@@ -1018,6 +1057,9 @@ func read_candidate(path:String)->Dictionary:
 	# A catalogue can contain the dragon even where the map cannot. Reject
 	# impossible hand, ledger, garrison and report entries before restoration.
 	if not Sites.supports_lair(snapshot): candidate.units.erase(DRAGON)
+	if not state.has("shop_revision"):
+		for id in candidate.units.keys():
+			if candidate.units[id].get("airborne",false): candidate.units.erase(id)
 	if not validate_state(state,candidate.units,snapshot): return {}
 	if state.version==3 and not state.has("sites") and not candidate.enable_neutrals(): return {}
 	return {state=state,snapshot=snapshot,profile=profile,digest=content.sha256_text()}
@@ -1039,6 +1081,7 @@ func restore():
 		if state.version==3 and not db.enable_neutrals(): continue
 		install_map(snapshot)
 		_restore_layout(state)
+		specialties=Shops.assign(snapshot,shop_rules,db.units) if state.has("shop_revision") else []
 		regional_guards=state.has("garrison_revision")
 		captures=state.get("captures",{})
 		sites=state.sites if state.has("sites") else Sites.create(snapshot)

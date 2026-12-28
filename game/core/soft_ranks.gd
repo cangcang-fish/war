@@ -140,7 +140,7 @@ func _center(b,line:Line):
 func _distance(b,s)->float:
 	if s.target<0: return INF
 	var t=b.soldiers[s.target]
-	if t.hp<=0 or t.team==s.team: return INF
+	if not b.can_strike(s,t): return INF
 	return s.pos.distance_to(t.pos)
 
 func _inside(p:Vector2)->bool:
@@ -157,7 +157,7 @@ func _vacant(b,s,p:Vector2)->bool:
 	if not _inside(p): return false
 	for bucket in b.vicinity[b.cell(p)]:
 		for t in bucket:
-			if t.id==s.id: continue
+			if t.id==s.id or t.airborne!=s.airborne: continue
 			var r=_spacing(s,t)
 			if p.distance_squared_to(t.pos)<r*r: return false
 	return true
@@ -176,7 +176,7 @@ func _path_clear(b,s,p:Vector2,dist:float)->bool:
 	var next:Vector2=s.pos.move_toward(p,step)
 	for bucket in b.vicinity[b.cell(next)]:
 		for t in bucket:
-			if t.id==s.id: continue
+			if t.id==s.id or t.airborne!=s.airborne: continue
 			var r=_spacing(s,t)
 			var d=next.distance_squared_to(t.pos)
 			if d<r*r and d<=s.pos.distance_squared_to(t.pos): return false

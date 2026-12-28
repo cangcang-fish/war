@@ -4,6 +4,81 @@ const MAX_IDLE=144
 const PER_CODE=18
 const Walk=preload("walk_cycle.gd")
 var walkers:Array[Walk]=[]
+
+# Airborne poses share the walking interpolation clock. The rig owns wing
+# beats, while the army's flight state owns the world-space vertical path.
+class FlightPose extends Walk:
+	var meta:Dictionary
+	var previous:float
+	var height:float
+	var clip_time:float
+	var looping:bool
+	var heavy=false
+	var launched=-1
+	var mode=""
+	var mode_tick=0
+	var impact_time=1.
+	var bank=0.
+	var release_due=false
+
+	func _init(item):
+		super(item)
+		meta=item.meta
+
+	func sample(s,stamp:int,dt:float):
+		var shift="Descend" if s.descending else ("Ascend" if s.high and s.altitude<1. else "")
+		if stamp==tick and shift==mode: return
+		var next=lerpf(meta.low,meta.high,s.altitude)
+		var gap=stamp-tick
+		if gap>0:
+			previous=lerpf(next,height,1./gap) if tick>=0 and gap<=3 else next
+		height=next
+		observe(s,stamp,dt,true)
+		impact_time=(stamp-s.last_hit)*dt
+		bank=.11 if (s.id+s.last_hit)%2==0 else -.11
+		if shift!=mode:
+			mode=shift
+			mode_tick=stamp
+		var suffix="" if s.high else "Low"
+		var clip=("Move" if s.moving else "Idle")+suffix
+		var elapsed=(stamp-s.attack)*dt
+		var fired=s.attack>=0 and elapsed+meta.hit<meta.seconds.Attack
+		var winding=not s.moving and s.target>=0 and s.cooldown>=0. and s.cooldown<=meta.hit
+		looping=false
+		if fired or winding:
+			if not fired or launched!=s.attack:
+				heavy=s.u.id=="O94" and s.main_hits%3==2
+				if fired: launched=s.attack
+			clip=("AttackHeavy" if heavy else "Attack")+suffix
+			clip_time=meta.hit+(elapsed if fired else -s.cooldown)
+		elif mode!="":
+			clip=mode
+			clip_time=(stamp-mode_tick)*dt
+		else:
+			looping=true
+			clip_time=phase
+		duration=meta.seconds[clip]
+		if player.current_animation!=clip:
+			player.play(clip)
+			sampled=-INF
+		# Always evaluate the exact release frame before sampling the muzzle.
+		release_due=fired and stamp==s.attack
+		if release_due: sampled=-INF
+
+	func present(fraction:float,interval:float):
+		shown=start.lerp(goal,fraction)
+		node.position=Vector3(shown.x,lerpf(previous,height,fraction),shown.y)
+		var recoil=sin(PI*clampf((impact_time+fraction*step)/.17,0.,1.))*bank
+		node.rotation=Vector3(0.,lerp_angle(from_angle,to_angle,fraction),recoil)
+		var time=phase+fraction*step
+		if time-sampled<interval-.00001: return
+		var local=clip_time+fraction*step
+		if release_due:
+			local=meta.hit
+			release_due=false
+		player.seek(fposmod(local,duration) if looping else minf(local,duration),true)
+		sampled=time if sampled==-INF else time-fposmod(time-sampled+.00001,interval)
+
 var alpha=0.
 var pose_interval=1./60.
 var available={}
@@ -111,7 +186,14 @@ func borrow(code):
 			if material is BaseMaterial3D:
 				material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	player.callback_mode_process=AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	return {node=model,player=player,code=code,meta=manifest[code],meshes=meshes,tone=-1,walk=null}
+	var item={node=model,player=player,code=code,meta=manifest[code],meshes=meshes,tone=-1,walk=null}
+	if item.meta.has("high"):
+		var skeletons=model.find_children("*","Skeleton3D",true,false)
+		item.rig=model if model is Skeleton3D else (null if skeletons.is_empty() else skeletons[0])
+		if item.rig:
+			item.muzzle=item.rig.find_bone("Socket_Release")
+			item.chest=item.rig.find_bone("Socket_Hit")
+	return item
 
 func tint(id,index):
 	var item=used.get(id)
@@ -134,7 +216,7 @@ func draw_model(id,code,position_3d,heading,clip,time,scale_factor=1.0):
 	item.node.show()
 	item.node.position=position_3d
 	item.node.scale=Vector3.ONE*item.meta.scale*scale_factor
-	item.node.rotation.y=heading+deg_to_rad(item.meta.yaw)
+	item.node.rotation=Vector3(0.,heading+deg_to_rad(item.meta.yaw),0.)
 	var player=item.player
 	if player.current_animation!=clip: player.play(clip)
 	player.seek(time,true)
@@ -153,10 +235,46 @@ func displayed(s)->Vector2:
 	var item=used.get(s.id)
 	return item.walk.shown if item and item.walk and item.walk.walking else s.pos
 
+func flight_height(s)->float:
+	var meta=manifest[s.u.id]
+	return lerpf(meta.low,meta.high,s.altitude)
+
+func socket(s,muzzle=false)->Vector3:
+	if not s.airborne:
+		var p=displayed(s)
+		return Vector3(p.x,.135,p.y)
+	var item=used.get(s.id)
+	if item and item.rig:
+		var bone=item.muzzle if muzzle else item.chest
+		if bone>=0: return item.rig.global_transform*item.rig.get_bone_global_pose(bone).origin
+	return Vector3(s.pos.x,flight_height(s),s.pos.y)
+
+func _air_pose(s,sim,after,live_view,meta):
+	if s.hp<=0:
+		var elapsed=(sim.tick-s.death)*sim.dt+after
+		var duration=meta.seconds.Death
+		if elapsed>=duration:
+			if used.has(s.id): release(s.id)
+			return true
+		var fall=clampf(elapsed/(duration*.88),0.,1.)
+		var y=lerpf(flight_height(s),minf(.065,meta.height*.28),fall*fall)
+		return draw_model(s.id,s.u.id,Vector3(s.pos.x,y,s.pos.y),-s.facing.angle(),"Death",elapsed)
+	var item=_claim(s.id,s.u.id)
+	if item==null: return false
+	if item.walk==null:
+		item.walk=FlightPose.new(item)
+		item.node.scale=Vector3.ONE*meta.scale
+	var flight:FlightPose=item.walk
+	flight.sample(s,sim.tick,sim.dt)
+	flight.present(alpha if live_view else 1.,pose_interval)
+	if live_view: walkers.append(flight)
+	return true
+
 func pose(s,sim,after=0.0,live_view=false):
 	var code=s.u.id
 	if not manifest.has(code): return false
 	var meta=manifest[code]
+	if meta.has("high"): return _air_pose(s,sim,after,live_view,meta)
 	var clip="Move"
 	var time=0.0
 	var march=s.moving and s.hp>0 and not (code.begins_with("O8") and s.attack>=0 and (sim.tick-s.attack)*sim.dt+after<.28)
@@ -198,11 +316,11 @@ func pose(s,sim,after=0.0,live_view=false):
 		if s.attack>=0 and elapsed+meta.hit<=meta.seconds.Attack:
 			clip="Attack"
 			time=meta.hit+elapsed
-		elif s.cooldown>=0 and s.cooldown*speed<=meta.hit:
+		elif s.target>=0 and s.cooldown>=0 and s.cooldown*speed<=meta.hit:
 			clip="Attack"
 			time=maxf(0.0,meta.hit-s.cooldown*speed)
 	var pos=Vector3(s.pos.x,0.004,s.pos.y)
 	return draw_model(s.id,code,pos,-atan2(s.facing.y,s.facing.x),clip,time)
 
 func preview(id,code,point,team):
-	return draw_model(id,code,Vector3(point.x,0.004,point.y),0 if team==0 else PI,"Move",0.0)
+	return draw_model(id,code,Vector3(point.x,manifest.get(code,{}).get("high",.004),point.y),0 if team==0 else PI,"Move",0.0)

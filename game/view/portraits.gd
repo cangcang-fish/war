@@ -22,7 +22,10 @@ func texture(code,models):
 	var height=maxf(0.4,meta.height)
 	camera.size=height*(1.65 if code.left(2)=="H8" else 1.4)
 	if code.begins_with("N"): camera.size=maxf(1.13,height*1.21)
-	camera.rotation_degrees.x=-7
+	if meta.has("high"):
+		camera.size=1.16*maxf(meta.width,meta.height)
+		height=0.
+	camera.rotation_degrees.x=-22 if meta.has("high") else -7
 	camera.position=Vector3(0,height*.56,0)+camera.basis.z*10
 	viewport.add_child(camera)
 	var env=Environment.new()

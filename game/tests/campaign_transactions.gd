@@ -111,7 +111,7 @@ func diplomacy(count,accept):
 	assert(matches(answered,"duplicate answer") and FileAccess.get_sha256(main)!=before)
 	assert(resume_slot())
 	w=game.w
-	assert(w.turn==1 and w.parties[1].ap==2 and w.parties[1].gold==530)
+	assert(w.turn==1 and w.parties[1].ap==w.cfg.ap and w.parties[1].gold==530)
 	if not check(w.parties[1].invited and w.invitation()==-1 and w.parties[0].ally==(1 if accept else -1),
 		"answer lost after cold load, seats=%d accepted=%s invited=%s ally=%d invitation=%d"%[
 			count,accept,w.parties[1].invited,w.parties[0].ally,w.invitation()]): return false
@@ -145,17 +145,17 @@ func independent_siege(count):
 	w=game.w
 	assert(settle_tick(count%3) and w.finish() and not w.finish())
 	var committed=state(w)
-	assert(w.parties[1].ap==0 and w.parties[1].ledger.attacks==1)
+	assert(w.parties[1].ap==w.cfg.ap-2 and w.can_continue() and w.parties[1].ledger.attacks==1)
 	assert(committed.report==opening.report and w.next_battle_id==3 and w.turn==1)
-	# Interrupt precisely between World.finish() and Main.finish()'s next().
-	# The reference advances once without writing into the interrupted slot.
+	# Compare an interrupted second decision with an uninterrupted one.
 	w.autosave=false
-	w.next()
-	var expected=state(w)
+	game.proceed()
+	game.run_ai()
+	var expected=state(w,true)
+	var expected_mode=game.mode
 	assert(resume_slot() and game.mode=="ai" and matches(committed,"AI settlement"))
 	game.run_ai()
-	assert(matches(expected,"AI handoff") and game.w.turn==2%count)
-	assert(resume_slot() and matches(expected,"second load after handoff"))
+	assert(game.mode==expected_mode and matches(expected,"AI second order"))
 	return true
 
 func empty_city(count):
@@ -163,6 +163,7 @@ func empty_city(count):
 	var w=game.w
 	w.cities[13].owner=0
 	w.cities[13].fixed=[]
+	w.cities[13].neutral=[]
 	w.parties[1].invited=true
 	game.proceed()
 	assert(w.ai_action() and w.attack.city==13 and w.undefended())
@@ -173,7 +174,7 @@ func empty_city(count):
 	assert(w.cities[13].owner==1 and w.parties[1].ledger.conquests==1)
 	assert(w.last_report.defense and w.last_report.winner==1 and w.last_report.seconds==0)
 	assert(resume_slot() and matches(continuous,"auto-concede on resume"))
-	assert(game.mode==("map" if count==2 else "ai"))
+	assert(game.mode=="ai" and game.w.turn==1 and game.w.parties[1].ap==game.w.cfg.ap-2)
 	assert(resume_slot() and matches(continuous,"repeated empty city load"))
 	return true
 
@@ -184,6 +185,7 @@ func player_counter(count):
 	# The player has a card but no stationed troops. The last seat moves
 	# first in this encounter, immediately before the player's next turn.
 	w.cities[1].owner=enemy
+	w.cities[1].neutral=[]
 	w.parties[enemy].king=1
 	w.cities[0].fixed.clear()
 	w.parties[0].army.clear()
@@ -200,9 +202,12 @@ func player_counter(count):
 	assert(resume_slot() and game.mode=="battle" and matches(defense,"card defense"))
 	game.concede()
 	w=game.w
+	assert(game.mode=="ai" and w.turn==enemy and w.can_continue())
+	# End the remaining orders explicitly to isolate the counter prompt.
+	game.next_faction()
 	assert(game.mode=="map" and w.turn==0 and w.cycle==2 and w.ended==-1)
 	assert(w.last_report.defense and w.last_report.id==1 and w.parties[0].counter==0)
-	assert(w.parties[0].gold==gold and w.parties[0].ap==2 and w.parties[0].hand.H11==1)
+	assert(w.parties[0].gold==gold and w.parties[0].ap==w.cfg.ap and w.parties[0].hand.H11==1)
 	var choice=state(w)
 	game.end_turn()
 	assert(game.mode=="surrender" and resume_slot() and matches(choice,"unconfirmed surrender"))
@@ -251,7 +256,7 @@ func prepare_counter(count):
 		assert(w.buy(0,"H11") and w.station(12,"H11"))
 	game.proceed()
 	game.confirm_turn()
-	assert(w.turn==1 and enemy.gold==200 and enemy.tax_base==0 and enemy.tax_lands==0)
+	assert(w.turn==1 and enemy.gold==w.cfg.gold-100 and enemy.tax_base==0 and enemy.tax_lands==0)
 	return true
 
 func ai_counter(count):
@@ -271,7 +276,7 @@ func ai_counter(count):
 		game.run_ai()
 		w=game.w
 		assert(w.turn==2%count and w.parties[1].ledger.attacks==1 and w.last_report.winner==0)
-	assert(w.parties[1].gold==200 and w.parties[1].counter==-1 and w.ended==-1)
+	assert(w.parties[1].gold==w.cfg.gold-100 and w.parties[1].counter==-1 and w.ended==-1)
 	var handoff=state(w)
 	assert(resume_slot() and matches(handoff,"eliminated AI handoff"))
 	return true
@@ -282,6 +287,7 @@ func prepare_order(kind):
 	if kind=="empty":
 		game.w.cities[13].owner=0
 		game.w.cities[13].fixed=[]
+		game.w.cities[13].neutral=[]
 	assert(game.w.save())
 	game.proceed()
 	return true
@@ -293,7 +299,7 @@ func blocked_order(kind):
 	game.run_ai()
 	var mode=game.mode
 	var target=game.w.last_report.city if kind=="empty" else game.w.attack.city
-	assert(mode=={"ordinary":"resolving","counter":"battle","empty":"map"}[kind])
+	assert(mode=={"ordinary":"resolving","counter":"battle","empty":"ai"}[kind])
 	var control=state(game.w,kind!="empty")
 	assert(prepare_order(kind))
 	var w=game.w
@@ -304,7 +310,7 @@ func blocked_order(kind):
 	assert(dir.make_dir(temp)==OK)
 	game.run_ai()
 	assert(game.mode=="save_order" and w.blocked_order==target and not w.last_save_error.is_empty())
-	assert(w.turn==1 and w.parties[1].ap==2 and w.parties[1].ledger.attacks==0)
+	assert(w.turn==1 and w.parties[1].ap==w.cfg.ap and w.parties[1].ledger.attacks==0)
 	assert(not w.parties[1].out and w.attack.is_empty() and w.pending_city<0)
 	if kind=="counter": assert(w.parties[1].counter==12 and w.parties[1].hand.O11==1)
 	var prepared=state(w)
@@ -334,7 +340,7 @@ func cancelled_player_order():
 	assert(dir.make_dir(temp)==OK)
 	game.invade()
 	assert(dir.remove(temp)==OK)
-	assert(game.mode=="map" and w.attack.is_empty() and w.parties[0].ap==2)
+	assert(game.mode=="map" and w.attack.is_empty() and w.parties[0].ap==w.cfg.ap)
 	game.confirm_turn()
 	game.run_ai()
 	return check(game.mode=="map" and w.turn==0 and w.blocked_order==-1,

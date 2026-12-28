@@ -7,12 +7,35 @@ var unit_count = 0
 var use_models = false
 var rank_mode=-1
 var side=-1
+var protected_air=false
+
+func has_cover(board,team:int)->bool:
+	if not board: return true
+	if board.running:
+		for s in board.alive:
+			if s.team==team and not s.airborne and s.u.tier>0 and s.group.get("kind")!="king": return true
+		return false
+	var incoming=board.reserve_plan()
+	for slot in board.slots:
+		var group=board.slots[slot]
+		if slot<0 or (slot>=48 and not incoming.has(slot)) or group.team!=team or group.kind=="king" or group.hp.is_empty(): continue
+		if not board.db.units[group.code].get("airborne",false): return true
+	return false
+
+func level(code:String,covered:bool,fallback:float)->float:
+	var meta=manifest.get(code,{})
+	if not meta.has("high"): return fallback
+	# Keep the top of the formation clear of its nameplate in the grid.
+	# Combat uses full world-space altitude in Models.flight_height().
+	return minf(meta.high,.24) if covered else minf(meta.low,.12)
 var cubes = []
 var tinted = {}
 
 func offset_for(code: String,index: int,count: int,board=null,team:int=0) -> Vector2:
-	if board and board.soft_ranks:
+	if board:
 		var ideal=board.rank_offset(code,index,count,team)
+		if manifest.get(code,{}).has("high") and ideal!=Vector2.INF:
+			return Vector2(ideal.x,.685+(ideal.y-.5)*.7)
 		if ideal!=Vector2.INF: return ideal
 	var width = ceili(sqrt(count))
 	var row = floori(float(index)/width)
@@ -21,7 +44,13 @@ func offset_for(code: String,index: int,count: int,board=null,team:int=0) -> Vec
 	var step = .302 if code.begins_with("O8") else .21
 	return Vector2(.5,.53)+Vector2(index%width-(cols-1)*.5,row-(rows-1)*.5)*step
 
-func pose_at(pool,id: int,code: String,point: Vector2,team: int,index: int) -> bool:
+func pose_at(pool,id: int,code: String,point: Vector2,team: int,index: int,covered=true) -> bool:
+	var meta=pool.manifest.get(code,{})
+	if meta.has("high"):
+		var idle="Idle" if covered else "IdleLow"
+		var height=level(code,covered,meta.low)
+		return pool.draw_model(id,code,Vector3(point.x,height,point.y),0. if team==0 else PI,
+			idle,fmod(index*.16,meta.seconds[idle]))
 	var size_factor = 1.0 if code.begins_with("O8") else 1.18
 	return pool.draw_model(id,code,Vector3(point.x,.004,point.y),0.0 if team==0 else PI,
 		"Move",.07+fmod(index*.1,.51),size_factor)
@@ -56,13 +85,15 @@ func _block(point: Vector2,index: int):
 		add_child(block)
 		cubes.append(block)
 	cubes[index].show()
-	cubes[index].position = Vector3(point.x,.07,point.y)
+	cubes[index].position = Vector3(point.x,level(unit_code,protected_air,.07),point.y)
 
 func place(code: String,count: int,corner: Vector2,detailed: bool,board=null,team:int=0):
 	position = Vector3(corner.x,0,corner.y)
 	show()
 	var mode=board.rank_stage if board and board.soft_ranks else -1
-	if unit_code==code and unit_count==count and use_models==detailed and mode==rank_mode and side==team: return
+	var covered=manifest.get(code,{}).has("high") and has_cover(board,team)
+	if protected_air==covered and unit_code==code and unit_count==count and use_models==detailed and mode==rank_mode and side==team: return
+	protected_air=covered
 	rank_mode=mode
 	side=team
 	clear()
@@ -73,7 +104,7 @@ func place(code: String,count: int,corner: Vector2,detailed: bool,board=null,tea
 	var block_count = 0
 	for i in count:
 		var point = offset_for(code,i,count,board,team)
-		if detailed and pose_at(self,i,code,point,team,i):
+		if detailed and pose_at(self,i,code,point,team,i,covered):
 			_tint(used[i].node)
 		else:
 			_block(point,block_count)

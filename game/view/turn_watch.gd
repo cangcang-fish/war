@@ -43,7 +43,8 @@ func present(ui,board,stops:Array,activity:String,details:String):
 	emblem=ui.icon("swords" if not w.attack.is_empty() else ("flag" if route.size()>1 else "shield"),49,47,1.32,ink,bar)
 	action=ui.text(activity,90,1,158,92,26,ui.SUN,0,bar,"title")
 	ui.rect(237,18,1,58,Color("637080"),Color.TRANSPARENT,0,bar)
-	ui.text("   →   ".join(names),268,3,498,88 if details=="" else 52,23,ui.PALE,0,bar)
+	var path_text=" → ".join(names)
+	ui.text(path_text,268,3,498,88 if details=="" else 52,clampi(roundi(510.0/maxi(1,path_text.length())),15,23),ui.PALE,0,bar)
 	if details!="": ui.label(details,268,50,500,33,17,ink,0,bar)
 	ui.action("跳过  空格",772,24,147,46,skip,"plain","",16,bar)
 

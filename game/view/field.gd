@@ -427,6 +427,7 @@ func world(p,h):
 
 func show_vitals(s,tracked):
 	var height=.28 if s.group.get("kind")=="king" else .22
+	if s.airborne: height=models.flight_height(s)+.15
 	var fraction=clampf(s.hp/s.max_hp,0.,1.)
 	var color=BLUE if s.team==0 else RED
 	if fraction<.25: color=Color("ffc05a")
@@ -444,7 +445,10 @@ func flight(shot,sim):
 	var cannon=route=="H8"
 	var magic=route in ["O1","U2","U8","UK","EK","E6"]
 	var lift=.36 if cannon else (.16 if magic else .11)
-	var pos=world(source.lerp(target,k),.135+sin(k*PI)*lift)
+	var from_y=models.flight_height(caster) if caster.airborne else .135
+	var victim=sim.soldiers[shot.b]
+	var to_y=models.flight_height(victim) if victim.airborne else .135
+	var pos=world(source.lerp(target,k),lerpf(from_y,to_y,k)+sin(k*PI)*lift)
 	var yaw=atan2(target.x-source.x,target.y-source.y)
 	var tint=Color("91f1ff") if caster.team==0 else Color("ff9772")
 	if cannon:
@@ -493,17 +497,18 @@ func sync(sim,after=0.0):
 	if not sim.running:
 		ox_contacts.clear()
 		var preview_id=-1
+		var cover=[preview.has_cover(sim,0),preview.has_cover(sim,1)]
 		for k in sim.slots:
 			var group = sim.slots[k]
 			var n = group.hp.size()
 			for i in n:
 				var point = _origin(k)+preview.offset_for(group.code,i,n,sim,group.team)
 				preview_id-=1
-				if detailed and preview.pose_at(models,preview_id,group.code,point,group.team,i):
+				if detailed and preview.pose_at(models,preview_id,group.code,point,group.team,i,cover[group.team]):
 					insignia(point,group.team)
 					continue
 				var h = 0.24 if group.kind=="king" else 0.13
-				box("units",world(point,h/2),Vector3.ONE*h,GOLD if group.kind=="king" else (BLUE if group.team==0 else RED))
+				box("units",world(point,preview.level(group.code,cover[group.team],h/2)),Vector3.ONE*h,GOLD if group.kind=="king" else (BLUE if group.team==0 else RED))
 		scenery.sync(self,sim,after)
 		return
 	var banners={}
@@ -528,7 +533,7 @@ func sync(sim,after=0.0):
 		if show_effects and not front and age<0.2:
 			for i in 3:
 				var pt = s.pos+Vector2.RIGHT.rotated(i*TAU/3+s.id)*age*0.6
-				box("units",world(pt,0.12+age*0.62),Vector3.ONE*0.028,Color("fff299"))
+				box("units",world(pt,(models.flight_height(s) if s.airborne else .12)+age*.62),Vector3.ONE*0.028,Color("fff299"))
 		if not front and s.attack>=0 and OX_EDGE.has(s.u.id): ox_strike(s,sim,after)
 		if detailed and models.pose(s,sim,after,front and not gallery and sim.winner<0):
 			var tone=2 if tracked else s.team
@@ -537,14 +542,15 @@ func sync(sim,after=0.0):
 			continue
 		if s.hp<=0:
 			var k = 1-((sim.tick-s.death)*sim.dt+after)*2.5
-			if k>0: box("units",world(s.pos,k*0.07),Vector3.ONE*k*0.14,c.darkened(0.4))
+			if k>0: box("units",world(s.pos,k*(models.flight_height(s) if s.airborne else .07)),Vector3.ONE*k*0.14,c.darkened(0.4))
 			continue
 		if s.group.get("kind")=="king":
 			box("units",world(s.pos,0.18),Vector3(0.17,0.072,0.17),GOLD)
 		var h = 0.14+0.025*maxf(0,1-(sim.tick-s.attack)*0.35)
 		if front and tracked: c=GOLD
-		box("units",world(s.pos,h/2),Vector3.ONE*h,c,atan2(s.facing.x,s.facing.y))
-		box("units",world(s.pos+s.facing*0.077,0.09),Vector3(0.06,0.065,0.04),Color("ffdf8b"),atan2(s.facing.x,s.facing.y))
+		var y=models.flight_height(s) if s.airborne else h/2
+		box("units",world(s.pos,y),Vector3.ONE*h,c,atan2(s.facing.x,s.facing.y))
+		box("units",world(s.pos+s.facing*.077,y+.02),Vector3(0.06,0.065,0.04),Color("ffdf8b"),atan2(s.facing.x,s.facing.y))
 	if not gallery: aftermath.finish_frame(sim,after,overlay.show_grid or sim.dragging)
 	scenery.sync(self,sim,after)
 	if overview_fx:

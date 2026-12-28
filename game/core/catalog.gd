@@ -41,6 +41,14 @@ func select(preset:String)->bool:
 		u.route=u.id.left(2)
 		u.damage=1.0
 		defs[u.id]=u
+	# Air stats are the supplied per-soldier base values, before the profile multiplier.
+	var fleet=read("profiles/campaign/air_v2")
+	if not fleet is Array or fleet.size()!=8: return false
+	for u in fleet:
+		if u.id not in ["H94","HA4","O94","OA4","E94","EA4","U94","UA4"] or defs.has(u.id): return false
+		if not u.airborne or u.tier!=4 or u.next!="" or u.price!=360 or u.range<2 or u.route!=u.id.left(2): return false
+		u.damage=1.0
+		defs[u.id]=u
 	for id in spec.get("units",{}):
 		if not defs.has(id) or not spec.units[id] is Dictionary: return false
 		for key in spec.units[id]:

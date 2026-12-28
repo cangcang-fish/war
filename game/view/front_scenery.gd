@@ -53,12 +53,14 @@ func _contact_mesh()->PlaneMesh:
 	surface.shader.code = """
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
+varying float flight;
+void vertex() { flight = clamp(length(MODEL_MATRIX[1].xyz)-1.,0.,1.); }
 void fragment() {
 	float r = length(UV - vec2(0.5)) * 2.5;
 	float aa = clamp(0.55 * fwidth(r), 0.001, 0.11);
 	float edge = COLOR.a * (1.0 - smoothstep(1.0-aa, 1.0+aa, r));
-	float center = step(0.01, COLOR.a) * 0.44 * (1.0 - smoothstep(0.89-aa, 0.89+aa, r));
-	float contact = 0.46 * (1.0 - smoothstep(0.08, 0.89, r));
+	float center = step(0.01, COLOR.a) * mix(0.44,0.16,flight) * (1.0 - smoothstep(0.89-aa, 0.89+aa, r));
+	float contact = mix(0.46,0.23,flight) * (1.0 - smoothstep(0.08, 0.89+0.32*flight, r));
 	float mask = center + edge * (1.0 - center);
 	vec3 plate = vec3(0.039,0.071,0.145) * center + COLOR.rgb * edge * (1.0 - center);
 	float alpha = contact + mask * (1.0 - contact);
@@ -104,8 +106,8 @@ func _banner_trim():
 			count+=1
 	edges.visible_instance_count = count
 
-func _foot(index:int,point:Vector2,radius:float,tint:Color):
-	var size = Basis.from_scale(Vector3(radius,1.0,radius))
+func _foot(index:int,point:Vector2,radius:float,tint:Color,altitude=0.):
+	var size = Basis.from_scale(Vector3(radius,1.+altitude,radius))
 	_contacts.set_instance_transform(index,Transform3D(size,Vector3(point.x,.003,point.y)))
 	_contacts.set_instance_color(index,tint)
 
@@ -129,23 +131,28 @@ func sync(field,sim,after:float=0.0):
 			# model magnifications, without touching unit scale or collision.
 			var radius = .082 if s.u.tier>=4 or s.u.tier==0 else .075
 			if s.u.id=="N11": radius = .15
+			if s.airborne:
+				radius=lerpf(.086,.121,s.altitude)
+				ink.a*=lerpf(.93,.53,s.altitude)
 			var item=field.models.used.get(s.id) if front and field.detailed and sim.winner<0 else null
 			if item and item.walk and item.walk.walking:
 				var walk=item.walk
 				walk.foot=n
-				walk.contact.basis=Basis.from_scale(Vector3(radius,1.,radius))
+				walk.contact.basis=Basis.from_scale(Vector3(radius,1.+s.altitude if s.airborne else 1.,radius))
 				walk.move_contact(_contacts)
 				_contacts.set_instance_color(n,ink)
-			else: _foot(n,s.pos,radius,ink)
+			else: _foot(n,s.pos,radius,ink,s.altitude)
 			n+=1
 	else:
+		var covered=[field.preview.has_cover(sim,0),field.preview.has_cover(sim,1)]
 		for slot in sim.slots:
 			var group = sim.slots[slot]
 			var amount = group.hp.size()
+			var flying=field.models.manifest.get(group.code,{}).has("high") and covered[group.team]
 			var corner = field._origin(slot)
 			for i in amount:
 				var pos = corner+field.preview.offset_for(group.code,i,amount,sim,group.team)
-				_foot(n,pos,.084,Color.TRANSPARENT)
+				_foot(n,pos,.121 if flying else .084,Color.TRANSPARENT,1. if flying else 0.)
 				n+=1
 	_contacts.visible_instance_count = n
 	# Only the non-combat deployment screen needs an independent wind clock.

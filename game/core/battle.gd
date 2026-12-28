@@ -2,7 +2,7 @@ extends RefCounted
 
 # Cache the template fields used in each targeting/steering iteration.
 # Integer route codes are internal only. Saved data always uses template strings.
-enum Route { NONE,H1,H2,H3,H4,H5,H6,H7,H8,O1,O2,O3,O4,O5,O6,O7,O8,E1,E2,E3,E4,E5,E6,E7,E8,U1,U2,U3,U4,U5,U6,U7,U8,N01,N02,N03,N04,N05,N06,N07,N08,N09,N10,N11 }
+enum Route { NONE,H1,H2,H3,H4,H5,H6,H7,H8,O1,O2,O3,O4,O5,O6,O7,O8,E1,E2,E3,E4,E5,E6,E7,E8,U1,U2,U3,U4,U5,U6,U7,U8,N01,N02,N03,N04,N05,N06,N07,N08,N09,N10,N11,H9,HA,O9,OA,E9,EA,U9,UA }
 const Pool = preload("pool.gd")
 const Ranks = preload("soft_ranks.gd")
 # Board.setup enables ranks for both sides. Raw simulations keep the baseline.
@@ -39,6 +39,10 @@ class Soldier:
 	var power:float
 	var max_hp:float
 	var melee:bool
+	var airborne:bool = false
+	var high:bool = false
+	var descending:bool = false
+	var altitude:float = 0.0
 	var mobility:float
 	var pos:Vector2
 	var facing:Vector2
@@ -50,7 +54,11 @@ class Soldier:
 	var attack = -100
 	var death = -100
 	var moving:bool = false
-	var hits = 0
+	var hits:int = 0
+	# One impact per valid primary. A secondary hit never advances this.
+	var main_hits:int:
+		get: return hits
+		set(value): hits=value
 	var streak = 0
 	var previous = -1
 	var aim:int=0
@@ -66,7 +74,13 @@ class Soldier:
 	var wolf:int = 0 # live wolves still biting this soldier
 	var bitten:int = -1 # victim marked by this wolf, if any
 	var slowed_until:int = 0
+	var pollen_until:int = 0
 	func clear():
+		airborne=false
+		high=false
+		descending=false
+		altitude=0.
+		pollen_until=0
 		formation=null
 		station=null
 		offset=Vector2.ZERO
@@ -95,6 +109,71 @@ class Soldier:
 		rage = 0
 		flock = -1
 		flank = 0
+
+# One clock per army. Ground includes kings for melee targeting, but only
+# actual non-king ground soldiers contribute to cover.
+class Flight:
+	var ground:Array[Soldier]=[]
+	var flyers:Array[Soldier]=[]
+	var cover:int=0
+	var protected_air:bool=false
+	var deadline:int=-1
+	var rise_start:int=-1
+	var from_height:float=0.
+	var height:float=0.
+
+	func enter(s:Soldier):
+		if s.airborne:
+			if flyers.is_empty() and cover>0: height=1.
+			flyers.append(s)
+		else:
+			ground.append(s)
+			if s.u.tier>0 and s.group.get("kind")!="king": cover+=1
+
+	func lost(s:Soldier):
+		if not s.airborne:
+			ground.erase(s)
+			if s.u.tier>0 and s.group.get("kind")!="king": cover-=1
+			return
+		flyers.erase(s)
+		if flyers.is_empty():
+			protected_air=false
+			deadline=-1
+			rise_start=-1
+			height=0.
+
+	# Only protected_air controls melee eligibility. Height is presentation
+	# sampled at the simulation tick, including paused and accelerated play.
+	func advance(tick:int,tps:int):
+		if cover>0:
+			if tick==0:
+				height=1.
+			elif not protected_air or deadline>=0:
+				rise_start=tick
+				from_height=height
+			protected_air=true
+			deadline=-1
+			if rise_start>=0:
+				var phase=clampf((tick-rise_start)/(.35*tps),0.,1.)
+				height=lerpf(from_height,1.,smoothstep(0.,1.,phase))
+				if phase>=1.: rise_start=-1
+		elif protected_air:
+			if deadline<0:
+				deadline=tick+3*tps
+				rise_start=-1
+				from_height=height
+			var seconds=(deadline-tick)/float(tps)
+			if seconds<=0.:
+				protected_air=false
+				deadline=-1
+				height=0.
+			else:
+				var fraction=.4+.3*(seconds-1.) if seconds>1. else .4*seconds*(2.-seconds)
+				height=from_height*fraction
+		for s:Soldier in flyers:
+			s.high=protected_air
+			s.descending=deadline>=0
+			s.altitude=height
 
 # Per-team spatial index for the 0.6-unit density query. Unlike the steering
 # grid this must reflect movements earlier in the SAME step. It is built on
@@ -166,6 +245,8 @@ var crowd_active=[false,false]
 var during_actions=false
 var casualties = false
 var teams = [_team(),_team()]
+var flight:Array[Flight]=[Flight.new(),Flight.new()]
+var settling=false
 var aura = ["",""]
 var tuning = {}
 var db = preload("catalog.gd").new()
@@ -204,6 +285,8 @@ func reset():
 	crowd_active.fill(false)
 	during_actions=false
 	teams = [_team(),_team()]
+	flight=[Flight.new(),Flight.new()]
+	settling=false
 	aura = ["",""]
 	for k in occupied: grid[k].clear()
 	occupied.clear()
@@ -231,23 +314,23 @@ func demo(repeat=1):
 				var x = 3-floori(k/6.0) if team==0 else 5+floori(k/6.0)
 				spawn(team,ids[i],Vector2(x+0.5,k%6+0.5+(1 if repeat==1 else 0)))
 
-func available(point:Vector2):
+func available(point:Vector2,airborne:bool=false):
 	if point.x<0.08 or point.x>7.92 or point.y<0.08 or point.y>5.92: return false
 	var key=cell(point)
 	var limit:float=db.rules.diameter*db.rules.diameter
 	for off in OFFSETS:
 		for other:Soldier in grid[key+off]:
-			if other.pos.distance_squared_to(point)<limit: return false
+			if other.airborne==airborne and other.pos.distance_squared_to(point)<limit: return false
 	return true
 
-func find_space(point:Vector2,center:Vector2):
-	if available(point): return point
-	if available(center): return center
+func find_space(point:Vector2,center:Vector2,airborne:bool=false):
+	if available(point,airborne): return point
+	if available(center,airborne): return center
 	for ring in range(1,51):
 		var n=ring*7
 		for j in n:
 			var candidate=center+Vector2.RIGHT.rotated(TAU*j/n)*ring*0.16
-			if available(candidate): return candidate
+			if available(candidate,airborne): return candidate
 	return point
 
 static func rank_style(u:Dictionary)->int:
@@ -263,8 +346,11 @@ func _coordinated(u:Dictionary,n:int,shape:int)->bool:
 # Relative to the deployment cell corner. INF delegates to the existing
 # preview layout, including for uncoordinated units and the off path.
 func rank_offset(code:String,index:int,count:int,team:int)->Vector2:
-	if not soft_ranks or rank_stage<1: return Vector2.INF
 	var u:Dictionary=db.units[code]
+	if u.get("airborne",false):
+		# Give wings room even with the optional ground formations off.
+		return Vector2(.5,.5)+Ranks.offset(index,count,team,.36,0.)
+	if not soft_ranks or rank_stage<1: return Vector2.INF
 	if not _coordinated(u,count,rank_style(u)): return Vector2.INF
 	return Vector2(.5,.5)+Ranks.offset(index,count,team,db.rules.diameter,Ranks.gap(u.route))
 
@@ -292,6 +378,7 @@ func spawn(team,code,center,group={}):
 		s.reach=u.range
 		s.max_hp=u.hp
 		s.melee=u.range<2.0
+		s.airborne=u.get("airborne",false)
 		s.interval=u.interval
 		s.power=u.atk
 		prepare_seeking(s)
@@ -299,7 +386,9 @@ func spawn(team,code,center,group={}):
 		if s.route==Route.E3: s.mobility*=1.25
 		s.group = group
 		s.hp = group.hp[i] if group.has("hp") else u.hp
-		if formation and formation.line:
+		if s.airborne:
+			s.pos=center+rank_offset(code,i,n,team)-Vector2(.5,.5)
+		elif formation and formation.line:
 			var ideal=Ranks.offset(i,n,team,db.rules.diameter,Ranks.gap(u.route))
 			formation.line.offsets.append(ideal)
 			s.station=Ranks.Station.new(i)
@@ -308,7 +397,7 @@ func spawn(team,code,center,group={}):
 			var cols = mini(width,n-floori(float(i)/width)*width)
 			s.pos = center + Vector2(i%width-(cols-1)*0.5,floori(float(i)/width)-(rows-1)*0.5)*minf(0.19,0.86/width)
 		if reinforcement:
-			s.pos=find_space(s.pos,center)
+			s.pos=find_space(s.pos,center,s.airborne)
 			put_in_grid(s)
 		s.anchor = s.pos
 		if formation:
@@ -320,7 +409,29 @@ func spawn(team,code,center,group={}):
 		soldiers.append(s)
 		alive.append(s)
 		teams[team].append(s)
+		flight[team].enter(s)
 		if group.get("kind")!="king": counts[team]+=1
+	if not settling: update_flight(team)
+
+func update_flight(team:int):
+	var f=flight[team]
+	if f.flyers.is_empty(): return
+	var was_high=f.protected_air
+	f.advance(tick,tps)
+	if was_high==f.protected_air: return
+	# Drop locks immediately on takeoff. On landing all opposing melee
+	# soldiers must reconsider, including H6 with a persistent target.
+	for s:Soldier in teams[1-team]:
+		if not s.melee: continue
+		if f.protected_air and (s.target<0 or not soldiers[s.target].airborne): continue
+		if s.bitten>=0: release_bite(s)
+		if s.station and s.station.task==Ranks.Task.APPROACH:
+			rank_plan.release(s,tick,&"altitude")
+		s.target=-1
+		s.moving=false
+
+static func can_strike(a:Soldier,b:Soldier)->bool:
+	return a.team!=b.team and b.hp>0 and (not a.melee or not b.high)
 
 func put_in_grid(s:Soldier):
 	var k=cell(s.pos)
@@ -343,7 +454,7 @@ func separate():
 		var id:int=s.id
 		for bucket:Array[Soldier] in vicinity[cell(at)]:
 			for t:Soldier in bucket:
-				if id>=t.id: continue
+				if id>=t.id or s.airborne!=t.airborne: continue
 				var diff:Vector2 = at-t.pos
 				var d:float = diff.length_squared()
 				var spacing=diameter
@@ -355,7 +466,13 @@ func separate():
 				t.pos-=push
 		s.pos = at.clamp(Vector2(0.08,0.08),Vector2(7.92,5.92))
 
-func density(t:Soldier):
+func density(t:Soldier,ground_only:bool=false):
+	if ground_only and flight[t.team].protected_air:
+		# Never let an untouchable flyer change dragon aim or hyena isolation.
+		var count=0
+		for ally:Soldier in flight[t.team].ground:
+			if ally!=t and ally.pos.distance_squared_to(t.pos)<=.360001: count+=1
+		return count
 	if t.flock==tick: return t.nearby
 	t.nearby=0
 	t.flock=tick
@@ -428,14 +545,43 @@ func release_bite(s:Soldier):
 	previous.wolf-=1
 	s.bitten=-1
 
+func choose_air(s:Soldier,foes:Array[Soldier])->int:
+	var best=-1
+	var priority=-INF
+	var nearest=INF
+	var limit=(s.reach+.00001)*(s.reach+.00001)
+	for t:Soldier in foes:
+		if not can_strike(s,t): continue
+		var d=s.pos.distance_squared_to(t.pos)
+		# Out-of-range enemies tie at -1. Any in-range enemy wins over
+		# them, even if it is not the preferred type.
+		var rank=-1.
+		if d<=limit:
+			match s.route:
+				Route.H9,Route.O9,Route.E9: rank=1. if t.airborne else 0.
+				Route.HA: rank=t.u.armor
+				Route.EA: rank=t.u.speed
+				Route.U9: rank=(3. if t.airborne else 1.)-t.hp/t.max_hp
+				Route.UA: rank=0. if t.melee else 1.
+				_: rank=0.
+		if rank>priority or (rank==priority and (d<nearest or (d==nearest and t.id<best))):
+			priority=rank
+			nearest=d
+			best=t.id
+	return best
+
 func choose(s:Soldier):
+	if s.airborne:
+		s.target=choose_air(s,teams[1-s.team])
+		return
 	var route:int=s.route if s.bypass<=tick else Route.NONE
 	var origin:Vector2=s.pos
-	if s.target>=0 and soldiers[s.target].hp>0:
+	if s.target>=0 and can_strike(s,soldiers[s.target]):
 		if route==Route.H6 or (route==Route.U3 and origin.distance_squared_to(soldiers[s.target].pos)<=s.reach*s.reach): return
 	var best:float=INF
 	var choice:int=-1
-	var foes:Array[Soldier]=teams[1-s.team]
+	var enemy=flight[1-s.team]
+	var foes:Array[Soldier]=enemy.ground if s.melee and enemy.protected_air else teams[1-s.team]
 	var limit:float=s.rank_radius
 	match s.seek if s.bypass<=tick else Seek.NEAREST:
 		Seek.FLANK:
@@ -490,7 +636,7 @@ func choose(s:Soldier):
 			for t:Soldier in foes:
 				var score:float=origin.distance_squared_to(t.pos)
 				if score<=limit:
-					var nearby:int=t.nearby if t.flock==tick else density(t)
+					var nearby:int=density(t,s.melee)
 					if packed: score-=(1+nearby)*1000.0
 					elif nearby==0: score-=1000.0
 				if score<best:
@@ -518,7 +664,7 @@ func choose(s:Soldier):
 			var nearest=minf(.32,toward.length())
 			for bucket in vicinity[cell(origin)]:
 				for t:Soldier in bucket:
-					if t.team==s.team: continue
+					if not can_strike(s,t): continue
 					var offset=t.pos-origin
 					if offset.dot(direction)<=0 or absf(offset.cross(direction))>.15: continue
 					var guard=t.formation and t.formation.shape in [Style.LINE,Style.PIKE]
@@ -536,6 +682,7 @@ func choose(s:Soldier):
 func effective_speed(s:Soldier,dist:float)->float:
 	var speed:float = s.mobility if dist>1 else s.u.speed
 	if tick<s.slowed_until: speed*=0.70
+	elif tick<s.pollen_until: speed*=0.80
 	if aura[s.team]=="EK" and s.u.tier>0: speed*=1.06
 	return speed
 
@@ -568,7 +715,7 @@ func steer(s:Soldier,b:Soldier,dist:float):
 	var flow:float = 0.0
 	for bucket:Array[Soldier] in vicinity[cell(s.pos)]:
 		for t:Soldier in bucket:
-			if s==t or b==t: continue
+			if s==t or b==t or s.airborne!=t.airborne: continue
 			var delta:Vector2 = t.pos-s.pos
 			if delta.length_squared()>0.067 or delta.dot(dir)<0.03: continue
 			var side:float = dir.cross(delta)
@@ -588,9 +735,11 @@ func steer(s:Soldier,b:Soldier,dist:float):
 		if f.shape==Style.WING and dist>1.1 and s.hits==0:
 			if f.wing==0:
 				var above=0
-				for foe in teams[1-s.team]:
+				var side=flight[1-s.team]
+				var foes=side.ground if side.protected_air else teams[1-s.team]
+				for foe in foes:
 					if foe.pos.y<s.pos.y: above+=1
-				f.wing=-1 if above*2<teams[1-s.team].size() else 1
+				f.wing=-1 if above*2<foes.size() else 1
 			var edge=.38 if f.wing<0 else 5.62
 			dir=(s.facing+Vector2(0,clampf(edge-s.pos.y,-.85,.85))).normalized()
 		elif f.shape in [Style.LINE,Style.PIKE,Style.REAR] and f.count>1:
@@ -608,12 +757,27 @@ func steer(s:Soldier,b:Soldier,dist:float):
 	s.pos += dir.rotated(flow)*minf(limit,speed*dt)
 	if during_actions and crowd_active[s.team]: crowd_grids[s.team].moved(s,origin)
 
-func damage(a:Soldier,b:Soldier,mult=1.0,dist=0.0):
+func damage(a:Soldier,b:Soldier,mult=1.0,dist=0.0,primary=true):
+	if a.melee and b.high: return 0
 	mult*=a.u.damage
 	if not tuning.is_empty(): mult*=tuning.get(a.u.id[0],1.0)
 	var armor = b.u.armor
 	if aura[b.team]=="HK" and b.u.tier>0: armor+=4
 	if a.u.tier>0 and ((aura[a.team]=="OK" and a.u.range<2) or (aura[a.team]=="UK" and a.u.range>=2)): mult*=1.06
+	if primary and a.airborne:
+		match a.route:
+			Route.H9:
+				if b.airborne: mult*=1.25
+			Route.HA:
+				if b.u.armor>=20: mult*=1.35
+			Route.O9:
+				if a.main_hits>0 and a.main_hits%3==0: mult*=1.5
+			Route.E9:
+				if a.main_hits<=4: mult*=1.25
+			Route.U9:
+				if b.hp<=b.max_hp*.4: mult*=1.35
+			Route.UA:
+				if not b.melee: mult*=1.2
 	match a.u.route:
 		"H2":
 			if a.hits==1: mult*=2.2
@@ -662,7 +826,7 @@ func damage(a:Soldier,b:Soldier,mult=1.0,dist=0.0):
 		"N03":
 			if a.hits<=3: mult*=1.15
 		"N04":
-			if density(b)<=1: mult*=1.3
+			if density(b,true)<=1: mult*=1.3
 		"N06":
 			if b.hp<=b.max_hp*0.4: mult*=1.35
 		"N07":
@@ -699,14 +863,16 @@ func damage(a:Soldier,b:Soldier,mult=1.0,dist=0.0):
 	return maxi(1,roundi(a.u.atk*100.0/(100+armor)*mult))
 
 func hit(a,b,dist,mult,primary=false):
-	b.pending+=damage(a,b,mult,dist)
+	if not can_strike(a,b): return
+	b.pending+=damage(a,b,mult,dist,primary)
+	if primary and a.route==Route.EA: b.pollen_until=tick+roundi(1.5*tps)
 	if on_contact.is_valid():
 		on_contact.call(tick,a.id,a.hits,a.u.route,a.pos,a.facing,b.id,b.pos,primary)
 	if not a.group.is_empty(): a.group.fought=true
 	if not b.group.is_empty(): b.group.fought=true
 
 func impact(a,b,dist,aim:int=-1):
-	if b.hp<=0: return
+	if not can_strike(a,b): return
 	a.hits+=1
 	if aim<0: aim=a.aim
 	a.streak = a.streak+1 if a.previous==b.id and a.last_hit_aim==aim else 1
@@ -721,11 +887,22 @@ func impact(a,b,dist,aim:int=-1):
 		a.bitten=b.id
 		b.wolf+=1
 	if a.route==Route.N03 and a.hits<=3: b.slowed_until=tick+roundi(1.2*tps)
+	if a.route==Route.OA:
+		var nearest:Soldier
+		var best_distance=INF
+		for t:Soldier in teams[b.team]:
+			if t==b or t.airborne!=b.airborne or not can_strike(a,t): continue
+			var gap=t.pos.distance_squared_to(b.pos)
+			if gap>.550001*.550001: continue
+			if gap<best_distance or (gap==best_distance and t.id<nearest.id):
+				nearest=t
+				best_distance=gap
+		if nearest: hit(a,nearest,a.pos.distance_to(nearest.pos),.35)
 	if a.route==Route.N11 and a.hits%3==0:
 		# The primary target was already hit. Only enemies in the forward sector burn.
 		var victims=[]
 		for t:Soldier in teams[b.team]:
-			if t==b: continue
+			if t==b or not can_strike(a,t): continue
 			var delta:Vector2=t.pos-a.pos
 			if delta.length_squared()<=2.400001*2.400001 and a.facing.dot(delta.normalized())>=cos(deg_to_rad(35.0))-0.000001:
 				victims.append(t)
@@ -740,7 +917,7 @@ func impact(a,b,dist,aim:int=-1):
 	# Positions are single-precision. A nominal gap of 0.4 can read 0.400000095.
 	var radius:float=splash[1]+0.000001
 	for t:Soldier in teams[b.team]:
-		if t!=b and t.pos.distance_squared_to(center)<=radius*radius: targets.append(t)
+		if t!=b and can_strike(a,t) and t.pos.distance_squared_to(center)<=radius*radius: targets.append(t)
 	if queen: targets.sort_custom(func(x,y): return x.hp/x.u.hp<y.hp/y.u.hp)
 	else: targets.sort_custom(func(x,y): return x.pos.distance_squared_to(center)<y.pos.distance_squared_to(center))
 	for i in mini(int(splash[2]),targets.size()):
@@ -750,13 +927,15 @@ func impact(a,b,dist,aim:int=-1):
 func act(s:Soldier):
 	if tick<5 and alive.size()>200 and s.id%5>=tick: return
 	if s.cooldown>0: s.cooldown-=dt
-	if s.target<0 or soldiers[s.target].hp<=0 or (tick+s.id)%period==0:
+	if s.target<0 or not can_strike(s,soldiers[s.target]) or (tick+s.id)%period==0:
 		var before=s.target
 		choose(s)
 		if s.station and before!=s.target:
 			s.station.retargeted=tick
 			if s.station.task==Ranks.Task.APPROACH: rank_plan.release(s,tick,&"retarget")
-	if s.target<0: return
+	if s.target<0:
+		s.moving=false
+		return
 	var b:Soldier = soldiers[s.target]
 	var delta:Vector2 = b.pos-s.pos
 	var dist:float = delta.length()
@@ -836,11 +1015,17 @@ func step():
 			if not s.group.is_empty(): s.group.live-=1
 			if s.group.get("kind")!="king": counts[s.team]-=1
 			teams[s.team].erase(s)
+			flight[s.team].lost(s)
 			alive.remove_at(i)
 	if rank_plan and casualties: rank_plan.after_losses(self)
+	# Board.evaluate may deploy several reserves. Settle both sides' cover
+	# once the last replacement is on the field, before checking victory.
+	settling=true
 	evaluate()
+	settling=false
 
 func evaluate():
+	for team in 2: update_flight(team)
 	if counts[0]==0 or counts[1]==0:
 		winner = 2 if counts[0]==counts[1] else int(counts[0]==0)
 

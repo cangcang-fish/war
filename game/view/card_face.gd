@@ -41,9 +41,18 @@ func configure(data,count,body,digits):
 	focus_mode=FOCUS_NONE
 	texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mouse_default_cursor_shape=CURSOR_POINTING_HAND
-	tooltip_text="%s　%s\n%s\n%s"%[unit.name,unit.role,unit.behavior,unit.skill]
+	restore_tooltip()
 	for key in ["normal","hover","pressed","focus","disabled","hover_pressed"]:
 		add_theme_stylebox_override(key,StyleBoxEmpty.new())
+
+static func skill_text(data):
+	if data.get("airborne",false):
+		return "%s\n%s"%[data.skill,data.skill_rule]
+	return data.skill
+
+func restore_tooltip():
+	var role="空军 · "+unit.role if unit.get("airborne",false) else unit.role
+	tooltip_text="%s　%s\n%s\n%s"%[unit.name,role,unit.behavior,skill_text(unit)]
 
 func lettering(value,x,y,px,width,color,font):
 	var ratio=size.x/360.

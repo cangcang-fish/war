@@ -71,14 +71,19 @@ func present(field,sim,fraction:float,unit_px:float):
 	for i in count:
 		var target=sim.soldiers[targets[i]]
 		var end:Vector2=field.models.displayed(target) if field.detailed else target.pos
+		var rise=0.
+		if target.airborne:
+			var hit:Vector3=field.models.socket(target)
+			end=Vector2(hit.x,hit.z)
+			rise=hit.y-.135
 		var age=ages[i]+fraction
 		var f=age/durations[i]
 		var head=origins[i].lerp(end,f)
-		var p=camera.unproject_position(Vector3(head.x,.135+.11*sin(PI*f),head.y))
+		var p=camera.unproject_position(Vector3(head.x,.135+rise*f+.11*sin(PI*f),head.y))
 		if not bounds.has_point(p): continue
 		var back=maxf(0.,age-tail_ticks)/durations[i]
 		var tail=origins[i].lerp(end,back)
-		var q=camera.unproject_position(Vector3(tail.x,.135+.11*sin(PI*back),tail.y))
+		var q=camera.unproject_position(Vector3(tail.x,.135+rise*back+.11*sin(PI*back),tail.y))
 		var delta=(p-q)*pixels
 		var length=delta.length()
 		if length<1.: continue

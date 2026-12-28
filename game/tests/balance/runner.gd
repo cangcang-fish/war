@@ -143,6 +143,7 @@ func campaign(q):
 		if invite>=0 and w.pact(invite): alliances+=1
 		var was_allied=p.ally>=0
 		var gate_before=w.lair_gate
+		var points_before=w.parties[w.turn].ap
 		var started=w.ai_action()
 		if gate_before<0 and w.lair_gate>=0: claims[side]+=1
 		if was_allied and p.ally<0: brawls+=1
@@ -176,6 +177,7 @@ func campaign(q):
 			trace.append([before,side,enemy,city,w.b.winner,w.b.tick,w.b.counts[0],w.b.counts[1],
 				roundi(power[0]),roundi(power[1]),forces[0],forces[1],int(defender_king),spent_cards,
 				p.ledger.supply-supply_prior[side],p.gold,w.parties[enemy].gold if enemy>=0 else 0])
+		if w.can_continue() and w.parties[w.turn].ap<points_before: continue
 		turns+=1
 		w.next(int(q.limit))
 		for i in players:

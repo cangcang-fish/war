@@ -16,6 +16,11 @@ var halo=GradientTexture2D.new()
 var events=[]
 var free=[]
 var traces={}
+# One launch snapshot per missile, retained even if its caster dies.
+var air_shots={}
+const AIR_TINT={"H9":Color("b3e8ff"),"HA":Color("ff9b39"),"O9":Color("ff7946"),
+	"OA":Color("b181ff"),"E9":Color("fada63"),"EA":Color("84edab"),
+	"U9":Color("c1bde6"),"UA":Color("a69af4")}
 var sectors={}
 var elapsed=0.
 var last_tick=-1
@@ -47,6 +52,7 @@ func clear_flashes():
 	free.append_array(events)
 	events.clear()
 	traces.clear()
+	air_shots.clear()
 	arrows.clear()
 	last_tick=-1
 	hide()
@@ -56,12 +62,14 @@ func record(tick,actor,sequence,route,origin,direction,target,point,primary):
 	if not primary:
 		if not events.is_empty():
 			var e=events.back()
-			if e.actor==actor and e.sequence==sequence and e.tick==tick: e.extra.append(point)
+			if e.actor==actor and e.sequence==sequence and e.tick==tick:
+				e.extra.append(point)
+				e.extra_ids.append(target)
 		return
 	var e=free.pop_back() if not free.is_empty() else {}
 	e.clear()
 	e.merge({tick=tick,actor=actor,sequence=sequence,route=route,origin=origin,dir=direction,
-		target=target,point=point,extra=[]})
+		target=target,point=point,extra=[],extra_ids=[],extra_at=[]})
 	events.append(e)
 
 func collect(board):
@@ -72,6 +80,7 @@ func collect(board):
 		if e.has("collected"): continue
 		e.collected=true
 		var a=sim.soldiers[e.actor]
+		if sim.soldiers[e.target].airborne: continue
 		if field.OX_EDGE.has(a.u.id):
 			e.ground=field.ox_center(a.u.id,field.world(e.origin,.004),-atan2(e.dir.y,e.dir.x))
 		field.aftermath.contact(e,a.u,board.dt)
@@ -87,9 +96,12 @@ func sync(board,after):
 		var a=sim.soldiers[e.actor]
 		var b=sim.soldiers[e.target]
 		if not e.has("at"):
-			e.at=field.world(e.point,.095)
+			for i in e.extra.size():
+				var t=sim.soldiers[e.extra_ids[i]]
+				e.extra_at.append(field.models.socket(t) if t.airborne else field.world(e.extra[i],.09))
+			e.at=field.models.socket(b) if b.airborne else field.world(e.point,.095)
 			if a.melee:
-				e.at=field.front_fx._contact(field,b,a)+field.world(e.point-b.pos,0)
+				if not b.airborne: e.at=field.front_fx._contact(field,b,a)+field.world(e.point-b.pos,0)
 				var item=field.models.used.get(e.actor)
 				if item:
 					var sk=item.node.find_child("Skeleton3D",true,false)
@@ -107,14 +119,23 @@ func sync(board,after):
 	if last_tick!=sim.tick:
 		arrows.count=0
 		var active={}
+		var airborne={}
 		for shot in sim.shots:
 			var route=sim.soldiers[shot.a].u.route
 			if route in arrows.ROUTES:
 				arrows.sample(shot,sim.tick)
 				continue
+			var key=Vector3i(shot.a,shot.b,shot.fired)
+			var caster=sim.soldiers[shot.a]
+			if caster.airborne or sim.soldiers[shot.b].airborne:
+				if air_shots.has(key):
+					airborne[key]=air_shots[key]
+				else:
+					var source=field.models.socket(caster,true) if caster.airborne else field.world(shot.start,.135)
+					airborne[key]={source=source,duration=shot.due-shot.fired,route=route}
+				continue
 			var f=clampf(float(sim.tick-shot.fired)/(shot.due-shot.fired),0,1)
 			var lift=.36 if route=="H8" else (.11 if route in THROWN else .16)
-			var key=Vector3i(shot.a,shot.b,shot.fired)
 			var tail=traces.get(key,PackedVector3Array())
 			if f==0 or tail.is_empty():
 				tail.append(field.world(shot.start,.135))
@@ -123,6 +144,7 @@ func sync(board,after):
 			while tail.size()>3: tail.remove_at(0)
 			active[key]=tail
 		traces=active
+		air_shots=airborne
 	last_tick=sim.tick
 	queue_redraw()
 
@@ -214,7 +236,7 @@ func _trace(actor,item,stamp,phase,gain):
 		if bone<0: return
 		if not stamp.has("grip"): stamp.grip=space*sk.get_bone_global_pose(bone).origin
 		var start=_px(stamp.grip)
-		var tip=_px(space*path[end])
+		var tip=head
 		_beam(start.lerp(tip,.13),tip,HOT,1.1*unit_px,gain)
 		_glow(tip,5*unit_px,WARM,gain)
 		return
@@ -278,12 +300,87 @@ func _gain(p,category,limit):
 	if n>=limit: return 0.
 	return 1. if n==0 else .38/n
 
+func _air_missile(key,shot):
+	var target=sim.soldiers[key.y]
+	var end=field.models.socket(target)
+	var f=clampf((sim.tick-key.z+fraction)/shot.duration,0.,1.)
+	var route=shot.route
+	var lift=.18 if route in ["HA","H8"] else (.0 if route in ["UA","U9","OA"] else .055)
+	var here=shot.source.lerp(end,f)+Vector3.UP*lift*sin(PI*f)
+	var p=_px(here)
+	var gain=_gain(p,1,2 if busy else 4)
+	if gain<=0: return
+	var tint=AIR_TINT.get(route,VOLT if route=="O1" else (ICE if route in THROWN or route=="U2" else AXE))
+	var back=maxf(0.,f-.075/(sim.dt*shot.duration))
+	var q=_px(shot.source.lerp(end,back)+Vector3.UP*lift*sin(PI*back))
+	var axis=(p-q).normalized()
+	if axis.is_zero_approx(): axis=Vector2.RIGHT
+	var d=axis*unit_px
+	var n=d.orthogonal()
+	var k=unit_px
+	var time=f*shot.duration*sim.dt
+	match route:
+		"H9","E9","U9":
+			# One crossbow bolt, stinger or barbed bone. Limit the trail to
+			# the part of the trajectory actually flown since release.
+			var shaft=12. if route=="H9" else (6. if route=="E9" else 9.)
+			var base=p-d*minf(shaft,p.distance_to(q)/k)
+			draw_line(q,p,Color(tint,gain*.26),2.*k,true)
+			draw_line(base,p,Color(tint,gain),1.24*k,true)
+			if route!="E9":
+				draw_colored_polygon([p+d*2.,p-d*3.+n*1.7,p-d*3.-n*1.7],Color(tint,gain))
+			if route=="U9": draw_line(base-n*1.6,base+n*1.6,Color(tint,gain),1.2,true)
+		"O9":
+			var handle=Vector2.RIGHT.rotated(time*22.)*k
+			var edge=handle.orthogonal()
+			var pivot=p+handle*2.6
+			draw_line(p-handle*5.,pivot,Color("df9451",gain),1.6*k,true)
+			for side in [-1,1]:
+				var wing=pivot+edge*3.8*side
+				draw_colored_polygon([pivot,wing-handle*2.4,wing+handle*2.4],Color(tint,gain))
+			draw_arc(p,5.*k,handle.angle()-1.4,handle.angle()+.2,8,Color(tint,gain*.6),1.5*k,true)
+		"OA":
+			_bolt(q,p,key.z+key.x,gain,.76*k)
+		"EA":
+			_glow(p,8.*k,tint,.74*gain)
+			for j in 4:
+				var speck=Vector2.RIGHT.rotated(j*2.4+time*9.)*k
+				draw_circle(p+speck*(1.+j*.53),k,Color(tint,gain),true,-1,true)
+		"UA":
+			for j in 2:
+				var r=(8.+j*2.)*k
+				draw_arc(p-d*(8.+j*5.),r,d.angle()-.57,d.angle()+.57,11,Color(tint,gain*(.87-j*.3)),1.5*k,true)
+		_:
+			_beam(q,p,tint,1.2*k,gain)
+			draw_circle(p,(3. if route=="HA" else 2.)*k,Color(tint,gain),true,-1,true)
+			_glow(p,8.*k,tint,gain*.63)
+			if route=="HA" and time<.08: _glow(_px(shot.source),15.*k,WARM,(1.-time/.08)*gain)
+
+func _air_impact(e,p,age,gain):
+	var tint=AIR_TINT[e.route]
+	var t=(age+fraction*sim.dt)/.15
+	if t>=1.: return
+	if e.route=="EA":
+		for i in 5:
+			var dir=Vector2.RIGHT.rotated(e.actor+i*2.4)
+			var dust=p+(dir*(2.+6.*t)+Vector2.DOWN*8.*t*t)*unit_px
+			draw_circle(dust,1.35*unit_px,Color(tint,gain*(1.-t)),true,-1,true)
+		return
+	if e.route=="OA":
+		for hit in e.extra_at:
+			var q=_px(hit)
+			_bolt(p,q,e.actor,gain*(1.-t),.84*unit_px)
+			_spark(q,tint,t,e.target,.66,gain)
+	var strong=e.route=="HA" or (e.route=="O9" and e.sequence%3==0)
+	_spark(p,tint,t,e.actor,1.19 if strong else .71,gain)
+
 func _draw():
 	if not sim or not visible or not field.show_effects: return
 	sectors.clear()
 	unit_px=clampf(9./field.lens.distance,.86,2.6)
 	busy=sim.alive.size()>180
 	arrows.present(field,sim,fraction,unit_px)
+	for key in air_shots: _air_missile(key,air_shots[key])
 	for key in traces:
 		var tail=traces[key]
 		var p=_px(tail[-1])
@@ -332,22 +429,24 @@ func _draw():
 		var gain=_gain(p,2 if magic else (3 if high else 4),2 if high or not busy else 1)
 		if gain==0: continue
 		var a=sim.soldiers[e.actor]
-		if route=="O1":
+		if AIR_TINT.has(route):
+			_air_impact(e,p,age,gain)
+		elif route=="O1":
 			if age<.12: _bolt(_px(e.origin),p,e.actor,gain*(1.-age/.12),unit_px)
 			_spark(p,VOLT,age/.14,e.target,1.1,gain)
-			for target in e.extra:
-				var end=_px(field.world(target,.1))
+			for target in e.extra_at:
+				var end=_px(target)
 				if age<.08: _bolt(p,end,e.target,gain*(1.-age/.08),unit_px*.68)
 				_spark(end,VOLT,age/.11,e.actor,.75,gain)
 		elif route=="U2":
 			_spark(p,ICE,age/.16,e.target,1.,gain)
 			if not e.extra.is_empty():
-				_frost(e.point,age/.28,gain)
-				for target in e.extra: _spark(_px(field.world(target,.07)),ICE,age/.2,e.actor,.88,gain)
+				if not sim.soldiers[e.target].airborne: _frost(e.point,age/.28,gain)
+				for target in e.extra_at: _spark(_px(target),ICE,age/.2,e.actor,.88,gain)
 		elif route=="N11" and e.sequence%3==0:
 			var origin=_px(field.world(e.origin,.22))
-			for target in [e.point]+e.extra:
-				var end=_px(field.world(target,.08))
+			for target in [e.at]+e.extra_at:
+				var end=_px(target)
 				_beam(origin,end,AXE,4*unit_px,gain*(1.-age/.3))
 				_spark(end,AXE,age/.27,e.actor,1.5,gain)
 		else:
@@ -357,10 +456,11 @@ func _draw():
 			var mounted=route in ["H2","E2"] and e.sequence==1
 			var power=1.68 if heavy else (1.36 if mounted or route=="H8" else .86)
 			_spark(p,ICE if route in THROWN else (AXE if heavy else WARM),age/.15,e.target,power,gain)
-			for target in e.extra: _spark(_px(field.world(target,.08)),WARM,age/.11,e.actor,.61,gain)
+			for target in e.extra_at: _spark(_px(target),WARM,age/.11,e.actor,.61,gain)
 	if not field.detailed or elapsed>0: return
 	for a in sim.alive:
 		if not a.melee or a.moving or a.cooldown<0 or a.cooldown>.4: continue
+		if a.target<0 or sim.soldiers[a.target].high: continue
 		var item=field.models.used.get(a.id)
 		if not item or item.player.current_animation!="Attack": continue
 		var phase=1.+(item.player.current_animation_position-item.meta.hit)/field.front_fx.ARC_SECONDS
