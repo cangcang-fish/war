@@ -1,0 +1,97 @@
+{
+  "E11": {
+    "edits": [
+      [
+        "Attack",
+        "Nock",
+        "translation"
+      ]
+    ],
+    "triangles": 3836,
+    "materials": 1,
+    "old_bytes": 576824,
+    "bytes": 566096,
+    "sha256": "02f6592c6b44ad3bbbe72a03c89f8b9a5c8f5ecfc3b11bb44e037924149298c9",
+    "source_sha256": "b515add89147816d8b494733a9b7a353c21e60e678a94ac006625aa5eb7f6d65"
+  },
+  "H11": {
+    "edits": [
+      [
+        "Attack",
+        "Forearm.L",
+        "rotation"
+      ],
+      [
+        "Attack",
+        "Forearm.R",
+        "rotation"
+      ]
+    ],
+    "triangles": 6052,
+    "materials": 1,
+    "old_bytes": 788044,
+    "bytes": 790872,
+    "sha256": "eb2b09d0101ca51c1048abaf5f0ba3e44e11789aa787fc68c14dc7737f2549eb",
+    "source_sha256": "d78fbbe87cc5eb07c75584d9905297430d5b5b59ccf4c8dd6450ef61d15d63eb"
+  },
+  "U25": {
+    "edits": [
+      [
+        "Attack",
+        "IceScepter",
+        "rotation"
+      ],
+      [
+        "Death",
+        "IceScepter",
+        "rotation"
+      ]
+    ],
+    "triangles": 5224,
+    "materials": 1,
+    "old_bytes": 736548,
+    "bytes": 739512,
+    "sha256": "a6e481f1f2679b263aed4da0627cd8bcf0cc6436b753d8a08b64e667311a0c2e",
+    "source_sha256": "f2b9921feb9fd58e4e55dea7ba3e284445d7f6379d8fc3bbe799d97da4ba3530"
+  },
+  "H84": {
+    "edits": [
+      [
+        "Attack",
+        "Carriage",
+        "translation"
+      ],
+      [
+        "Attack",
+        "Carriage",
+        "rotation"
+      ],
+      [
+        "Attack",
+        "Barrel",
+        "translation"
+      ],
+      [
+        "Attack",
+        "Barrel",
+        "rotation"
+      ],
+      [
+        "Attack",
+        "Wheel.L",
+        "rotation"
+      ],
+      [
+        "Attack",
+        "Wheel.R",
+        "rotation"
+      ]
+    ],
+    "triangles": 5460,
+    "materials": 1,
+    "old_bytes": 677260,
+    "bytes": 680252,
+    "sha256": "d445a9b8aaf31b1f77a0973b8cc05366b3f0566a85794103953a43496c5017ce",
+    "source_sha256": "9665dff1c338b2650c98769719eebe0625e4375352ffd61f6f0bfbe56ba5eb83"
+  }
+}
