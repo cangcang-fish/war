@@ -77,7 +77,7 @@ func _draw():
 			Deco.plate(self,Rect2(box.position*s,box.size*s),Color("17293e"),Deco.INK,Deco.GOLD,4,1)
 		draw_line(Vector2(32,407)*s,Vector2(328,407)*s,Deco.GOLD,1)
 	lettering(["","I","II","III","IV","V"][int(unit.tier)],48,53,40,56,PAPER,numbers)
-	lettering("×"+str(int(stock)),309,53,36,65,PAPER,bold)
+	if stock!=null: lettering("×"+str(int(stock)),309,53,36,65,PAPER,bold)
 	if folded:
 		Deco.plate(self,Rect2(-1,80,size.x+2,33),Color("122137f7"),Deco.INK,Deco.GOLD,4,1)
 		lettering(unit.name,180,321,51,345,PAPER,bold)
