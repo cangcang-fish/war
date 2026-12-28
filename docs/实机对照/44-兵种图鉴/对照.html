@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>军团征战 · 图鉴实机对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--paper:#fff3d9;--gold:#efc683;--ice:#94dcf9;--brass:#8d7650;--line:#34485e}
+body{margin:0;color:var(--paper);background:radial-gradient(ellipse at 30% 0%,#142a42 0%,#081322 48%,#050c16);min-height:100vh;font:16px/1.55 "Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+main{width:min(calc(100% - 44px),1440px, max(920px,calc((100dvh - 196px)*1.6)));margin:auto;padding:17px 0}
+header,footer,nav,.versions,.row{display:flex;align-items:center;gap:9px}
+header,footer,.row{justify-content:space-between}
+h1{margin:0;letter-spacing:2px;color:var(--gold);font:700 clamp(23px,2vw,31px) KaiTi,serif}
+small{font:14px/1.4 "Microsoft YaHei",sans-serif;color:#a9bccb;letter-spacing:1px}
+a{color:var(--ice);text-underline-offset:4px}
+nav{margin:14px 0 12px;gap:5px;flex-wrap:wrap}
+button{cursor:pointer;font:inherit;white-space:nowrap;padding:6px 14px;border:1px solid var(--line);background:#102033;color:#b3c7de;border-radius:4px}
+nav button{flex:1;padding:5px 10px}
+button:hover,button:focus-visible{color:var(--paper);border-color:var(--gold)}
+button[aria-pressed=true]{border-color:var(--gold);color:var(--paper);background:linear-gradient(#214c67,#162a40);box-shadow:0 2px 0 #efc683 inset}
+figure{margin:0;box-shadow:0 12px 36px #0006;outline:1px solid var(--brass)}
+img{width:100%;aspect-ratio:8/5;display:block}
+.row{margin:11px 0 8px}
+h2{margin:0;color:var(--gold);font-size:19px}
+p{margin:0;font-size:15px;color:#c7d7e7}
+.versions{gap:0}
+.versions button{font-size:14px;padding:5px 13px;border-radius:0}
+[hidden]{display:none!important}
+footer{padding:7px 0;color:#96adc2;font-size:13px}
+@media(max-width:850px){main{width:96%;padding-top:13px}nav{gap:4px}nav button{font-size:14px;padding:4px 11px}.row{flex-wrap:wrap}h2{font-size:17px}p{font-size:14px}small{font-size:12px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>军团征战 · 兵种图鉴</h1>
+<small>图 44　/　实机静帧</small>
+</header>
+<nav id="tabs" aria-label="选择图鉴页面"></nav>
+<figure><a id="zoom" href="01-黎明圣骑士.png" target="_blank" rel="noopener" title="打开原尺寸静帧"><img id="screen" src="01-黎明圣骑士.png" alt="黎明圣骑士图鉴"></a></figure>
+<div class="row">
+<h2 id="title" aria-live="polite">黎明圣骑士</h2>
+<div class="versions" role="group" aria-label="切换原版和原型">
+<button id="old" type="button">原版 v05.19</button><button id="fresh" type="button">图 44 原型</button>
+</div>
+</div>
+<p id="desc"></p>
+<footer><span>← → 切换页面　·　点击画面看大图</span><a href="README.md">交付说明</a></footer>
+</main>
+<script>
+const views=[
+ {
+  "pic": "01-黎明圣骑士",
+  "name": "骑士",
+  "caption": "先看首击与攻击目标，再看怎样让步兵牵制长枪兵。",
+  "before": "00-旧版骑士"
+ },
+ {
+  "pic": "02-剑盾民兵",
+  "name": "剑盾",
+  "caption": "单兵生命 115，满编 14 人。减伤条件和布阵建议同屏。",
+  "before": "00-旧版剑盾"
+ },
+ {
+  "pic": "03-晋升对比",
+  "name": "晋升",
+  "caption": "金鬃骑士晋升后，每名士兵的生命增加 720，军团满编从 4 人变为 3 人。"
+ },
+ {
+  "pic": "04-动作预览",
+  "name": "动作",
+  "caption": "保留单兵、满编、旋转、暂停与三种动作，返回后仍停在原来选中的兵种。"
+ },
+ {
+  "pic": "05-风暴大萨满",
+  "name": "萨满",
+  "caption": "看连锁闪电会弹向谁，再判断对面是否站得足够密集。"
+ },
+ {
+  "pic": "06-霜冕大巫妖",
+  "name": "巫妖",
+  "caption": "同为范围攻击，巫妖每两次命中触发一次溅射。"
+ },
+ {
+  "pic": "07-林地弓手",
+  "name": "长弓",
+  "caption": "弓箭手的技能在出手时判定距离。树灵挡在前面，弓手能多保持一段距离。"
+ },
+ {
+  "pic": "08-王家隼骑",
+  "name": "空军",
+  "caption": "双徽标出飞行和骑行，页底说明空港等级、掩护与低飞规则。"
+ },
+ {
+  "pic": "09-盾冠王",
+  "name": "国王",
+  "caption": "个人战法与随军光环分开写。下方四位国王可以直接切换。"
+ },
+ {
+  "pic": "10-烬天古龙",
+  "name": "中立",
+  "caption": "龙息覆盖前方扇面。下方列出龙巢的位置、占领条件和购买限制。"
+ },
+ {
+  "pic": "11-天降陨石",
+  "name": "陨石",
+  "caption": "内外圈分别标出 4 个和 8 个命中位置。范围图只说明选取方式。"
+ },
+ {
+  "pic": "12-连锁闪电",
+  "name": "闪电",
+  "caption": "5 次跳跃连起最多 6 名敌兵，首个目标也计入上限。"
+ },
+ {
+  "pic": "13-裂地焰刃",
+  "name": "焰刃",
+  "caption": "从起点沿着敌军队列向前拖动，按距离选取最多 10 名士兵。"
+ }
+];
+const byId=id=>document.getElementById(id);
+let active=0;
+function show(i,old=false){
+ active=(i+views.length)%views.length;
+ const v=views[active], before=old&&Boolean(v.before), file=(before?v.before:v.pic)+'.png';
+ const name=v.pic.slice(3);
+ byId('screen').src=file;
+ byId('zoom').href=file;
+ byId('screen').alt=name+(before?'原版':'图鉴原型');
+ byId('title').textContent=name+'　·　'+(before?'原版':'图 44');
+ byId('desc').textContent=before?'原版以模型、兵种编号和两列数值为主。点「图 44 原型」查看同一兵种的新页面。':v.caption;
+ byId('old').parentNode.hidden=!v.before;
+ byId('old').setAttribute('aria-pressed',before);
+ byId('fresh').setAttribute('aria-pressed',!before);
+ [...byId('tabs').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===active));
+}
+views.forEach((v,i)=>{
+ const button=document.createElement('button');
+ button.textContent=v.name;
+ button.onclick=()=>show(i);
+ byId('tabs').appendChild(button);
+});
+byId('old').onclick=()=>show(active,true);
+byId('fresh').onclick=()=>show(active);
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||!['ArrowRight','ArrowLeft'].includes(e.key))return;
+ e.preventDefault();
+ show(active+(e.key==='ArrowRight'?1:-1));
+ byId('tabs').children[active].focus({preventScroll:true});
+});
+show(0);
+</script>
+</body>
+</html>
