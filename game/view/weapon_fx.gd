@@ -181,7 +181,9 @@ func _hit(e,age,p,a):
 	elif e.weapon=="U84":
 		var victim=sim.soldiers[e.target]
 		var center=field.models.socket(victim) if victim.hp>0 and field.models.used.has(victim.id) else e.at
-		_threads(host._px(e.source),host._px(center),age,1.,a*(1.-smoothstep(.20,.39,age)),e.actor)
+		var caster=sim.soldiers[e.actor]
+		var lamp=field.models.socket(caster,true) if caster.hp>0 and field.models.used.has(caster.id) else e.source
+		_threads(host._px(lamp),host._px(center),age,1.,a*(1.-smoothstep(.20,.39,age)),e.actor)
 		_coil(e,center,age,a)
 		return
 	elif e.has("ground"):

@@ -10,7 +10,7 @@ var ox_contacts = {}
 const OX_EDGE = {
 	"O82":Vector3(2.0863,0,.6615),
 	"O83":Vector3(2.1695,0,.6920),
-	"O84":Vector3(2.2599,0,.7282)
+	"O84":Vector3(2.2204,0,.70244)
 }
 const OX_RADIUS = .285
 var detailed = true

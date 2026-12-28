@@ -159,8 +159,9 @@ def main():
                  'yaw':overrides.get(code,{}).get('yaw',meta.get('yaw',19 if code[:2]=='H8' else 0))}
             if not 0<rec['scale']<=100 or not 0<rec['height']<=1000 or not math.isfinite(rec['yaw']):
                 raise ValueError(f'{code}: invalid dimensions or orientation')
-            if path.parent.parent.name=='武器试样_v8':
-                rec['pins']=read(path.parent.parent/'revised.json')[code]
+            anchor_file={'武器试样_v8':'revised.json','武器试样_v9':'anchors.json'}.get(path.parent.parent.name)
+            if anchor_file:
+                rec['pins']=read(path.parent.parent/anchor_file)[code]
             manifest[code]=rec
             counts[rank[0]]+=1
             if not target.exists() or hashlib.sha256(target.read_bytes()).hexdigest()!=digest:
