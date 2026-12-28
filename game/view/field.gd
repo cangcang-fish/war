@@ -86,7 +86,6 @@ func _ready():
 	atmosphere.setup(self,sun)
 	stage.add_child(front_fx)
 	director.manifest = models.manifest
-	batches.ground.set_meta("used",batches.ground.visible_instance_count)
 	image = TextureRect.new()
 	image.texture = stage.get_texture()
 	# Sample the live viewport, leaving the separate HUD sharp at every scale.
@@ -125,8 +124,8 @@ func _ready():
 	_sync_visibility()
 
 func _sync_visibility():
-	image.visible = is_visible_in_tree()
-	overlay.visible = image.visible and not gallery
+	image.visible = is_visible_in_tree() and not gallery
+	overlay.visible = image.visible
 	scenery.visible = overlay.visible
 	front_fx.visible = overlay.visible
 	grid_lines.visible = overlay.visible and overlay.show_grid and not front
@@ -194,8 +193,6 @@ func set_grid_visible(enabled: bool):
 
 func set_gallery(active: bool):
 	gallery = active
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if active else Camera3D.PROJECTION_PERSPECTIVE
-	_layout()
 	_sync_visibility()
 
 func _layout():

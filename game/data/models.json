@@ -2341,5 +2341,159 @@
     "high": 0.51,
     "low": 0.2,
     "width": 0.42
+  },
+  "N01": {
+    "name": "潮礁巨蟹",
+    "source": "中立凶兽_v1/models/N01.glb",
+    "sha256": "af7cdcf257b092bd131222e06df21d82bf597d0011adf09508ee1c88d06ae02a",
+    "height": 0.537438,
+    "scale": 0.18,
+    "yaw": 90.0,
+    "hit": 0.375,
+    "seconds": {
+      "Move": 0.84,
+      "Attack": 1.0,
+      "Death": 0.84
+    }
+  },
+  "N02": {
+    "name": "蓝潮箭鱼",
+    "source": "中立凶兽_v1/models/N02.glb",
+    "sha256": "e87fb2988319cfc04b907f03323969939f596c0ea9b53c1f4a7d65cf4b5ff092",
+    "height": 0.669891,
+    "scale": 0.2,
+    "yaw": 90.0,
+    "hit": 0.375,
+    "seconds": {
+      "Move": 0.84,
+      "Attack": 1.0,
+      "Death": 0.84
+    }
+  },
+  "N03": {
+    "name": "沙针蝎",
+    "source": "中立凶兽_v1/models/N03.glb",
+    "sha256": "9425cfef7f46fe9a97150765900e5e0093349faebda7ffdb3a316e334b1dca95",
+    "height": 0.754822,
+    "scale": 0.18,
+    "yaw": 90.0,
+    "hit": 0.375,
+    "seconds": {
+      "Move": 0.84,
+      "Attack": 1.0,
+      "Death": 0.84
+    }
+  },
+  "N04": {
+    "name": "赤沙鬣狼",
+    "source": "中立凶兽_v1/models/N04.glb",
+    "sha256": "68666f7194ebf0c7b77a13bb0e2c71ae934dbe8fa09f81419bbaaa373818bc81",
+    "height": 0.546221,
+    "scale": 0.2,
+    "yaw": 90.0,
+    "hit": 0.375,
+    "seconds": {
+      "Move": 0.84,
+      "Attack": 1.0,
+      "Death": 0.84
+    }
+  },
+  "N05": {
+    "name": "霜角驼鹿",
+    "source": "中立凶兽_v1/models/N05.glb",
+    "sha256": "4999495fe303770b03e1514886d32417ecb08f03d2ac4060f792497fbc3782ce",
+    "height": 1.0,
+    "scale": 0.18,
+    "yaw": 90.0,
+    "hit": 0.375,
+    "seconds": {
+      "Move": 0.84,
+      "Attack": 1.0,
+      "Death": 0.84
+    }
+  },
+  "N06": {
+    "name": "雪鸮",
+    "source": "中立凶兽_v1/models/N06.glb",
+    "sha256": "5c28ac8cbca6e5217303502fdc9818bb8cbe1cba4e2bc8b471f90873fe92d9e3",
+    "height": 0.455967,
+    "scale": 0.2,
+    "yaw": 90.0,
+    "hit": 0.375,
+    "seconds": {
+      "Move": 0.84,
+      "Attack": 1.0,
+      "Death": 0.84
+    }
+  },
+  "N07": {
+    "name": "破岩穿山甲",
+    "source": "中立凶兽_v1/models/N07.glb",
+    "sha256": "46a1d6a03193597040477ad6ac351e72b973989f7ce2943e733bb95d23b1dfb0",
+    "height": 0.45555,
+    "scale": 0.18,
+    "yaw": 90.0,
+    "hit": 0.375,
+    "seconds": {
+      "Move": 0.84,
+      "Attack": 1.0,
+      "Death": 0.84
+    }
+  },
+  "N08": {
+    "name": "熔腹蟾",
+    "source": "中立凶兽_v1/models/N08.glb",
+    "sha256": "130731ae1774fc84dc735fc2301eeec9510f42968928f60b8611004ac2cb0138",
+    "height": 0.705316,
+    "scale": 0.2,
+    "yaw": 90.0,
+    "hit": 0.375,
+    "seconds": {
+      "Move": 0.84,
+      "Attack": 1.0,
+      "Death": 0.84
+    }
+  },
+  "N09": {
+    "name": "陨甲巨犀",
+    "source": "中立凶兽_v1/models/N09.glb",
+    "sha256": "7e4ed1fe702c2bd3cc9b7e01319eefae4c148a8ea934b70702e248e3b556ef7e",
+    "height": 0.617309,
+    "scale": 0.235,
+    "yaw": 90.0,
+    "hit": 0.375,
+    "seconds": {
+      "Move": 0.84,
+      "Attack": 1.0,
+      "Death": 0.84
+    }
+  },
+  "N10": {
+    "name": "雷脊巨象",
+    "source": "中立凶兽_v1/models/N10.glb",
+    "sha256": "c0cdf6535a0938d40015419a37072e151a9d7086c92f59511c4d55ca9899cb92",
+    "height": 0.687748,
+    "scale": 0.235,
+    "yaw": 90.0,
+    "hit": 0.375,
+    "seconds": {
+      "Move": 0.84,
+      "Attack": 1.0,
+      "Death": 0.84
+    }
+  },
+  "N11": {
+    "name": "烬天古龙",
+    "source": "中立凶兽_v1/models/N11.glb",
+    "sha256": "136b9999570b2380a42c61e8338f66f6e73c363cc37bdc2bfbf56873ca79d066",
+    "height": 0.583912,
+    "scale": 0.57,
+    "yaw": 90.0,
+    "hit": 0.375,
+    "seconds": {
+      "Move": 0.84,
+      "Attack": 1.0,
+      "Death": 0.84
+    }
   }
 }

@@ -1,6 +1,5 @@
 extends SceneTree
-# Drive the real soldier solver, manual AnimationPlayer and the same MultiMesh
-# emitter used by the atlas. No timers, synthetic attack ticks or hit callbacks.
+# Drive the real soldier solver and verify that the static atlas emits no impacts.
 const Board = preload("../core/board.gd")
 const Wave = preload("../view/ox_wave.gd")
 var field = preload("../view/field.gd").new()
@@ -91,55 +90,18 @@ func duel(code):
 	print(code, " first=", tick, " next=", b.tick, " impact pieces=", at_hit)
 	return true
 
-func gallery():
+func static_atlas():
 	var atlas = preload("../view/atlas.gd").new()
 	var hud = preload("../view/hud.gd").new()
 	root.add_child(hud)
 	root.add_child(atlas)
+	field.ox_wave.begin_frame()
 	atlas.open(field, hud, Board.new().db)
-	for code in ["O82","O83","O84"]:
+	for code in ["O82","O83","O84","H11"]:
 		atlas.select(code)
-		atlas.choose_action(1)
-		var hit = field.models.manifest[code].hit
-		atlas.advance(hit-.01)
-		assert(pieces() == 0)
-		atlas.advance(.06)
-		var n = pieces()
-		assert(n > 0)
-		var frozen = atlas.clock
-		var center = field.ox_wave._space.origin
-		var scale_factor = field.models.used[0].node.scale.x/field.models.manifest[code].scale
-		assert(center.is_equal_approx(field.ox_center(code, Vector3.ZERO, atlas.heading, scale_factor)))
-		atlas.toggle_play()
-		atlas.advance(.8)
-		assert(atlas.clock == frozen and pieces() == n)
-		field.show_effects = false
-		atlas.advance(.04)
-		assert(pieces() == 0)
-		field.show_effects = true
-		atlas.advance(.04)
-		assert(pieces() == n and field.ox_wave._space.origin.is_equal_approx(center))
-		atlas.toggle_play()
-		atlas.advance(Wave.DURATION)
-		assert(pieces() == 0)
-		atlas.toggle_count()
-		atlas.advance(hit+.05)
-		assert(pieces() == n*int(atlas.db.units[code].count))
-		atlas.choose_action(0)
-		assert(pieces() == 0)
-		atlas.toggle_count()
-	atlas.choose_action(1)
-	atlas.advance(field.models.manifest.O84.hit+.02)
-	assert(pieces() > 0)
-	atlas.select("H11")
-	atlas.advance(field.models.manifest.H11.hit+.02)
-	assert(pieces() == 0)
-	atlas.select("O82")
-	atlas.advance(field.models.manifest.O82.hit+.02)
-	assert(pieces() > 0)
+		assert(pieces()==0 and field.models.used.is_empty())
+		assert(not field.image.visible)
 	atlas.close()
-	assert(pieces() == 0)
-	return true
 
 func check():
 	root.add_child(field)
@@ -147,8 +109,6 @@ func check():
 		if not duel(code):
 			quit(1)
 			return
-	if not gallery():
-		quit(1)
-		return
-	print("Ox impact OK: battle, chase, pause, effects toggle, atlas and formation")
+	static_atlas()
+	print("Ox impact OK: battle, chase, pause, effects toggle and static atlas")
 	quit()
