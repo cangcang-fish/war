@@ -4,6 +4,7 @@ const MAX_IDLE=144
 const PER_CODE=18
 const Walk=preload("walk_cycle.gd")
 var walkers:Array[Walk]=[]
+var rank_clips={}
 
 # Airborne poses share the walking interpolation clock. The rig owns wing
 # beats, while the army's flight state owns the world-space vertical path.
@@ -450,6 +451,7 @@ func pose(s,sim,after=0.0,live_view=false):
 		if item==null: return false
 		if item.walk==null:
 			item.walk=Walk.new(item)
+			item.walk.prepare_rank(item,rank_clips)
 			item.node.scale=Vector3.ONE*meta.scale
 		var walk:Walk=item.walk
 		# A tiny separation correction near the reach boundary shouldn't
@@ -461,6 +463,7 @@ func pose(s,sim,after=0.0,live_view=false):
 			var winding=s.cooldown<=windup
 			if (committed or winding) and enemy.hp>0 and s.pos.distance_to(enemy.pos)<s.reach+.018:
 				march=false
+		if march and walk.tick!=sim.tick: walk.approach(s,sim)
 		walk.observe(s,sim.tick,sim.dt,march)
 		if march:
 			if item.has("arrow"): item.arrow.hide()

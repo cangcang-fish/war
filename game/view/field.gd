@@ -35,6 +35,7 @@ var front = false
 var watch_mode = 1
 var director = preload("front_camera.gd").new()
 var scenery = preload("front_scenery.gd").new()
+var atmosphere=preload("battle_atmosphere.gd").new()
 var front_fx = preload("front_effects.gd").new()
 var battle_fx=preload("overview_fx.gd").new()
 var aftermath=preload("aftermath.gd").new()
@@ -81,6 +82,8 @@ func _ready():
 	ramparts()
 	stage.add_child(scenery)
 	scenery.setup(self)
+	scenery.add_child(atmosphere)
+	atmosphere.setup(self,sun)
 	stage.add_child(front_fx)
 	director.manifest = models.manifest
 	batches.ground.set_meta("used",batches.ground.visible_instance_count)
@@ -128,6 +131,7 @@ func _sync_visibility():
 	front_fx.visible = overlay.visible
 	grid_lines.visible = overlay.visible and overlay.show_grid and not front
 	if not overlay.visible:
+		atmosphere.stop()
 		battle_fx.reset()
 		front_fx.clear()
 		aftermath.hide()
@@ -157,9 +161,10 @@ func present_walk(sim,fraction:float,new_sample:bool):
 	if not front or gallery or not sim.running or sim.winner>=0: return
 	var alpha=clampf(fraction,0.,1.)
 	battle_fx.fraction=alpha
-	if not detailed: return
-	models.alpha=alpha
-	if not new_sample: scenery.between_steps(models)
+	if detailed:
+		models.alpha=alpha
+		if not new_sample: scenery.between_steps(models)
+	if not new_sample: atmosphere.present(sim,alpha)
 
 func follow(sim,delta):
 	if not front or gallery or sim.winner>=0: return
@@ -203,6 +208,8 @@ func _layout():
 	stage.size = Vector2i(maxi(2,roundi(rect_size.x*density)),maxi(2,roundi(rect_size.y*density)))
 	image.size = rect_size
 	image.material = grading if front and watch_mode!=0 and not gallery else null
+	if front and watch_mode==0 and not gallery and atmosphere.running:
+		image.material=atmosphere.grade
 	image.position = (canvas-rect_size)*.5 + (Vector2.ZERO if gallery or front else CROP)
 	overlay.position = (canvas-HUD_SIZE)*.5
 	battle_fx.position=overlay.position
@@ -406,7 +413,7 @@ func ramparts():
 		var x = rng.randf_range(-2.5,9.5)
 		var z = rng.randf_range(-.65,6)
 		if x>-1.1 and x<8.1 and z>.06 and i%9!=0: continue
-		box("ground",Vector3(x,.012,z),Vector3(.052,.009,.026),Color("dd8b2a" if i%2 else "e4b24b"),rng.randf_range(-1.5,1.5))
+		box("ground",Vector3(x,.012,z),Vector3(.031,.003,.013),Color("ac6930" if i%2 else "c79841"),rng.randf_range(-1.5,1.5))
 	# Keep all raised silhouettes outside the playable rectangle. Gravel,
 	# grass and flattened copper leaves break up the verge near the camera.
 	for i in 175:
@@ -493,6 +500,7 @@ func sync(sim,after=0.0):
 	else:
 		if not gallery and aftermath.last_tick>=0: aftermath.reset()
 		battle_fx.reset()
+	if not overview_fx: atmosphere.stop()
 	if not close_fx: front_fx.clear()
 	batches.units.visible_instance_count = 0
 	if not sim.running:
@@ -556,15 +564,13 @@ func sync(sim,after=0.0):
 	scenery.sync(self,sim,after)
 	if overview_fx:
 		battle_fx.sync(sim,after)
+		atmosphere.sync(sim,battle_fx)
 		return
 	if close_fx: front_fx.sync(self,sim,after)
-	if after>0.0: return
+	if after>0.0 or not show_effects: return
 	for p in sim.shots:
 		if close_fx and sim.soldiers[p.a].u.route not in ["H8","O1","U2","U8","UK","EK","E6"]: continue
-		if show_effects: flight(p,sim)
-		else:
-			var f=float(sim.tick-p.fired)/(p.due-p.fired)
-			box("units",world(p.start.lerp(sim.soldiers[p.b].pos,f),.15),Vector3.ONE*.04,GOLD)
+		flight(p,sim)
 
 func insignia(point,side):
 	# A small team stripe leaves the feet and the ground shadow visible.

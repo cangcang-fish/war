@@ -13,6 +13,7 @@ var shown_tints=PackedColorArray()
 var guard_points={}
 var guard_tick=-1
 var targets=PackedInt32Array()
+var arcs=PackedFloat32Array()
 var ages=PackedInt32Array()
 var durations=PackedInt32Array()
 var count=0
@@ -35,6 +36,7 @@ func _reserve(capacity:int):
 	shown_tints.resize(capacity)
 	shown_tints.fill(Color.TRANSPARENT)
 	targets.resize(capacity)
+	arcs.resize(capacity)
 	ages.resize(capacity)
 	durations.resize(capacity)
 	multimesh.instance_count=capacity
@@ -44,7 +46,7 @@ func _arrow_texture():
 	# One shared 2x sprite, pointing right. The tip stops at the leading edge.
 	var sprite=Image.create(80,12,false,Image.FORMAT_RGBA8)
 	for x in 40:
-		sprite.fill_rect(Rect2i(x,5,1,2),Color(.58,.84,.88,.74*x/40.))
+		sprite.fill_rect(Rect2i(x,5,1,2),Color(.58,.84,.88,.80*x/40.))
 	sprite.fill_rect(Rect2i(40,4,32,4),Color("312620e0"))
 	sprite.fill_rect(Rect2i(40,5,32,2),Color("deb672"))
 	for i in 8:
@@ -77,6 +79,11 @@ func sample(shot,tick:int,field,caster):
 		tints[count]=Color.WHITE
 		shafts[count]=Vector3.ZERO
 		origins[count]=Vector3(shot.start.x,.135,shot.start.y)
+	# Vary the draw angle slightly across an actual volley. Never add a
+	# missile or change its origin, target, flight duration or hit tick.
+	var distance=shot.start.distance_to(field.battle_fx.sim.soldiers[shot.b].pos)
+	var lift=.054 if caster.u.route=="H4" else .123+.033*sin(shot.a*15.37)
+	arcs[count]=clampf(distance*lift,.064,.48)
 	targets[count]=shot.b
 	ages[count]=tick-shot.fired
 	durations[count]=shot.due-shot.fired
@@ -115,11 +122,11 @@ func present(field,sim,fraction:float,unit_px:float):
 				guard_points[key]=field.models.guard_contact(target,origin)
 			goal=guard_points[key]
 		var head=origins[i].lerp(goal,f)
-		var p=camera.unproject_position(head+Vector3.UP*.11*sin(PI*f))
+		var p=camera.unproject_position(head+Vector3.UP*arcs[i]*sin(PI*f))
 		if not bounds.has_point(p): continue
 		var back=maxf(0.,age-tail_ticks)/durations[i]
 		var tail=origins[i].lerp(goal,back)-shafts[i]*maxf(0.,1.-age/tail_ticks)
-		var q=camera.unproject_position(tail+Vector3.UP*.11*sin(PI*back))
+		var q=camera.unproject_position(tail+Vector3.UP*arcs[i]*sin(PI*back))
 		var delta=(p-q)*pixels
 		var length=delta.length()
 		if length<1.: continue

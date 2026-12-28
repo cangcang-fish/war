@@ -46,6 +46,7 @@ func _ready():
 	halo.gradient.colors=PackedColorArray([Color.WHITE,Color(1,1,1,.72),Color(1,1,1,.23),Color(1,1,1,0)])
 
 func reset():
+	if field: field.atmosphere.stop()
 	if sim and sim.on_contact==record: sim.on_contact=Callable()
 	sim=null
 	fraction=0.
