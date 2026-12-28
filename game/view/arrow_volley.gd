@@ -5,7 +5,9 @@ extends MultiMeshInstance2D
 const ROUTES=["H4","H5","E1","E6","U3"]
 const TRAIL_SECONDS=.08
 const INITIAL_CAPACITY=128
-var origins=PackedVector2Array()
+var origins=PackedVector3Array()
+var launches={}
+var shafts=PackedVector3Array()
 var targets=PackedInt32Array()
 var ages=PackedInt32Array()
 var durations=PackedInt32Array()
@@ -23,6 +25,7 @@ func _ready():
 
 func _reserve(capacity:int):
 	origins.resize(capacity)
+	shafts.resize(capacity)
 	targets.resize(capacity)
 	ages.resize(capacity)
 	durations.resize(capacity)
@@ -45,12 +48,23 @@ func _arrow_texture():
 	return ImageTexture.create_from_image(sprite)
 
 func clear():
+	launches.clear()
 	count=0
 	if multimesh: multimesh.visible_instance_count=0
 
-func sample(shot,tick:int):
+func sample(shot,tick:int,field,caster):
 	if count==origins.size(): _reserve(count*2)
-	origins[count]=shot.start
+	if caster.u.id=="E11":
+		var saved=launches.get(shot.a)
+		if not saved or saved.tick!=shot.fired:
+			var basis=field.models.launch(caster,shot.start)
+			saved={tick=shot.fired,start=basis[0],shaft=basis[1]*.097}
+			launches[shot.a]=saved
+		origins[count]=saved.start
+		shafts[count]=saved.shaft
+	else:
+		shafts[count]=Vector3.ZERO
+		origins[count]=Vector3(shot.start.x,.135,shot.start.y)
 	targets[count]=shot.b
 	ages[count]=tick-shot.fired
 	durations[count]=shot.due-shot.fired
@@ -78,12 +92,13 @@ func present(field,sim,fraction:float,unit_px:float):
 			rise=hit.y-.135
 		var age=ages[i]+fraction
 		var f=age/durations[i]
-		var head=origins[i].lerp(end,f)
-		var p=camera.unproject_position(Vector3(head.x,.135+rise*f+.11*sin(PI*f),head.y))
+		var goal=Vector3(end.x,.135+rise,end.y)
+		var head=origins[i].lerp(goal,f)
+		var p=camera.unproject_position(head+Vector3.UP*.11*sin(PI*f))
 		if not bounds.has_point(p): continue
 		var back=maxf(0.,age-tail_ticks)/durations[i]
-		var tail=origins[i].lerp(end,back)
-		var q=camera.unproject_position(Vector3(tail.x,.135+rise*back+.11*sin(PI*back),tail.y))
+		var tail=origins[i].lerp(goal,back)-shafts[i]*maxf(0.,1.-age/tail_ticks)
+		var q=camera.unproject_position(tail+Vector3.UP*.11*sin(PI*back))
 		var delta=(p-q)*pixels
 		var length=delta.length()
 		if length<1.: continue

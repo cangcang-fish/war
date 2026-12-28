@@ -13,7 +13,6 @@ const TINT={
 	"M07":Color("ebb7ff"), "M08":Color("ff7250"), "M09":Color("ff677e"),
 	"M10":Color("78f5d8")
 }
-const EFFECT_TIME=.64
 const Elements=preload("element_fx.gd")
 const STATUS={"M02":"frost_until","M03":"stun_until","M05":"root_until","M06":"shred_until","M07":"silence_until"}
 var elements=Elements.new()
@@ -69,8 +68,7 @@ func _draw():
 			if b.winner<0 and STATUS.has(e.code): _status(b,e)
 		for i in b.magic.events.size():
 			var e=b.magic.events[i]
-			var duration=Elements.DURATION if Elements.KINDS.has(e.code) else EFFECT_TIME
-			var t=((b.tick-e.tick)*b.dt+extra)/duration
+			var t=((b.tick-e.tick)*b.dt+extra)/Elements.DURATION
 			if t>=0. and t<1.: _impact(e,t,latest-i)
 	if not preview.is_empty() and b.winner<0: _target(b,preview)
 
@@ -270,20 +268,6 @@ func _laser(points,c,w,a):
 	_line(points,Color(c,a),w)
 	_line(points,Color(WHITE,a),maxf(.8,w*.45))
 
-func _bolt(from:Vector2,to:Vector2,c:Color,w:float,t:float,a:float,seed_id:int):
-	var delta=to-from
-	var normal=delta.normalized().orthogonal()
-	var path=PackedVector2Array([from])
-	var sway=minf(delta.length()*.2,14.)
-	var count=clampi(ceili(delta.length()/11.),5,18)
-	for j in range(1,count):
-		var f=float(j)/count
-		var phase=seed_id+7.73*j+floorf(t*16.)*2.4
-		var offset=(sin(phase)*.64+(.37 if j%2 else -.37))*sway
-		path.append(from+delta*f+normal*offset)
-	path.append(to)
-	_laser(path,c,w,a)
-
 func _ice(p:Vector2,k:float,angle:float,c:Color,a:float):
 	var d=Vector2.UP.rotated(angle)*k
 	var n=d.orthogonal()*.36
@@ -332,107 +316,29 @@ func _status(b,e):
 			"M06": _laser([p+Vector2(-4,-16)*k,p+Vector2(1,-12)*k,p+Vector2(-2,-10)*k,p+Vector2(3,-6)*k],c,1.5,.92)
 			"M07": _seal(p+Vector2(7,-10)*k,.47*k,c,.95)
 
-func _fissure(e,c,k,t,a):
-	var start=_screen(e.point)
-	var stop=_screen(e.tip)
-	var travel=start.distance_to(stop)
-	if travel<1.: return
-	var n=start.direction_to(stop).orthogonal()
-	var count=clampi(ceili(travel/12.),3,60)
-	var front=clampf(t*3.6+.05,0.,1.)
-	var path=PackedVector2Array()
-	for j in count+1:
-		var f=float(j)/count
-		if f>front: break
-		var p=start.lerp(stop,f)+n*sin(j*2.5)*4.*k
-		path.append(p)
-		var size=sin(PI*clampf((t-f*.22)*1.3+.05,0.,1.))
-		if size<.02: continue
-		var h=size*k*(17.+22.*absf(sin(j*3.49+t*6.)))
-		var top=p+Vector2(4.,-h)
-		draw_polygon(PackedVector2Array([p+Vector2(-9,4)*k,top,p+Vector2(7,3)*k]),
-			PackedColorArray([Color("ffeca6",a),Color("ff7500",a*.22),Color("ff9b24",a*.78)]))
-		_glow(p,16.*k,c,a*.72)
-	if path.size()>1:
-		_line(path,Color("5b101a",a),11.*k)
-		_laser(path,c,4.*k,a)
-
-func _scales(p:Vector2,k:float,c:Color,a:float,t:float):
-	_glow(p,72.*k,c,.48*a)
-	var brass=Color("ffda8b",a)
-	var bar=Vector2(36,5.*sin(t*TAU))*k
-	var foot=p+Vector2(0,33)*k
-	_line([foot,p-Vector2(0,8)*k],Color(INK,a),5.*k)
-	_line([foot,p-Vector2(0,8)*k],brass,2.4*k)
-	_fill([foot,foot+Vector2(-15,7)*k,foot+Vector2(15,7)*k],brass,Color(INK,a))
-	for s in [-1,1]:
-		var hinge=p+bar*s
-		var arm=[p,p.lerp(hinge,.65)+Vector2(0,-5)*k,hinge,hinge+Vector2(s*5,-5)*k]
-		_line(arm,Color(INK,a),5.*k)
-		_line(arm,brass,2.6*k)
-		var pan=hinge+Vector2(0,25)*k
-		var h=Vector2(12,0)*k
-		_line([pan-h,hinge,pan+h],Color(c,a),1.6*k)
-		_fill([pan-h,pan+h,pan+Vector2(6,6)*k,pan+Vector2(-6,6)*k],brass,Color(INK,a))
-		_skull(pan-Vector2(0,6)*k,4.1*k,Color(c,a))
-	_star(p,12.*k,c,a)
-
 func _impact(e,t:float,order:int):
-	if e.targets.is_empty(): return
-	var c=TINT[e.code]
-	var detail=order<2
-	var a=(1.-smoothstep(.43,1.,t))/(1.+order*.56)
-	if a<.04: return
-	var k=_scale(e.point)
-	var center=_screen(e.point)
-	var emblem=center+Vector2.UP*(60.+20.*t)*k
-	emblem.y=maxf(119.,emblem.y)
-	match e.code:
-		"M08": _fissure(e,c,k,t,a)
-		"M10": _scales(emblem,k,c,a,t)
-	var previous=Vector2.ZERO
+	# Retain one cue per locked target, including overflow casts.
+	var a=(1.-smoothstep(.47,.92,t))/(1.+order*.56)
+	if a<.035: return
 	for i in e.positions.size():
-		var base=_screen(e.positions[i])
-		var m=_scale(e.positions[i])
-		var chest=base-Vector2(0,11)*m
-		var heavy=(e.code=="M01" and e.damage[i]==140) or (e.code=="M09" and e.damage[i]==200)
-		var gain=a
+		var delay=.15
 		match e.code:
-			# Small impact cues use each locked recipient even when more than
-			# four simultaneous casts exhaust the large surface budget.
-			"M01": gain*=smoothstep(.24,.33,t)
-			"M02": gain*=smoothstep(.22,.51,t)*.66
-			"M03": gain*=smoothstep(.13,.19,t)*.48
-			"M09": gain*=smoothstep(.39,.53,t)
-			"M04":
-				if i>0 and t>=i*.053: _bolt(previous,chest,c,2.7*m,t,a,i)
-				previous=chest
-				gain*=smoothstep(i*.053,i*.053+.08,t)
-			"M05": _bramble(base,m*(.42+.68*smoothstep(0.,.31,t)),c,gain)
-			"M06":
-				_glow(chest,26.*m,Color("ff600d"),gain)
-				_laser([chest+Vector2(-6,-9)*m,chest+Vector2(2,-4)*m,chest+Vector2(-1,-1)*m,chest+Vector2(4,7)*m],c,2.,gain)
-				if detail:
-					for j in 4:
-						var v=Vector2.from_angle(1.57*j+i*.34+t*.88)*m
-						var q=chest+v*(5+18*t)
-						_fill([q,q+v*7.,q+v.orthogonal()*5.],Color("667185",gain),Color(GOLD,gain),1.)
-			"M07": _seal(chest,m,c,gain)
-			"M08": gain*=smoothstep(0.,.15,t)
-			"M10":
-				var bend=chest.lerp(emblem,.45)+Vector2(18.*sin(i),-16.)
-				var soul=chest.lerp(bend,t).lerp(bend.lerp(emblem,t),t)
-				_line([chest,soul,emblem],Color(c,gain*.5),1.4)
-				_star(soul,6.*m,c,gain)
-		if gain<.04: continue
-		if e.code=="M09":
-			_glow(chest,(15. if heavy else 9.)*m,c,gain*.45)
-		elif Elements.KINDS.has(e.code):
-			_star(chest,(12. if heavy else 6.)*m,c,gain)
-		elif e.code!="M07":
-			_star(chest,9.*m,c,gain)
-		if detail and not Elements.KINDS.has(e.code):
-			for j in 4:
-				var angle=i*2.7+e.serial+j*2.4
-				var pos=chest+Vector2.from_angle(angle)*(7.+t*16.)*m+Vector2.UP*(25.*t-8.*t*t)
-				draw_rect(Rect2(pos,Vector2(2.,3.)*m),Color(WHITE if j%2 else c,gain))
+			"M01": delay=.24
+			"M02": delay=.22+fmod(i*.133,.258)
+			"M03": delay=.13
+			"M04": delay=.083*i
+			"M05": delay=.24+.017*i
+			"M06": delay=.21
+			"M07": delay=.31
+			"M08": delay=.44*e.point.distance_to(e.positions[i])/maxf(.01,e.point.distance_to(e.tip))
+			"M09": delay=.39
+			"M10": delay=.06+.018*(i%6)
+		var gain=a*smoothstep(delay,delay+.075,t)*(1.-smoothstep(delay+.1,delay+.34,t))
+		if gain<.02: continue
+		var m=_scale(e.positions[i])
+		var chest=_screen(e.positions[i])+Vector2.UP*11.*m
+		var c=TINT[e.code]
+		if e.code=="M09" or e.code=="M07" or e.code=="M05":
+			_glow(chest,(15. if e.damage[i]==200 else 9.)*m,c,gain*.55)
+		else:
+			_star(chest,(12. if e.code=="M01" and e.damage[i]==140 else 5.)*m,c,gain*.82)

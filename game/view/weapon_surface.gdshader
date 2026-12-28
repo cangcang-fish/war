@@ -22,7 +22,26 @@ void fragment() {
 	if (part==1) { focus = metal*(.18+.82*edge); }
 	if (part==2) { focus = texture(mask_map,UV).r; }
 	if (part==3) { focus = 1.; }
+	if (part==4) {
+		ALBEDO *= vec3(1.12,1.04,.88);
+		ROUGHNESS = mix(.70,.34,metal);
+		focus = .19*metal*edge;
+	}
+	if (part==5) {
+		float core = smoothstep(.18,.81,texture(mask_map,UV).r);
+		ALBEDO *= mix(vec3(.48,.76,1.24),vec3(1.08,1.26,1.35),core);
+		METALLIC = .13;
+		ROUGHNESS = .18+.12*(1.-core);
+		SPECULAR = .68;
+		focus = core*.93+edge*.21;
+	}
+	if (part==6) {
+		// Keep the bore dark. Heat catches the brass rim.
+		METALLIC = .28+.54*metal;
+		ROUGHNESS = .49-.19*metal;
+		focus = smoothstep(.06,.34,base.r-base.b)*(.38+.62*edge);
+	}
 	vec3 rim = mix(vec3(.31,.45,.62),element,.33);
 	EMISSION = rim*(.055+.17*metal)*edge*min(1.,.17+lightness*1.8)
-		+element*focus*((part==3 ? .32 : .035)+charge*1.08);
+		+element*focus*((part==3 ? .32 : (part==5 ? .20 : .035))+charge*1.08);
 }

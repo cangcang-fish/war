@@ -60,14 +60,14 @@ func sync(board):
 	charges.clear()
 	contacts.clear()
 	# Resolve contacts before expiring missiles. Attack interval exceeds flight
-	# time on both rigs. Never retain a reference to a pooled simulation Shot.
+	# time for these rigs. Never retain a reference to a pooled simulation Shot.
 	for i in range(host.events.size()-1,-1,-1):
 		var e=host.events[i]
 		var age=(sim.tick-e.tick)*sim.dt
 		if age>.4: break
 		var actor=sim.soldiers[e.actor]
 		var code=actor.u.id
-		if not field.models.ELEMENTS.has(code): continue
+		if code=="E11" or not field.models.ELEMENTS.has(code): continue
 		contacts.append(e)
 		if not e.has("weapon"):
 			e.weapon=code
@@ -81,7 +81,10 @@ func sync(board):
 			var power=2.55*(1.-age/.21)
 			_lamp(e.get("ground",e.at),field.models.ELEMENTS[code],power)
 	for id in flights.keys():
-		if flights[id].due<=sim.tick: flights.erase(id)
+		var shot=flights[id]
+		if shot.due<=sim.tick: flights.erase(id)
+		elif shot.code=="H84" and sim.tick-shot.tick<2:
+			_lamp(shot.start,FIRE,2.4 if sim.tick==shot.tick else 1.16)
 	for entry in field.models.windups:
 		var m=entry.player
 		if m.current_animation!="Attack": continue
@@ -92,13 +95,14 @@ func sync(board):
 		if not entry.has("release_pin") or entry.release_pin[0]<0: continue
 		var p=field.models.pin_position(entry,"release_pin",Vector3.ZERO)
 		charges.append({item=entry,point=p,amount=level,code=entry.code})
-		_lamp(p,field.models.ELEMENTS[entry.code],level*1.38)
+		_lamp(p,field.models.ELEMENTS[entry.code],level*(.34 if entry.code=="E11" else 1.38))
 	for i in range(budget,lights.size()): lights[i].hide()
 	queue_redraw()
 
 func track(shot,s):
 	if not flights.has(s.id) or flights[s.id].tick!=shot.fired:
-		flights[s.id]={start=_source(s,shot.start),target=shot.b,tick=shot.fired,due=shot.due,storm=s.u.id=="O15"}
+		var source=field.models.launch(s,shot.start) if s.u.id in ["U25","H84"] else [_source(s,shot.start),Vector3.ZERO]
+		flights[s.id]={start=source[0],axis=source[1],target=shot.b,tick=shot.fired,due=shot.due,code=s.u.id}
 
 func _glow(p,r,c,a):
 	draw_texture_rect(host.halo,Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2.),false,Color(c,clampf(a,0.,1.)))
@@ -167,7 +171,91 @@ func _coil(e,center,age,a):
 		last=pt
 	_glow(last,7.*k,JADE,a)
 
+func _crystal(p,d,r,a):
+	var n=d.orthogonal()
+	var tip=p+d*r
+	var tail=p-d*r*.54
+	draw_primitive([tip,p+n*r*.34,tail,p-n*r*.34],[Color("70d6ff",a),Color("258ae7",a),Color("081e74",a),Color("d2feff",a)],[])
+	draw_line(tip,p-n*r*.34,Color("cdf8ff",a),1.1*k,true)
+	draw_line(tip,tail,Color("82e6ff",a*.87),k,true)
+
+func _ice_hit(p,t,seed_id,a,split):
+	var f=clampf(t/.34,0.,1.)
+	var rise=smoothstep(.0,.21,f)*(1.-smoothstep(.52,1.,f))
+	_glow(p,23.*k,Color("55bbff"),a*(1.-f))
+	if rise<.02: return
+	for j in (3 if split and not host.busy else 2):
+		var d=Vector2.UP.rotated((j-.72)*.8+sin(seed_id)*.29)
+		_crystal(p+d*(4.+f*12.)*k,d,(6.+j*3.)*k*rise,a)
+	for i in (3 if host.busy else 7):
+		var d=Vector2.from_angle(i*2.4+seed_id)
+		var x=p+d*k*sqrt(f)*(10.+i*3.)
+		draw_line(x,x+d*3.*k,Color(ICE,a*rise),k,true)
+
+func _smoke(p,axis,f,a):
+	for i in (3 if host.busy else 6):
+		var side=sin(i*8.33)
+		var q=p+(axis*(9.+i*4.)+axis.orthogonal()*side*14.+Vector2.UP*f*24.)*k*sqrt(f)
+		_glow(q,k*(9.+f*19.),Color("82776d" if i%2 else "493b3c"),a*.58*(1.-f))
+
+func _muzzle(p,d,t,a):
+	if t>=.25: return
+	var flash=a*(1.-smoothstep(.018,.116,t))
+	_smoke(p,d,t/.25,a)
+	if flash<=.01: return
+	_glow(p+d*9.*k,34.*k,FIRE,flash)
+	# Offset lobes and the powder sparks along the bore, never screen X.
+	var normal=d.orthogonal()
+	for j in (5 if host.busy else 10):
+		var f=j/10.
+		var x=p+k*(d*(7.+24.*f)+normal*sin(j*7.39+t*68.)*(3.+6.*f))
+		_glow(x,(15.-7.*f)*k,HONEY if j%3 else FIRE,flash*(1.-.46*f))
+		var v=d.rotated(.48*sin(7.81*j))
+		var y=p+v*(14.+t*235.+j*2.4)*k
+		draw_line(y-v*k*3.,y,Color(HONEY,flash*.87),1.2*k,true)
+	for i in 3:
+		var v=d.rotated((i-1)*.34)
+		var n=v.orthogonal()*k*3.9
+		var q=p+v*(33.-absf(i-1.)*12.+sin(t*74.+i)*7.)*k
+		draw_primitive([p,p.lerp(q,.38)+n,q,p.lerp(q,.25)-n],
+			[Color("ffe3a7",flash),Color(HONEY,flash*.61),Color(FIRE,0.),Color(HONEY,flash*.6)],[])
+
+func _round(shot,goal,f,a):
+	var start=shot.start
+	var control=start.lerp(goal,.36)+Vector3.UP*.58+shot.axis*.26
+	var p=start.lerp(control,f).lerp(control.lerp(goal,f),f)
+	var x=host._px(p)
+	var dir=host._px(start.lerp(control,f)).direction_to(host._px(control.lerp(goal,f)))
+	_glow(x,12.*k,FIRE,a*.74)
+	var normal=dir.orthogonal()*2.6*k
+	draw_primitive([x-dir*22.*k,x+normal,x-normal],[Color(FIRE,0.),Color(FIRE,.65*a),Color(HONEY,.83*a)],[])
+	draw_circle(x,4.6*k,Color("321d20",a),true,-1,true)
+	draw_arc(x,4.1*k,dir.angle()-1.04,dir.angle()+1.04,10,Color(FIRE,a*.86),k,true)
+	draw_circle(x+(dir-dir.orthogonal())*1.4*k,k*1.1,Color("d39566",a),true,-1,true)
+
+func _impact_round(e,p,t,a):
+	var f=clampf(t/.4,0.,1.)
+	_smoke(p,Vector2.UP,f,a)
+	_glow(p,42.*k,FIRE,a*(1.-f))
+	_glow(p,16.*k,HONEY,a*(1.-smoothstep(.04,.32,f)))
+	for q in e.extra_at: _glow(host._px(q),14.*k,FIRE,a*(1.-f))
+	for j in (7 if host.busy else 15):
+		var d=Vector2.from_angle(j*2.4+e.actor)
+		var x=p+d*(12.+j%7*5.)*k*sqrt(f)+Vector2.DOWN*(37.*f*f-33.*f)*k
+		if j%3==0: draw_circle(x,2.5*k*(1.-f),Color("503536",a))
+		else: draw_line(x,x-d*k*6.,Color(HONEY if j%2 else FIRE,a*(1.-f)),1.4*k,true)
+
 func _hit(e,age,p,a):
+	if e.weapon=="H84":
+		_impact_round(e,p,age,a)
+		return
+	if e.weapon=="U25":
+		_ice_hit(p,age,e.actor,a,not e.extra_at.is_empty())
+		for q in e.extra_at:
+			var end=host._px(q)
+			draw_line(p,end,Color(ICE,a*(1.-smoothstep(.0,.16,age))),1.6*k,true)
+			_ice_hit(end,age,e.target,a*.74,false)
+		return
 	if e.weapon=="O15":
 		var pulse=maxf(1.-age/.14,.8*(1.-absf(age-.159)/.059))
 		if pulse<=0.: return
@@ -208,7 +296,18 @@ func _draw():
 		var a=_gain(p,0)*e.amount
 		if a<.06: continue
 		var c=field.models.ELEMENTS[e.code]
+		if e.code=="E11":
+			_glow(p,7.*k,c,.35*a)
+			continue
 		_glow(p,14.*k,c,.8*a)
+		if e.code=="U25":
+			for j in 3:
+				var d=Vector2.from_angle(j*TAU/3.+tick*.22)
+				_crystal(p+d*11.*k,d,k*3.7,a)
+			continue
+		if e.code=="H84":
+			draw_circle(p,2.*k,Color(HONEY,a))
+			continue
 		if e.code=="O15":
 			var d=Vector2.from_angle(tick*.4)*11.*k
 			_bolt(p-d,p+d,sim.tick,a*.75,false)
@@ -217,11 +316,25 @@ func _draw():
 		var shot=flights[id]
 		var f=clampf((tick-shot.tick)/(shot.due-shot.tick),0.,1.)
 		var p=host._px(shot.start)
-		var q=host._px(field.models.socket(sim.soldiers[shot.target]))
+		var goal=field.models.socket(sim.soldiers[shot.target])
+		var q=host._px(goal)
+		if shot.code=="H84":
+			var d=p.direction_to(host._px(shot.start+shot.axis*.15))
+			_muzzle(p,d,(tick-shot.tick)*sim.dt,_gain(p,3))
 		var front=p.lerp(q,f)
 		var a=_gain(front,1)
 		if a<=0.: continue
-		if shot.storm:
+		if shot.code=="H84":
+			_round(shot,goal,f,a)
+		elif shot.code=="U25":
+			var d=p.direction_to(q)
+			var turn=host._px(shot.start+shot.axis*.23)-p
+			var offset=turn*4.*f*(1.-f)
+			front+=offset
+			draw_line(front-d*k*19.,front,Color(ICE,.42*a),2.4*k,true)
+			_glow(front,15.*k,ICE,.72*a)
+			_crystal(front,d,10.*k,a)
+		elif shot.code=="O15":
 			_bolt(p,front,id+floori(tick*.5),a*.86,false)
 			_glow(front,9.*k,ICE,a)
 		else: _threads(p,q,(tick-shot.due)*sim.dt,f,a,id)

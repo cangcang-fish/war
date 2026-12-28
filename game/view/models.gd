@@ -91,11 +91,73 @@ var missing={}
 var tints=[]
 const WeaponSurface=preload("res://view/weapon_surface.gdshader")
 const CrystalMask=preload("res://view/O15_CoreMask.png")
-const ELEMENTS={"O84":Color("ff782b"),"O15":Color("839aff"),"U84":Color("2df5ca")}
+const FrostMask=preload("res://view/U25_CoreMask.png")
+const PARTS={"Greataxe":1,"StormStaff":2,"ColdFlame":3,"Longbow":4,"IceCrystal":5,"Barrel":6}
+const ELEMENTS={"E11":Color("5bd8a4"),"U25":Color("76dfff"),"H84":Color("ff852a"),"O84":Color("ff782b"),"O15":Color("839aff"),"U84":Color("2df5ca")}
 var surfaces={}
 var charging=[]
 var windups=[]
 var swings=[]
+
+# The v10 bow has no built-in projectile. A single shared mesh follows
+# Nock and Bow in display poses; only the volley batch draws flying arrows.
+var shaft_mesh:ArrayMesh
+
+func _shaft()->ArrayMesh:
+	if shaft_mesh: return shaft_mesh
+	var st=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for band in [[0.,.15,.025,.025,"b7cdb3"],[.15,.96,.014,.014,"bf8144"],[.96,1.047,.034,0.,"83b6bd"]]:
+		st.set_color(Color(band[4]))
+		for j in 5:
+			var a=Vector3(0,cos(TAU*j/5.),sin(TAU*j/5.))
+			var b=Vector3(0,cos(TAU*(j+1)/5.),sin(TAU*(j+1)/5.))
+			var v=Vector3.RIGHT*band[0]
+			var w=Vector3.RIGHT*band[1]
+			for pos in [v+a*band[2],w+a*band[3],v+b*band[2],v+b*band[2],w+a*band[3],w+b*band[3]]:
+				st.add_vertex(pos)
+	st.generate_normals()
+	shaft_mesh=st.commit()
+	var mat=StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo=true
+	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+	mat.roughness=.83
+	shaft_mesh.surface_set_material(0,mat)
+	return shaft_mesh
+
+func _arrow_pose(item,time):
+	var arrow=item.arrow
+	arrow.visible=time<item.meta.hit and time>=.065
+	if not arrow.visible: return
+	var nock=pin_position(item,"release_pin",Vector3.ZERO)
+	var rest=pin_position(item,"rest_pin",nock)
+	var d=nock.direction_to(rest)
+	if d.length_squared()<.5:
+		arrow.hide()
+		return
+	var size=item.node.global_basis.x.length()
+	arrow.global_transform=Transform3D(Basis(Quaternion(Vector3.RIGHT,d)).scaled(Vector3.ONE*size),nock)
+
+# Sample the exact release pose once even if several simulation steps
+# elapsed in one display frame. Keep the current visible pose intact.
+func launch(s,origin:Vector2):
+	var fallback=Vector3(origin.x,.14,origin.y)
+	var dir=Vector3(s.facing.x,0.,s.facing.y)
+	var item=used.get(s.id)
+	if not item or not item.has("release_pin") or item.release_pin[0]<0:
+		return [fallback,dir]
+	var player=item.player
+	if player.current_animation!="Attack": return [fallback,dir]
+	var saved=player.current_animation_position
+	if saved!=item.meta.hit: player.seek(item.meta.hit,true)
+	var tip=pin_position(item,"release_pin",fallback)
+	var axis=item.meta.pins.release.direction
+	var bone=item.rig.global_transform*item.rig.get_bone_global_pose(item.release_pin[0])
+	dir=(bone.basis*Vector3(axis[0],axis[1],axis[2])).normalized()
+	tip+=Vector3(origin.x-item.node.position.x,0.,origin.y-item.node.position.z)
+	if s.u.id=="E11": tip+=dir*1.047*item.node.global_basis.x.length()
+	if saved!=item.meta.hit: player.seek(saved,true)
+	return [tip,dir]
 
 func attach_weapon(item):
 	var sk=item.node.find_child("Skeleton3D",true,false) as Skeleton3D
@@ -110,18 +172,27 @@ func attach_weapon(item):
 			idx=sk.find_bone(pin.bone)
 			offset=Vector3(pin.offset[0],pin.offset[1],pin.offset[2])
 		item[key+"_pin"]=[idx,offset]
+	if item.code=="E11":
+		var rest=item.meta.pins.arrow_rest
+		var a=rest.offset
+		item.rest_pin=[sk.find_bone(rest.bone),Vector3(a[0],a[1],a[2])]
+		item.arrow=MeshInstance3D.new()
+		item.arrow.mesh=_shaft()
+		item.arrow.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		item.arrow.hide()
+		item.node.add_child(item.arrow)
 	for mesh in item.meshes:
 		var base=mesh.get_active_material(0)
 		if not base is BaseMaterial3D: continue
 		var part=mesh.name
-		var role=1 if part.ends_with("_Greataxe") else (2 if part.ends_with("_StormStaff") else (3 if part.ends_with("_ColdFlame") else 0))
+		var role=PARTS.get(part.get_slice("_",1),0)
 		var key=item.code+str(role)
 		if not surfaces.has(key):
 			var mat=ShaderMaterial.new()
 			mat.shader=WeaponSurface
 			mat.set_shader_parameter("albedo_map",base.albedo_texture)
 			mat.set_shader_parameter("mr_map",base.roughness_texture if base.roughness_texture else base.metallic_texture)
-			mat.set_shader_parameter("mask_map",CrystalMask)
+			mat.set_shader_parameter("mask_map",FrostMask if role==5 else CrystalMask)
 			mat.set_shader_parameter("element",ELEMENTS[item.code])
 			mat.set_shader_parameter("part",role)
 			surfaces[key]=mat
@@ -281,6 +352,9 @@ func draw_model(id,code,position_3d,heading,clip,time,scale_factor=1.0):
 	var player=item.player
 	if player.current_animation!=clip: player.play(clip)
 	player.seek(time,true)
+	if item.has("arrow"):
+		if clip=="Attack": _arrow_pose(item,time)
+		else: item.arrow.hide()
 	return true
 
 func begin_sample(count:int):
@@ -292,7 +366,9 @@ func begin_sample(count:int):
 func between_steps(contacts:MultiMesh):
 	for item in swings:
 		if item.player.current_animation=="Attack":
-			item.player.seek(item.sample_time+item.sample_step*alpha,true)
+			var time=item.sample_time+item.sample_step*alpha
+			item.player.seek(time,true)
+			if item.has("arrow"): _arrow_pose(item,time)
 	for walk in walkers:
 		walk.present(alpha,pose_interval)
 		walk.move_contact(contacts)
@@ -363,6 +439,7 @@ func pose(s,sim,after=0.0,live_view=false):
 				march=false
 		walk.observe(s,sim.tick,sim.dt,march)
 		if march:
+			if item.has("arrow"): item.arrow.hide()
 			if item.player.current_animation!="Move": item.player.play("Move")
 			walk.present(alpha,pose_interval)
 			walkers.append(walk)

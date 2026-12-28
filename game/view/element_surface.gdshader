@@ -86,6 +86,46 @@ void fragment(){
 		rgb=mix(vec3(.009,.12,.25),vec3(.29,.84,.97),mist*mist);
 		rgb+=vec3(.38,.91,1.)*(veins+band*.69+disk_a*.62+ray*disk_a*.8);
 		op=disk_a*.95+veins*.77+band*.46;
+	}else if(family==4){
+		float field=fb(g*14.-t*31.);
+		float pulse=bell(r-.65*smoothstep(.04,.42,t)+.1*field,22.);
+		float web=bell(field-.49,36.)*disk(r,.35,.48);
+		rgb=vec3(.14,.49,1.)+vec3(.34,.54,.55)*web;
+		op=.49*web+.47*pulse+.38*disk(r,.01,.85);
+	}else if(family==5){
+		float growth=smoothstep(.0,.47,t);
+		float veins=fb(g*21.+vec2(0.,t*7.));
+		float vine=bell(r-.86*growth+.075*sin(theta*8.+t*4.)+.1*veins,39.);
+		float roots=bell(veins-.51,48.)*disk(r,.5*growth,.46);
+		rgb=mix(vec3(.025,.09,.026),vec3(.61,1.,.14),roots+vine);
+		op=.68*disk(r,.56*growth,.36)+.8*vine;
+	}else if(family==6){
+		float u=smoothstep(.12,.52,t);
+		float heat=fb(18.*g-t*13.);
+		float edge=bell(r-u*.83+.19*(heat-.43),17.);
+		float cracks=bell(heat-.5,43.)*disk(r,.46,.46);
+		rgb=ember(.12+.97*cracks+.75*edge+.62*(1.-u));
+		op=u*(.37*disk(r,.36,.53)+edge*.63+cracks*.85);
+	}else if(family==7||family==10){
+		float soul=family==10?1.:0.;
+		vec2 z=p+vec2(0.,mix(.46,.68+.27*smoothstep(.03,.6,t),soul)*lift);
+		float v=length(z);
+		float ang=atan(z.y,z.x+.001);
+		float fog=fb(z*19.-t*16.);
+		float band=bell(v-.69+.035*sin(ang*9.+t*5.),45.);
+		float sigil=bell(v-.58,79.)*smoothstep(.32,.68,cos(ang*22.+t*6.));
+		vec3 tint=mix(vec3(.66,.21,1.),vec3(.04,.97,.78),soul);
+		rgb=mix(vec3(.042,.02,.14),tint,(.4*fog+band+sigil)*.9);
+		op=(.56+.4*fog)*disk(v,.28,.63)+.8*(band+sigil);
+	}else if(family==8){
+		// The local x axis runs from the clipped start to the clipped end.
+		float along=UV.x;
+		float width=abs(UV.y-.53);
+		float burn=fb(vec2(along*59.,UV.y*17.+t*47.));
+		float lead=1.-smoothstep(smoothstep(0.,.54,t),smoothstep(0.,.54,t)+.04,along);
+		float flame=(1.-smoothstep(.01,.22+.23*burn,width))*(.14+1.28*burn);
+		rgb=ember(flame+.26*burn);
+		op=lead*flame*.73;
 	}else{
 		vec2 q=p+vec2(0.,(.85+t*.37)*lift);
 		float size=.41*smoothstep(-.06,.26,t)*(1.-smoothstep(.76,.995,t));

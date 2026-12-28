@@ -2,7 +2,7 @@ extends Node2D
 # The simulation supplies immutable impacts. Reproject them after camera
 # motion and drive both the shader and foreground from the battle clock.
 const SURFACE=preload("res://view/element_surface.gdshader")
-const KINDS={"M01":1,"M02":2,"M03":3,"M09":9}
+const KINDS={"M01":1,"M02":2,"M03":3,"M09":9,"M04":4,"M05":5,"M06":6,"M07":7,"M08":8,"M10":10}
 const LIMIT=4
 const DURATION=.70
 static var noise_tile:Texture2D
@@ -65,13 +65,21 @@ func present(board,enabled,extra):
 		var t=((board.tick-e.tick)*board.dt+extra)/DURATION
 		if t>=1. or casts.size()>=LIMIT: break
 		if t<=0. or not KINDS.has(e.code) or e.positions.is_empty(): continue
-		var at=e.positions[0] if e.code=="M03" else e.point
+		var at=e.positions[0] if e.code in ["M03","M04","M07","M10"] else e.point
 		if field.camera.is_position_behind(field.world(at,0.)): continue
 		var p=_screen(at)
 		var pixel=_screen(at+Vector2(.1,0.)).distance_to(p)
 		var k=clampf(pixel/15.,.68,1.78)
 		var rect=Rect2(p-Vector2(220.,277.)*k,Vector2(440.,455.)*k)
-		if not visible_rect.intersects(rect): continue
+		var angle=0.
+		# Godot orthogonal() gives the local negative Y in the rotated plane.
+		if e.code=="M08":
+			var line=_screen(e.tip)-p
+			if line.length_squared()<1.: continue
+			angle=line.angle()
+			rect=Rect2(p+line.normalized().orthogonal()*51.*k,Vector2(line.length(),96.*k))
+		elif not visible_rect.intersects(rect):
+			continue
 		# Fade overlapping casts first. Distant concurrent spells keep
 		# their contrast even when both players cast in one step.
 		var gain=1.
@@ -80,6 +88,7 @@ func present(board,enabled,extra):
 		var tilt=clampf(_screen(at+Vector2(0.,.1)).distance_to(p)/maxf(pixel,.001),.45,.89)
 		var rise=clampf((p.y-88.)/(k*(123. if e.code=="M09" else 198.)),.32,1.)
 		var plate=layers[casts.size()]
+		plate.rotation=angle
 		plate.position=rect.position
 		plate.size=rect.size
 		var mat=plate.material
@@ -110,6 +119,12 @@ func _draw():
 			"M03": strike(p,k,t,a)
 			"M02": blizzard(e,p,k,t,a)
 			"M09": bind_souls(e,p,k,t,a)
+			"M04": chain(e,k,t,a)
+			"M05": briars(e,p,k,t,a)
+			"M06": melt(e,p,k,t,a)
+			"M07": mute(e,p,k,t,a)
+			"M08": rend(e,k,t,a)
+			"M10": judgment(e,p,k,t,a)
 
 func _screen(point):
 	return field.project_ground(point)
@@ -380,3 +395,174 @@ func bind_souls(e,p,k,t,a):
 		var q=p.lerp(moon,u)+rad
 		_glow(q,6.*k,red,a*.61)
 		draw_line(q,q+Vector2(-rad.y,rad.x)*.019+Vector2.UP*3*k,Color(red,a*.82),1.65,true)
+
+# Each effect uses only the locked recipients or the clipped line provided
+# by the cast event. Secondary strokes are visual and never select targets.
+func chain(e,k,t,a):
+	var previous=Vector2.ZERO
+	for i in e.positions.size():
+		var local=t-i*.083
+		if local<0.: break
+		var q=_screen(e.positions[i])+Vector2.UP*13.*k
+		var pulse=1.-smoothstep(.07,.34,local)
+		var alpha=a*(.38+.62*pulse)
+		if i>0 and previous.distance_squared_to(q)>1.:
+			var path=lightning_path(previous,q,minf(11.*k,q.distance_to(previous)*.22),e.serial+i*5+floori(t*15.),4)
+			_line(path,Color("173fbd",alpha*.52),8.*k)
+			_line(path,Color("26cfff",alpha*.76),3.4*k)
+			_line(path,Color("dcfcff",alpha),1.32*k)
+			if not compact:
+				var spur=path[7]+(q-previous).orthogonal()*.38
+				_line(lightning_path(path[7],spur,3.*k,i,3),Color("8aeaff",a*pulse),k)
+		for j in 2:
+			var v=Vector2.from_angle(PI*j+local*6.)*k*(13.+8.*pulse)
+			_line(lightning_path(q+v,q,5.*k,i+j*9,3),Color("8cd5ff",alpha),1.2*k)
+		gleam(q,(7.+10.*pulse)*k,Color("37baff"),alpha)
+		previous=q
+
+func briars(e,p,k,t,a):
+	var leaf=Color("bafe7a")
+	for i in e.positions.size():
+		var q=_screen(e.positions[i])
+		var u=smoothstep(.02+i*.017,.49+i*.017,t)
+		if u<.03: continue
+		var root=p.lerp(q,.43)
+		var tendril=PackedVector2Array([root])
+		for h in 12:
+			var f=h/11.*u
+			tendril.append(root.lerp(q,f)+Vector2.from_angle(f*8.+i)*7.*k*sin(f*PI))
+		_line(tendril,Color("102618",a),4.*k)
+		_line(tendril,Color("83c842",a),1.3*k)
+		for side in [-1,1]:
+			var pts=PackedVector2Array()
+			for j in 15:
+				var h=u*j/14.
+				var d=cos(h*4.8+i*.77)
+				var x=q+Vector2(side*(14.-h*5.+3.6*d),-(33.+6.*d)*h+sin(h*7.+i)*4.)*k
+				pts.append(x)
+				if j in [5,10,14]:
+					var tip=x+Vector2(side*(7.+3.*d),-7.)*k*u
+					draw_primitive([x-Vector2.UP*3.*k,x+Vector2.UP*3.*k,tip],[Color("305622",a),Color("88cd42",a),Color(leaf,a)],[])
+			strip(pts,2.95*k,Color("0d2916"),a)
+			strip(pts,1.95*k,Color("518531"),a)
+			_line(pts,Color(leaf,a*.82),1.1*k)
+			_glow(pts[-1],9.*k,leaf,a*.78)
+
+func melt(e,p,k,t,a):
+	var amber=Color("ffba43")
+	var fire=Color("ff4710")
+	var f=smoothstep(.01,.24,t)
+	if f<1.:
+		var d=Vector2(-.48,-1.).normalized()
+		var x=p+d*159.*k*(1.-f)
+		_glow(x,39.*k,fire,a)
+		strip(PackedVector2Array([x+d*90.*k,x+d*16.*k,x]),10.*k,amber,a)
+		draw_circle(x,10.*k,Color("702422",a))
+		draw_arc(x,10.*k,t*11.,t*11.+4.9,19,Color(amber,a),2.8*k,true)
+	var u=smoothstep(.18,.53,t)
+	if u<.02: return
+	for i in e.positions.size():
+		var x=_screen(e.positions[i])+Vector2.UP*14.*k
+		var d=Vector2.from_angle(i*2.4)*k
+		var crack=lightning_path(x-d*11.,x+d*11.,6.*k,i+7,3)
+		_line(crack,Color("4a1512",a*u),5.*k)
+		_line(crack,Color(amber,a*u),1.65*k)
+		_glow(x,24.*k,fire,a*u*.8)
+		for j in (2 if compact else 5):
+			var v=d.rotated(j*1.24)
+			var tip=x+(v*(18.+j*3.)+Vector2.UP*k*(32.+j*4.)*(1.-t))*u
+			var n=v.rotated(7.*t)*6.2*u
+			draw_primitive([tip+n,tip+n.orthogonal()*.8,tip-n],[Color(amber,a),Color("4e393d",a),Color("a7998d",a)],[])
+			draw_line(tip+n,tip-n,Color(fire,a),k,true)
+
+func mute(e,p,k,t,a):
+	var violet=Color("bd7aff")
+	var cut=smoothstep(.25,.45,t)
+	var width=k*(49.+10.*sin(t*PI))
+	var center=p+Vector2.UP*46.*k*lift
+	for j in 2:
+		var ring=arc_points(center,Vector2(1.,.78)*width,t*3.+j*PI,2.75,-.44)
+		strip(ring,3.6*k,Color("30134e"),a)
+		_line(ring,Color(violet,a),1.2*k)
+	for j in range(-2,3):
+		var x=center+Vector2(11.*j,0.)*k
+		for side in [-1,1]:
+			var b=x+Vector2(0.,side*(38.-absf(j)*4.))*k
+			var snap=x+Vector2(cut*side*11.,side*cut*30.-j*6.)*k
+			_line([b,b.lerp(snap,.51)+Vector2(sin(t*39.+j)*cut*4.,0)*k,snap],Color("ebceff",a*(1.-.63*cut)),1.5*k)
+			_glow(snap,7.*k,violet,a*cut)
+	var d=Vector2(.87,-.52)*82.*k
+	if cut>.0:
+		var slice=PackedVector2Array([center-d,center-d*.12,center+d*cut])
+		strip(slice,5.6*k,violet,a)
+		_line(slice,Color("ffdcff",a),1.5*k)
+		gleam(slice[-1],13.*k,violet,a)
+	for i in e.positions.size():
+		var q=_screen(e.positions[i])+Vector2.UP*21.*k
+		var r=6.8*k*smoothstep(.1,.31,t)
+		if r<1.: continue
+		draw_arc(q,r,0.,TAU,20,Color("301342",a),3.1*k,true)
+		draw_arc(q,r,0.,TAU,20,Color(violet,a),1.15*k,true)
+		draw_line(q-Vector2(.9,-.68)*r*cut,q+Vector2(.9,-.68)*r*cut,Color("ffe1ff",a),1.9*k,true)
+
+func rend(e,k,t,a):
+	var p=_screen(e.point)
+	var q=_screen(e.tip)
+	if p.distance_squared_to(q)<1.: return
+	var u=smoothstep(0.,.54,t)
+	var n=p.direction_to(q).orthogonal()
+	var count=clampi(ceili(p.distance_to(q)/(9.*k)),3,62)
+	var fissure=PackedVector2Array([p])
+	for j in range(1,count+1):
+		var f=float(j)/count
+		if f>u: break
+		var pos=_screen(e.point.lerp(e.tip,f))+n*(4.*sin(j*27.+e.serial)*k*sin(f*PI))
+		fissure.append(pos)
+		var h=sin(PI*clampf((t-f*.4)*1.56,0.,1.))
+		if h<.03: continue
+		var tip=pos+Vector2(12.*sin(j+t*9.),-32.-15.*cos(j*2.1)-10.*sin(17.*t+j))*h*k
+		draw_primitive([pos-Vector2(9.,1.)*k,tip,pos+Vector2(9.,1.)*k],[Color("ed3b0a",a),Color("ffbe45",a*.34),Color("ff6812",a)],[])
+		draw_line(pos,pos.lerp(tip,.55),Color("ffde68",a),2.1*k,true)
+		if j%3==0:
+			var spark=tip+Vector2(7.*cos(j),-14.*sin(5.*t+j))*k
+			_glow(spark,6.*k,Color("ff8320"),a)
+			draw_line(spark,spark+Vector2.UP*4.*k,Color("ffdf83",a),1.3*k,true)
+		if j%2==0:
+			var v=n*(19.+j%4*4.)*k*signf(cos(j))
+			_line(lightning_path(pos,pos+v,5.*k,j,3),Color("ff5f12",a*.8),1.3*k)
+	if fissure.size()<2: return
+	_line(fissure,Color("2a101b",a*.91),10.*k)
+	_line(fissure,Color("ff5413",a),5.*k)
+	_line(fissure,Color("ffe271",a),1.6*k)
+	gleam(fissure[-1],18.*k,Color("ff9436"),a*(1.-smoothstep(.55,.83,t)))
+
+func judgment(e,p,k,t,a):
+	var gold=Color("ffde82")
+	var jade=Color("40ffdc")
+	var center=p+Vector2.UP*(68.+27.*smoothstep(.03,.6,t))*k*lift
+	var bar=Vector2(49.,sin(t*TAU)*9.)*k
+	var arms=[center-bar,center+bar]
+	_line([center+Vector2.DOWN*32.*k,center-Vector2.DOWN*17.*k],Color("35203d",a),7.*k)
+	_line([center+Vector2.DOWN*32.*k,center-Vector2.DOWN*17.*k],Color(gold,a),2.7*k)
+	_line(arms,Color("3c2035",a),6.*k)
+	_line(arms,Color(gold,a),2.7*k)
+	for i in e.positions.size():
+		var q=_screen(e.positions[i])
+		var u=smoothstep(.03+.018*(i%6),.77+.02*(i%5),t)
+		var end=arms[i%2]+Vector2.DOWN*24.*k
+		var curve=q.lerp(end,.48)+Vector2(37.*sin(i*6.8+t*4.),-12.)*k
+		var pts=PackedVector2Array()
+		for j in 14:
+			var f=lerpf(maxf(0.,u-.31),u,j/13.)
+			pts.append(q.lerp(curve,f).lerp(curve.lerp(end,f),f))
+		var ring=arc_points(q,Vector2(14.,14.*squash)*k,t*4.,5.73,0.)
+		_line(ring,Color(jade,a*(1.-u)),1.5*k)
+		strip(pts,k*2.6,Color("0dc1b1"),a*.85)
+		gleam(pts[-1],6.*k,jade,a)
+	for arm in arms:
+		var pan=arm+Vector2.DOWN*25.*k
+		_line([pan-Vector2.RIGHT*14.*k,arm,pan+Vector2.RIGHT*14.*k],Color(gold,a),1.2*k)
+		var bowl=arc_points(pan,Vector2(15.,8.)*k,0.,PI,0.)
+		strip(bowl,3.8*k,gold,a)
+		_glow(pan,20.*k,jade,a)
+	gleam(center+Vector2.UP*15.*k,13.*k,gold,a)

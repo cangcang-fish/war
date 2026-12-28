@@ -128,11 +128,11 @@ func sync(board,after):
 		for shot in sim.shots:
 			var caster=sim.soldiers[shot.a]
 			var route=caster.u.route
-			if caster.u.id in ["O15","U84"]:
+			if caster.u.id in ["O15","U84","U25","H84"]:
 				weapons.track(shot,caster)
 				continue
 			if route in arrows.ROUTES:
-				arrows.sample(shot,sim.tick)
+				arrows.sample(shot,sim.tick,field,caster)
 				continue
 			var key=Vector3i(shot.a,shot.b,shot.fired)
 			if caster.airborne or sim.soldiers[shot.b].airborne:

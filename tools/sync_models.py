@@ -66,6 +66,9 @@ def discover():
         code = match[1].upper() if match else entry['id']
         if entry and code!=entry.get('id'): raise ValueError(f'Mismatched id in {path}')
         rel = path.relative_to(ART).as_posix()
+        # v10 H11 is still a candidate. Only sync the three approved rigs.
+        if path.parent.parent.name=='武器试样_v10' and code not in ('E11','U25','H84'):
+            continue
         rev = revision(rel)
         # A published collection has priority over an older stand-alone preview.
         options[code].append(((rev, '全兵种' in rel, path.stat().st_mtime_ns),path))
@@ -159,7 +162,7 @@ def main():
                  'yaw':overrides.get(code,{}).get('yaw',meta.get('yaw',19 if code[:2]=='H8' else 0))}
             if not 0<rec['scale']<=100 or not 0<rec['height']<=1000 or not math.isfinite(rec['yaw']):
                 raise ValueError(f'{code}: invalid dimensions or orientation')
-            anchor_file={'武器试样_v8':'revised.json','武器试样_v9':'anchors.json'}.get(path.parent.parent.name)
+            anchor_file={'武器试样_v8':'revised.json','武器试样_v9':'anchors.json','武器试样_v10':'anchors.json'}.get(path.parent.parent.name)
             if anchor_file:
                 rec['pins']=read(path.parent.parent/anchor_file)[code]
             manifest[code]=rec
