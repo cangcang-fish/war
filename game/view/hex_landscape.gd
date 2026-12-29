@@ -247,10 +247,11 @@ func _basin():
 				water.quad(s,s+u*.44,t+v*.44,t,Color(.963,1.,0.))
 		match c.kind:
 			"mountain":
-				scenery.peak(_xz(p),23.,29.+scenery.r()*10.,scenery.r()<.36)
+				var relief=_relief(_xz(p))
+				scenery.peak(_xz(p),23.,(29.+scenery.r()*10.)*relief,scenery.r()<.36)
 				for j in 5:
 					var k=_xz(p)+scenery.dir(j*1.257+.65)*(14.+scenery.r()*4.)
-					scenery.peak(k,7.+scenery.r()*6.,11.+scenery.r()*11.,false)
+					scenery.peak(k,7.+scenery.r()*6.,(11.+scenery.r()*11.)*relief,false)
 					_sapling(scenery,k+Vector2(1.,5.),9.,Color("315643"),scenery.oak)
 			"volcano": _volcano(_xz(p))
 	_layer(water,_sea,"SeaAndChannels").cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -576,6 +577,13 @@ func _sapling(art,p:Vector2,h:float,leaf:Color,bark:Color):
 	art.b.cone(p,h*.46,h*.248,h*.125,h*.29,leaf,6,.32)
 	art.b.cone(p,h*.654,h*.163,0.,h*.4,leaf.lightened(.075),6,.21)
 
+# The camera looks north. Preserve the skyline away from castle approaches.
+func _relief(at:Vector2)->float:
+	for city in _points:
+		var d=at-city
+		if d.y>=-12. and d.y<62. and absf(d.x)<42.: return .70
+	return .90
+
 func _woods(art,c,p:Vector2,kind:int,ruled:bool):
 	var a=art.r()*TAU
 	var leaf=[[Color("225641"),Color("416835"),Color("446830"),Color("226448")],
@@ -585,7 +593,7 @@ func _woods(art,c,p:Vector2,kind:int,ruled:bool):
 	for i in 18:
 		var q=p+art.dir(a+i*2.4)*sqrt((i+.3)/18.)*21.
 		if not _free(c,q): continue
-		var h=11.+art.r()*13.+maxf(0.,(12.-q.distance_to(p))*.52)
+		var h=(11.+art.r()*13.+maxf(0.,(12.-q.distance_to(p))*.22))*_relief(q)
 		var col=art.pick(leaf)
 		if ruled and kind in [1,2] and i%(4 if kind==1 else 2)==0: art.deadwood(q,h*.059)
 		elif i%4==0:
@@ -611,10 +619,10 @@ func _fringe(art,c,p:Vector2,kind:int):
 			var q=p+dir*(13.+art.r()*7.)+dir.orthogonal()*((j+art.r())/n-.5)*20.
 			if not _free(c,q): continue
 			if other.kind=="mountain" and j==0:
-				art.peak(q,6.+art.r()*4.,9.+art.r()*7.)
+				art.peak(q,6.+art.r()*4.,(9.+art.r()*7.)*.8)
 			else:
 				var foliage=WOOD[kind].lerp(Color("203932"),.18+art.r()*.34)
-				_sapling(art,q,7.+art.r()*10.,foliage,art.oak)
+				_sapling(art,q,(7.+art.r()*10.)*.8,foliage,art.oak)
 
 func _clearing(art,c,p:Vector2,kind:int,ruled:bool):
 	var angle=art.r()*TAU

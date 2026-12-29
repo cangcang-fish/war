@@ -38,6 +38,7 @@ var new_preset=default_preset
 var map_view
 var turn_watch
 var continue_order=false
+const HEX_BAR_Y=818
 var map_camera={}
 var map_status
 var map_costs
@@ -201,7 +202,7 @@ func verify_package():
 func open_atlas():
 	if b.dragging or aiming(): return
 	if mode=="battle": hand_index=battle_hand.offset
-	if mode=="map": map_offset=map_hand.offset
+	if mode=="map" and is_instance_valid(map_hand): map_offset=map_hand.offset
 	return_mode=mode
 	mode="atlas"
 	var catalog=b.db if return_mode=="battle" else w.db
@@ -344,9 +345,9 @@ func switch_presentation(watching):
 	if not watching:
 		for k in labels: update_tag(k,b.slots.get(k),{})
 
-func bars():
-	for pos in [0,678]:
-		var band=ui.art("head" if pos==0 else "foot",0,pos,1440,72 if pos==0 else 222)
+func bars(bottom=678):
+	for pos in [0,bottom]:
+		var band=ui.art("head" if pos==0 else "foot",0,pos,1440,72 if pos==0 else 900-bottom)
 		band.name="Top" if pos==0 else "Bottom"
 	resize_bars()
 
@@ -357,8 +358,8 @@ func resize_bars():
 		if band:
 			band.position.x=-margin.x
 			band.size.x=1440+2*margin.x
-			band.position.y=-margin.y if key=="Top" else 678
-			band.size.y=(72 if key=="Top" else 222)+margin.y
+			if key=="Top": band.position.y=-margin.y
+			band.size.y=(72 if key=="Top" else 900-band.position.y)+margin.y
 
 func battle_header():
 	var title="演武场" if training else w.engagement_name()
@@ -1092,7 +1093,7 @@ func finish():
 	proceed()
 	if mode=="map" and is_instance_valid(map_view):
 		map_view.begin_transfer(id,previous)
-		if reward!="": map_hand.flash(reward)
+		if reward!="" and is_instance_valid(map_hand): map_hand.flash(reward)
 
 func menu():
 	turn_watch=null
@@ -1405,7 +1406,7 @@ func map_ui():
 		if own: own_city(c,p)
 		else: attack_panel(c)
 	if purchase!="":
-		map_hand.flash(purchase)
+		if is_instance_valid(map_hand): map_hand.flash(purchase)
 		purchase=""
 		purchase_cost=0
 	var warning=w.last_save_error if w.last_save_error!="" else notice_text
@@ -1495,8 +1496,8 @@ func map_footer(p):
 	if p.army.size()>4: ui.label(("另有 %d 团  ·  布阵查看" if not w.hex.is_empty() else "另有 %d 团  ·  整备查看")%(p.army.size()-4),137,868,248,24,13,MUTED)
 	ui.rect(404,698,1,179,Color("4c647b"),Color.TRANSPARENT,0)
 	if not w.hex.is_empty():
-		var count=w.cards(p)+p.spells.size()
-		for amount in p.promotions.values(): count+=amount
+		var count=hex_card_count(p)
+		ui.action("收起手牌  ▼",837,681,136,31,hex_toggle_hand,"plain","",15)
 		ui.label("手牌 %d · 布阵时使用"%count,417,685,175,25,14,MUTED)
 		map_hand=ui.place(preload("view/hex_hand.gd").new(),437,715,536,172)
 		map_hand.populate(self,p,map_offset)
@@ -1534,10 +1535,9 @@ func toggle_king():
 
 func locate_king():
 	if not w.hex.is_empty():
-		close_panel()
 		map_view.center_cell(w.parties[w.player].king_hex)
-		map_view.plan(true)
-		map_ui()
+		map_view.plan(true,false)
+		close_panel()
 		return
 	close_panel()
 	map_view.center_on(w.parties[w.player].king)
@@ -2359,19 +2359,23 @@ func confirm_turn():
 func hex_ui():
 	var reuse=is_instance_valid(map_view) and map_view is HexMap and map_view.get_parent()==ui.panel and map_view.w==w
 	if is_instance_valid(map_hand): map_offset=map_hand.offset
+	map_hand=null
+	var bottom=678 if map_camera.get("hand_open",false) else HEX_BAR_Y
 	if reuse: ui.clean(map_view)
 	else:
 		ui.clean()
-		map_view=ui.place(HexMap.new(),-ui.panel.position.x,72,1440+2*ui.panel.position.x,606)
+		map_view=ui.place(HexMap.new(),-ui.panel.position.x,72,1440+2*ui.panel.position.x,HEX_BAR_Y-72)
 	map_panel=null
 	hover_panel=null
 	siege=false
 	hex_before=w.checkpoint()
 	var p=w.parties[w.player]
+	map_view.size.y=bottom-72
 	map_view.bind(self)
-	bars()
+	bars(bottom)
 	map_header(p)
-	map_footer(p)
+	if bottom==HEX_BAR_Y: hex_compact(p)
+	else: map_footer(p)
 	var district=w.map_snapshot.cells[p.king_hex].district
 	var count=0
 	for i in 3:
@@ -2402,7 +2406,7 @@ func hex_ui():
 					ui.action(hex_title(a)+"   →   "+w.cities[a.target].name+"    第 %d 轮抵达"%w.Raids.eta(w,a),985,91,433,44,hex_track.bind(a.id),"danger","swords",16)
 					break
 	if purchase!="":
-		map_hand.flash(purchase)
+		if is_instance_valid(map_hand): map_hand.flash(purchase)
 		purchase=""
 		purchase_cost=0
 	var warning=w.last_save_error if w.last_save_error!="" else notice_text
@@ -2417,25 +2421,57 @@ func hex_ui():
 			tween.tween_callback(note.queue_free)
 	notice_text=""
 
-func hex_footer(p):
+func hex_card_count(p):
+	var count=w.cards(p)+p.spells.size()
+	for amount in p.promotions.values(): count+=amount
+	return count
+
+func hex_toggle_hand():
+	map_camera.hand_open=not map_camera.get("hand_open",false)
+	map_ui()
+
+func hex_compact(p):
+	var y=HEX_BAR_Y
+	ui.portrait(portraits,field.models,w.cfg.codes[w.player]+"K",19,y+11,46,61)
+	ui.text("随军 %d 团"%p.army.size(),78,y+9,112,32,17,HUD.SUN,0)
+	ui.label("军力 %d"%roundi(w.power(p.army)),78,y+40,112,30,16,ICE,0)
+	for i in mini(4,p.army.size()):
+		var g=p.army[i]
+		var x=192+i*54
+		var box=ui.portrait(portraits,field.models,g.code,x,y+13,45,55,null,Color("5d8199"))
+		box.mouse_filter=Control.MOUSE_FILTER_STOP
+		box.tooltip_text="%s  ·  %d 名  ·  生命 %d"%[w.db.units[g.code].name,g.hp.size(),Legion.health(g)]
+	ui.rect(417,y+15,1,54,Color("4c647b"),Color.TRANSPARENT,0)
+	ui.action("手牌  %d 张  ▲"%hex_card_count(p),437,y+18,189,48,hex_toggle_hand,"on","cards",17)
+	hex_footer(p,true)
+
+func hex_footer(p,compact=false):
 	if tab>=0 or menu_open: return
+	var y=HEX_BAR_Y+18 if compact else 711
 	if p.counter>=0:
-		ui.action("定位国王",1035,732,172,53,locate_king,"on","crown",18)
-		ui.action("放弃反攻",1222,732,174,53,hex_surrender,"danger","",17)
-		ui.label("反攻期间不能采购、扎营或改变目的地",1018,802,396,42,16,MUTED)
+		ui.action("定位国王",1035,y,172,51,locate_king,"on","crown",18)
+		ui.action("放弃反攻",1222,y,174,51,hex_surrender,"danger","",17)
+		ui.label("反攻期间不能采购、扎营或改变目的地",630 if compact else 1018,y+4 if compact else 802,396,42,16,MUTED)
 		return
-	var home=w.can_manage(p.king)
-	ui.action("定位国王",1035,711,173,51,locate_king,"on","crown",18)
-	if home:
-		ui.action("城内商店",1220,711,176,51,hex_trade,"plain","coin",17)
+	var x=739 if compact else 1035
+	var h=48 if compact else 51
+	ui.action("定位国王",x,y,153 if compact else 173,h,locate_king,"on","crown",17)
+	x=902 if compact else 1220
+	if w.can_manage(p.king):
+		ui.action("城内商店",x,y,176,h,hex_trade,"plain","coin",17)
 	else:
-		ui.action("扎营补给",1220,711,176,51,hex_panel.bind(6),"plain","",17,null,1).disabled=p.king>=0 or p.camped or p.ap<1
-	ui.action("军情  %d"%w.hex.armies.size(),1035,776,113,43,hex_panel.bind(7),"plain","",16)
-	ui.action("找敌王",1158,776,113,43,hex_rival,"plain","",16)
-	ui.action("全图",1281,776,115,43,map_view.overview,"plain","",16)
+		ui.action("扎营补给",x,y,176,h,hex_panel.bind(6),"plain","",17,null,1).disabled=p.king>=0 or p.camped or p.ap<1
+	x=1088 if compact else 1035
+	if not compact: y=776
+	var step=111 if compact else 123
+	ui.action("军情  %d"%w.hex.armies.size(),x,y,step-10,h if compact else 43,hex_panel.bind(7),"plain","",16)
+	ui.action("找敌王",x+step,y,step-10,h if compact else 43,hex_rival,"plain","",16)
+	ui.action("全图",x+2*step,y,step-8,h if compact else 43,map_view.overview,"plain","",16)
 	var hint_text="点击王冠规划路线" if not map_view.planning else "选择目的地  ·  右键取消"
+	if compact: hint_text="点王冠规划" if not map_view.planning else "右键取消"
 	if p.camped: hint_text="本轮已扎营"
-	ui.label(hint_text,1035,831,361,40,15,MUTED,1)
+	if compact: ui.label(hint_text,627,y+4,111,40,15,MUTED)
+	else: ui.label(hint_text,1035,831,361,40,15,MUTED)
 
 func hex_panel(index):
 	tab=index
@@ -2611,7 +2647,7 @@ func hex_dispatch():
 func hex_manual():
 	var box=side_frame("行军图例","",false)
 	var entries=[
-		["出发","每轮 %d 点行动力。点王冠或按 K 选王，绿圈内本轮可达。悬停查看路线总消耗。"%w.cfg.ap],
+		["出发","每轮 %d 点行动力。点王冠查看可达范围，按 K 保持倍率定位选王。悬停查看路线总消耗。"%w.cfg.ap],
 		["地形","平原、农田、桥和城门各 1 点。森林、丘陵、浅滩各 2 点。山脉、火山和深水不可走。"],
 		["接敌","点击目的地确认。进城只付路费，交叉双剑表示要战斗，跨轮行军不会自动开战。"],
 		["补给","野外扎营花 1 点和金币。驻城补兵只花金币。驻己城可购买手牌，布阵时使用。"],
@@ -2640,12 +2676,16 @@ func hex_confirm():
 		steps.append(k)
 		if k==w.parties[w.player].king_hex: break
 	mode="hex_move"
-	ui.clean(map_view)
-	bars()
-	ui.label("国王行军     ·     剩余 %d 点行动力"%w.parties[w.player].ap,20,9,1400,54,21,HUD.SUN)
-	ui.label("空格跳过行军动画",20,760,1400,46,18,MUTED)
+	hex_march_hud()
 	map_view.play_path(steps)
 	if not map_view.moving: hex_arrived()
+
+func hex_march_hud():
+	ui.clean(map_view)
+	map_view.size.y=HEX_BAR_Y-72
+	bars(HEX_BAR_Y)
+	ui.label("国王行军     ·     剩余 %d 点行动力"%w.parties[w.player].ap,20,9,1400,54,21,HUD.SUN)
+	ui.label("空格跳过行军动画",20,HEX_BAR_Y+18,1400,46,18,MUTED)
 
 func hex_arrived():
 	map_camera.plan=false
@@ -2665,13 +2705,14 @@ func hex_commit():
 func hex_backdrop():
 	if not is_instance_valid(map_view) or map_view.get_parent()!=ui.panel or not map_view is HexMap:
 		ui.clean()
-		map_view=ui.place(HexMap.new(),-ui.panel.position.x,72,1440+2*ui.panel.position.x,606)
+		map_view=ui.place(HexMap.new(),-ui.panel.position.x,72,1440+2*ui.panel.position.x,HEX_BAR_Y-72)
 	else: ui.clean(map_view)
+	map_view.size.y=HEX_BAR_Y-72
 	map_view.bind(self)
-	bars()
+	bars(HEX_BAR_Y)
 	var p=w.parties[w.player]
 	ui.label("第 %d 轮     ·     %s     ·     %d 座城池"%[w.cycle,w.cfg.races[w.player],w.lands(w.player).size()],20,9,1400,54,21,HUD.SUN)
-	ui.label(w.logbook[0] if w.logbook else "各国动向",20,710,1400,60,21,HUD.PALE)
+	ui.label(w.logbook[0] if w.logbook else "各国动向",20,HEX_BAR_Y+10,1400,60,21,HUD.PALE)
 
 func hex_continue():
 	if w.hex.pending.is_empty():

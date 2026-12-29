@@ -6,8 +6,13 @@ const Marks=preload("map_camera_marks.gd")
 const HUD=preload("hud.gd")
 const Grid=preload("../core/map/hex_grid.gd")
 const Raids=preload("../core/map/hex_raids.gd")
-const SLOPE=.6156614753 # sin(38 degrees), same tilt as the orthographic camera
-const NEAR_ZOOM=3.25
+const DEFAULT_ZOOM=2.4
+const DEFAULT_TILT=42.
+const LABEL_ZOOM=1.20
+const PORTRAIT_ZOOM=1.68
+var slope=sin(deg_to_rad(DEFAULT_TILT))
+var elevation=cos(deg_to_rad(DEFAULT_TILT))
+var framing:Tween
 const GOLD=Color("ffdc83")
 const BLUE=Color("85ddff")
 const RED=Color("ff8665")
@@ -52,7 +57,7 @@ func _ready():
 	add_child(viewport)
 	viewport.add_child(terrain)
 	lens.projection=Camera3D.PROJECTION_ORTHOGONAL
-	lens.rotation_degrees=Vector3(-38,0,0)
+	set_tilt(DEFAULT_TILT)
 	lens.near=5
 	lens.far=3400
 	viewport.add_child(lens)
@@ -68,6 +73,13 @@ func _ready():
 	get_viewport().size_changed.connect(_project)
 	get_window().focus_exited.connect(_leave)
 
+# Both the terrain camera and all 2D overlays use the same projection.
+func set_tilt(degrees:float):
+	lens.rotation_degrees=Vector3(-degrees,0,0)
+	slope=sin(deg_to_rad(degrees))
+	elevation=cos(deg_to_rad(degrees))
+	_project()
+
 func bind(game):
 	app=game
 	camera=game.map_camera
@@ -80,10 +92,11 @@ func bind(game):
 		terrain.build(w,camera.get("detail",true))
 		if not camera.has("focus"):
 			camera.focus=_world(p.king_hex)
-			camera.zoom=NEAR_ZOOM
+		if not camera.has("zoom"): camera.zoom=DEFAULT_ZOOM
 	else: terrain.sync_cities(w)
 	w.unified=-1
 	if not camera.get("motion",true): terrain.skip_transition()
+	if not camera.get("plan",false) or app.tab>=0 or app.menu_open: _stop_framing()
 	planning=camera.get("plan",false) and p.counter<0
 	target=camera.get("target",-1) if app.tab==5 else -1
 	tracking=camera.get("track",-1)
@@ -97,14 +110,17 @@ func _world(k):
 	return Vector2(pt.x,pt.z)
 
 func _fit():
-	return minf((size.x-100.)/terrain.extent.x,(size.y-90.)/(terrain.extent.y*SLOPE))
+	return minf((size.x-100.)/terrain.extent.x,(size.y-90.)/(terrain.extent.y*slope))
+
+func _bounded_focus(focus:Vector2,zoom:float)->Vector2:
+	var bounds=terrain.extent*.5
+	var limit=(bounds-size/Vector2(2.,2.*slope)/zoom+Vector2(54.,90.)).max(Vector2.ZERO)
+	return focus.clamp(terrain.origin-limit,terrain.origin+limit)
 
 func _project():
 	if not w or size.y<1 or not camera.has("zoom"): return
 	camera.zoom=clampf(camera.zoom,_fit(),5.3)
-	var bounds=terrain.extent*.5
-	var limit=(bounds-size/Vector2(2.,2.*SLOPE)/camera.zoom+Vector2(54.,90.)).max(Vector2.ZERO)
-	camera.focus=camera.focus.clamp(terrain.origin-limit,terrain.origin+limit)
+	camera.focus=_bounded_focus(camera.focus,camera.zoom)
 	var ratio=clampf(get_viewport().get_visible_rect().size.y/900.,1.,1.6)
 	viewport.size=Vector2i((size*ratio).round())
 	lens.size=size.y/camera.zoom
@@ -119,7 +135,7 @@ func place_district():
 	var corner=Vector2(22,91)
 	var best=INF
 	# Keep the district count out of the castle skyline at the map edge.
-	for anchor in [Vector2(22,91),Vector2(22,615),Vector2(278,91)]:
+	for anchor in [Vector2(22,91),Vector2(22,position.y+size.y-63),Vector2(278,91)]:
 		var zone=Rect2(anchor-position,district_tag.size).grow(10.)
 		var score=0.
 		for c in w.cities:
@@ -128,11 +144,11 @@ func place_district():
 			var place=Rect2(pos-Vector2(r,r*1.36),Vector2(r*2.,r*2.15))
 			score+=zone.intersection(place).get_area()
 		# Leave room for the portrait to slide around the roof at the top.
-		if camera.zoom>1.68:
+		if camera.zoom>=PORTRAIT_ZOOM:
 			for side in w.parties:
 				if side.out: continue
 				var pos=at(side.king_hex)
-				var lift=terrain.top(side.king).y*.78 if side.king>=0 else 14.
+				var lift=terrain.top(side.king).y*elevation if side.king>=0 else 14.
 				var y=maxf(pos.y-lift*camera.zoom-41.,54.+minf(0.,pos.y))
 				if zone.intersects(Rect2(Vector2(pos.x-144.,y-50.),Vector2(288.,85.))): score+=50000.
 		if score<best:
@@ -142,13 +158,13 @@ func place_district():
 	district_tag.position=corner
 
 func _screen(pos):
-	return (pos-camera.focus)*Vector2(1.,SLOPE)*camera.zoom+size*.5
+	return (pos-camera.focus)*Vector2(1.,slope)*camera.zoom+size*.5
 
 func at(k):
 	return _screen(_world(k))
 
 func _unproject(pos):
-	return (pos-size*.5)/Vector2(1.,SLOPE)/camera.zoom+camera.focus
+	return (pos-size*.5)/Vector2(1.,slope)/camera.zoom+camera.focus
 
 func _poly(k):
 	var poly=PackedVector2Array()
@@ -177,6 +193,7 @@ func _gui_input(event):
 	if not w or app.mode!="map" or app.options or moving: return
 	if event is InputEventMouseButton:
 		var key=event.button_index
+		if event.pressed: _stop_framing()
 		if event.pressed and key in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			var old=_unproject(event.position)
 			camera.zoom=clampf(camera.zoom*(1.16 if key==MOUSE_BUTTON_WHEEL_UP else 1./1.16),_fit(),5.3)
@@ -203,33 +220,105 @@ func _gui_input(event):
 	elif event is InputEventMouseMotion:
 		if down and start.distance_to(event.position)>5: dragging=true
 		if dragging:
-			camera.focus-=event.relative/Vector2(1.,SLOPE)/camera.zoom
+			camera.focus-=event.relative/Vector2(1.,slope)/camera.zoom
 			hot=-1
 			_project()
 		else:
+			if framing and framing.is_running(): return
 			var k=_pick(event.position)
 			if hot!=k:
 				hot=k
 				queue_redraw()
 
-func plan(value):
+func _stop_framing():
+	if framing and framing.is_valid(): framing.kill()
+	framing=null
+
+func plan(value,frame_range=true):
+	var entering=value and not planning
+	hot=-1
 	camera.plan=value
 	planning=value
 	camera.track=-1
 	tracking=-1
+	if not value or not frame_range: _stop_framing()
+	elif entering and frame_range and p.counter<0: _frame_reach()
 	queue_redraw()
 
+# Project the actual affordable tile footprints, not an eight-hex radius.
+# Add nearby objectives only when they cost little extra space.
+func _frame_reach():
+	if p.ap<=0: return
+	var scale=Vector2(1.,slope)
+	var start=_world(p.king_hex)*scale
+	var reach=Rect2(start,Vector2.ZERO)
+	var border={}
+	var active={}
+	for k in routes:
+		if routes[k].cost>p.ap: continue
+		active[k]=true
+		reach=reach.expand(_world(k)*scale)
+	if active.size()<2: return
+	for k in active:
+		for adj in Grid.neighbors(w.map_snapshot,k):
+			if not active.has(adj): border[adj]=true
+	var goals=reach
+	for k in border:
+		var t=w.map_snapshot.cells[k]
+		if t.city>=0 or k==w.map_snapshot.lair or w.crown(k)>=0 or not w.occupant(k).is_empty():
+			goals=goals.expand(_world(k)*scale)
+	var pad=Vector2(Terrain.PITCH*.5,Terrain.RADIUS*slope)
+	var usable=size-Vector2(112.,150.)
+	var bounds=reach.grow_individual(pad.x,pad.y,pad.x,pad.y)
+	var wide=goals.grow_individual(pad.x,pad.y,pad.x,pad.y)
+	var fit=minf(usable.x/bounds.size.x,usable.y/bounds.size.y)
+	var extra=minf(usable.x/wide.size.x,usable.y/wide.size.y)
+	if extra>=fit*.88:
+		bounds=wide
+		fit=extra
+	var zoom=clampf(fit,_fit(),camera.zoom)
+	var center=camera.focus*scale
+	var slack=((usable/zoom-bounds.size)*.5).max(Vector2.ZERO)
+	var aim=bounds.get_center()-Vector2(0,15.)/zoom
+	# Pan only enough to clear a clipped edge. Never zoom in automatically.
+	var focus=center.clamp(aim-slack,aim+slack)/scale
+	focus=_bounded_focus(focus,zoom)
+	if absf(camera.zoom-zoom)<.025 and (focus-camera.focus).length()*zoom<8.: return
+	_stop_framing()
+	if not camera.get("motion",true):
+		camera.zoom=zoom
+		camera.focus=focus
+		_project()
+		return
+	var from_zoom=camera.zoom
+	var from_focus=camera.focus
+	framing=create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	framing.tween_method(func(t):
+		camera.zoom=lerpf(from_zoom,zoom,t)
+		camera.focus=from_focus.lerp(focus,t)
+		_project()
+	,0.,1.,.32)
+	framing.tween_callback(_refresh_hover)
+
+func _refresh_hover():
+	var mouse=get_local_mouse_position()
+	if Rect2(Vector2.ZERO,size).has_point(mouse):
+		hot=_pick(mouse)
+		queue_redraw()
+
 func center_cell(cell):
+	_stop_framing()
 	camera.focus=_world(cell)
-	camera.zoom=maxf(camera.zoom,NEAR_ZOOM)
 	_project()
 
 func overview():
+	_stop_framing()
 	camera.focus=terrain.origin
 	camera.zoom=_fit()
 	_project()
 
 func stop_motion():
+	_stop_framing()
 	terrain.still()
 	terrain.skip_transition()
 	_project()
@@ -275,6 +364,7 @@ func _sync_units():
 			_model("a%d.%d"%[a.id,j],a.troops[j].code,a.cell,Vector3((j-1)*8,0,(14 if city else 0)+4*(j%2)),14.)
 
 func play_path(steps):
+	_stop_framing()
 	march=steps
 	anim=0.
 	moving=steps.size()>1 and camera.get("motion",true)
@@ -288,7 +378,7 @@ func watch_column(id,steps):
 	march=steps
 	anim=0.
 	moving=true
-	camera.zoom=NEAR_ZOOM
+	_stop_framing()
 
 func _process(delta):
 	if not w: return
@@ -319,7 +409,7 @@ func _process(delta):
 		return
 	if tick<.055 or not camera.get("motion",true): return
 	tick=0.
-	var span=size/Vector2(1.,SLOPE)/camera.zoom
+	var span=size/Vector2(1.,slope)/camera.zoom
 	terrain.idle(clock,Rect2(camera.focus-span*.5,span).grow(90.))
 	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 
@@ -329,8 +419,26 @@ func _txt(pos,caption,px,tint=HUD.PALE):
 	draw_string_outline(font,loc,caption,0,-1,px,3,INK)
 	draw_string(font,loc,caption,0,-1,px,tint)
 
-func _badge(pos,caption,col,icon="",px=16):
+# Resolve overlaps in map space, independent of the viewport edge.
+func _clear_badge(pos:Vector2,half:Vector2)->Vector2:
+	var offset=Vector2.ZERO
+	for item in pins:
+		var box:Rect2=item[0]
+		var delta=pos+offset-box.get_center()
+		var overlap=box.size*.5+half+Vector2(5,5)-delta.abs()
+		if overlap.x<=0. or overlap.y<=0.: continue
+		if overlap.x<overlap.y:
+			offset.x+=overlap.x*(1. if delta.x>=0. else -1.)
+		else:
+			offset.y+=overlap.y*(1. if delta.y>=0. else -1.)
+	return pos+offset.limit_length(42.)
+
+func _badge(pos,caption,col,icon="",px=16,avoid_pins=false):
 	var width=font.get_string_size(caption,0,-1,px).x+18+(24 if icon else 0)
+	if avoid_pins:
+		var anchor=_clear_badge(pos,Vector2(width,px+12)*.5)
+		if pos.distance_to(anchor)>16.: draw_line(pos,anchor,col,1.5,true)
+		pos=anchor
 	var box=Rect2(pos-Vector2(width,px+12)*.5,Vector2(width,px+12))
 	Art.plate(self,box,Color("1b3046"),INK,col,5,1.4)
 	if icon: Art.emblem(self,icon,Vector2(box.position.x+16,pos.y),.6,col)
@@ -391,7 +499,7 @@ func _king_pin(i,top,col):
 	return box.grow_individual(3,19,3,3)
 
 func _town_label(c,pos,col):
-	var px=16 if camera.zoom<2.35 else 18
+	var px=14 if camera.zoom<PORTRAIT_ZOOM else (16 if camera.zoom<2.35 else 18)
 	var width=font.get_string_size(c.name,0,-1,px).x+79
 	var box=Rect2(pos-Vector2(width*.5,16),Vector2(width,32))
 	Art.plate(self,box,Color("263345"),Color("0d1624"),Color("c29d60"),5,1.4)
@@ -449,8 +557,8 @@ func _route(k):
 		if fits:
 			stop=id
 			_ring(id,GOLD,.18)
-		draw_dashed_line(prev,here,INK,4.,9.,true)
-		draw_dashed_line(prev,here,GOLD if fits else Color("d7d1c5"),2.,9.,true)
+		draw_line(prev,here,Color("172233c9"),5.,true)
+		draw_dashed_line(prev,here,GOLD if fits else Color("d7d1c5"),2.6,9.,true)
 		prev=here
 	if stop!=k: _badge(at(stop)-Vector2(0,18),"本轮止步",GOLD,"flag",14)
 	_ring(k,RED if route.hostile else GOLD,.18)
@@ -459,7 +567,7 @@ func _draw():
 	if not w or not is_inside_tree(): return
 	pins=[]
 	royal_hit=Rect2()
-	var near=camera.zoom>1.68
+	var near=camera.zoom>=PORTRAIT_ZOOM
 	var rect=Rect2(Vector2.ZERO,size).grow(150)
 	if planning and not moving: _reach()
 	var chosen=target if target>=0 else (hot if planning and app.tab<0 else -1)
@@ -477,11 +585,11 @@ func _draw():
 		var pos=at(c.cell)
 		if not rect.has_point(pos): continue
 		var col=BLUE if c.owner==w.player else (GOLD if c.owner<0 else (MINT if c.owner==p.ally else RED))
-		if near or camera.get("legend",false):
+		if camera.zoom>=LABEL_ZOOM or camera.get("legend",false):
 			var footprint=terrain.radius(c.id)*camera.zoom
-			var box=_town_label(c,pos+Vector2(0,footprint*.55+8.),col)
+			var box=_town_label(c,pos+Vector2(0,footprint*slope*.9+8.),col)
 			# Include the raised roof as well as the hex at the castle's feet.
-			var lift=minf(footprint*1.4,terrain.top(c.id).y*camera.zoom*.76)
+			var lift=minf(footprint*1.4,terrain.top(c.id).y*camera.zoom*elevation)
 			pins.append([Rect2(pos-Vector2(.65*footprint,lift),Vector2(1.3*footprint,lift)),c.cell])
 			pins.append([box,c.cell])
 		else:
@@ -490,8 +598,8 @@ func _draw():
 	for id in terrain.habitats:
 		var site=terrain.habitats[id]
 		var pin=_screen(Vector2(site.position.x,site.position.z))
-		if near:
-			var box=_badge(pin+Vector2(0,10.*camera.zoom),"龙巢" if id<0 else w.site_at(id).name,GOLD,"",13)
+		if camera.zoom>=LABEL_ZOOM:
+			var box=_badge(pin+Vector2(0,10.*camera.zoom),"龙巢" if id<0 else w.site_at(id).name,GOLD,"",13,true)
 			pins.append([box,w.map_snapshot.lair if id<0 else w.cities[id].cell])
 	for i in w.parties.size():
 		var side=w.parties[i]
@@ -502,9 +610,9 @@ func _draw():
 		if side.king>=0 and side.ally>=0 and w.parties[side.ally].king==side.king: pair=39. if i<side.ally else -39.
 		var col=BLUE if i==w.player else (MINT if i==p.ally else RED)
 		var lift=14.
-		if side.king>=0: lift=maxf(lift,terrain.top(side.king).y*.78)
+		if side.king>=0: lift=maxf(lift,terrain.top(side.king).y*elevation)
 		var top=_king_anchor(pos,camera.zoom*lift,near,pair)
-		if side.king<0: Marks.ring(self,pos,13.*camera.zoom,SLOPE,col,i==w.player)
+		if side.king<0: Marks.ring(self,pos,13.*camera.zoom,slope,col,i==w.player)
 		if not rect.has_point(top): continue
 		var hit
 		if near:
@@ -515,9 +623,12 @@ func _draw():
 				draw_line(top,target,Color(col,alpha),1.3,true)
 			hit=_king_pin(i,top,col)
 		else:
-			draw_circle(top,12.,INK)
-			Art.emblem(self,"crown",top,.72,GOLD if i==w.player else col)
-			hit=Rect2(top-Vector2(18,18),Vector2(36,36))
+			top=_clear_badge(top,Vector2(17,17))
+			draw_line(pos,top,col,1.5,true)
+			draw_circle(top,17.,INK)
+			draw_arc(top,16.,0,TAU,32,col,2.,true)
+			Art.emblem(self,"crown",top,.94,GOLD if i==w.player else col)
+			hit=Rect2(top-Vector2(20,20),Vector2(40,40))
 		pins.push_front([hit,side.king_hex])
 		if i==w.player: royal_hit=hit
 	for a in w.hex.armies:
@@ -526,9 +637,9 @@ func _draw():
 			var index=mini(int(anim),march.size()-2)
 			pos=at(march[index]).lerp(at(march[index+1]),anim-index)
 		var col=MINT if a.owner>=0 and a.owner in [w.player,p.ally] else RED
-		Marks.ring(self,pos,12.*camera.zoom,SLOPE,col,false)
+		Marks.ring(self,pos,12.*camera.zoom,slope,col,false)
 		var face=faces.get(a.troops[0].code) if not a.troops.is_empty() else null
-		var base=pos-Vector2(0,14.*camera.zoom+13 if near else 10)
+		var base=pos-Vector2(0,14.*camera.zoom+13 if near else 12.*camera.zoom+8)
 		var badge
 		if near and face:
 			var panel=Rect2(base-Vector2(22,45),Vector2(44,47))
@@ -537,7 +648,7 @@ func _draw():
 			draw_texture_rect_region(face,Rect2(base-Vector2(20,43),Vector2(40,35)),src)
 			badge=panel.merge(_badge(base,str(a.troops.size()),col,"swords",13))
 		else:
-			badge=_badge(base,str(a.troops.size()),col,"swords",15)
+			badge=_badge(base,str(a.troops.size()),col,"swords",15,true)
 		pins.push_front([badge,a.cell])
 	if chosen>=0 and target<0 and not dragging:
 		var t=w.map_snapshot.cells[chosen]
