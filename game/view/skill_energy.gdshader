@@ -56,7 +56,10 @@ void fragment() {
 		detail=flame*(.24+1.45*texture_flow)*taper;
 		haze=taper*spine(s,.085)*.51;
 		detail+=taper*spine(s+.02+.033*grain,.006)*.75;
-		fade*=sweep;
+		float flow=noise_at(vec2(u*3.4+t*2.5,s*12.+grain*.34));
+		detail+=spine(s-.056-.065*flow,.005)*smoothstep(.33,.68,f);
+		float burn=smoothstep(.0,.26,texture_flow*.44+flow*.51+.41-t*1.04-.26*(head-u));
+		fade*=sweep*burn*(.71+.48*spine(head-u-.15,.16));
 	} else if (family==1 || family==2) {
 		// Thrust and earth-split share the locking axis but differ in the
 		// speed of the front and the fracture pattern behind it.
@@ -93,23 +96,11 @@ void fragment() {
 		hue=mix(ink.rgb,vec3(1.,.13,.012),.59);
 		fade*=1.-smoothstep(.32,.9,t);
 	} else if (family==4) {
-		// Shards catch light on one face. Stagger their rise and retreat.
-		vec2 q=p-vec2(.0,.17);
-		for (int i=0;i<7;i++) {
-			float key=float(i);
-			float a=(key-3.)*.355+.18*(hash(key)-.5);
-			vec2 dir=vec2(sin(a),-cos(a));
-			float u=dot(q,dir);
-			float v=dot(q,vec2(-dir.y,dir.x));
-			float born=hash(key+8.)*.095;
-			float h=(.21+.26*hash(key+19.))*smoothstep(born,born+.23,t);
-			float w=(.018+.035*hash(key+4.))*max(0.,1.-abs(u/max(.001,h)-.28)*1.37);
-			float inside=smoothstep(.0,.011,u)*(1.-smoothstep(h-.03,h,u));
-			float lip=(w-abs(v));
-			detail+=inside*smoothstep(.0,.011,lip)*(v<0. ? .67:.16);
-			hot+=inside*spine(lip,.004)*.82;
-		}
-		haze=spine(length(q),.158)*.88;
+		// A thin wind-broken frost vapour behind the depth-tested facets.
+		vec2 q=vec2(p.x+.34*(f-.5),p.y-.12+t*.16);
+		float ice=plume(q*vec2(1.8,3.1),t*.84);
+		haze=spine(length(q*vec2(.85,1.6)),.17)*smoothstep(.33,.57,ice)*.72;
+		detail=spine(ice-.54,.037)*spine(length(q),.18)*.22;
 	} else if (family==5) {
 		// Two curling ribbons with broken far edges. Negative space at the
 		// centre leaves the victim's silhouette intact.
@@ -127,14 +118,9 @@ void fragment() {
 		}
 		fade*=sin(3.14159*level);
 	} else if (family==6) {
-		float wave=floor(t*13.);
-		float path=.19*(noise_at(vec2(x*1.38,wave*.38))-.5)+.12*(noise_at(vec2(x*5.3,wave))-.5);
-		float bolt=y+path*sin(x*3.14159);
-		float echo=bolt+sin(x*9.+wave)*.18*grain;
-		hot=spine(bolt,.012)+spine(echo,.006)*.7;
-		detail=spine(bolt,.047)*.89;
-		haze=spine(y,.23)*.48;
-		fade*=.71+.28*sin(t*32.);
+		// The discharge owns the only filament. This is the ionised air.
+		haze=spine(y+.20*(f-.5),.19)*(.09+.21*grain);
+		fade*=1.-smoothstep(.08,.47,t);
 	} else {
 		// A falling luminous arrow, with the feather stream only above it.
 		float head=.77+.12*smoothstep(.0,.16,t);

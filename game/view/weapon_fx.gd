@@ -80,7 +80,7 @@ func sync(board):
 		if code=="H11":
 			if age<.11: _lamp(e.at,HONEY,.64*(1.-age/.11))
 			continue
-		if age<.21:
+		if age<.21 and code=="U84":
 			var power=2.55*(1.-age/.21)
 			_lamp(e.get("ground",e.at),field.models.ELEMENTS[code],power)
 	for id in flights.keys():
@@ -118,30 +118,11 @@ func _gain(p,kind):
 	if n==0: return 1.
 	return .39 if n==1 and not host.busy else 0.
 
+const Discharge=preload("discharge.gd")
+
 func _bolt(p,q,seed_id,alpha,strong):
-	var delta=q-p
-	if delta.length_squared()<2.: return
-	var length=delta.length()
-	var steps=clampi(ceili(length/7.),4,44)
-	var n=delta.normalized().orthogonal()
-	var pts=PackedVector2Array([p])
-	for i in range(1,steps):
-		var f=float(i)/steps
-		var turn=sin(seed_id*1.9+i*5.61)
-		var h=(sin(f*11.+seed_id)*.55+turn*.52+.29*cos(i*16.2))*minf(18.*k,length*.12)
-		var b=p+delta*f+n*h*sin(f*PI)
-		pts.append(b)
-		if strong and not host.busy and i%8==3:
-			var fork=n*(1. if i%16==3 else -1.)*minf(length*.22,25.*k)
-			var along=delta.normalized()*minf(22.*k,length*.19)
-			var c=b+along*.4+fork*.52
-			var tip=b+along+fork*(1.+.23*turn)
-			draw_polyline([b,c,c-fork*.15+along*.26,tip],Color(ICE,.86*alpha),1.14*k,true)
-			draw_line(c,c+fork*.55-along*.08,Color(ICE,.68*alpha),.9*k,true)
-	pts.append(q)
-	draw_polyline(pts,Color(STORM,.23*alpha),6.*k,true)
-	draw_polyline(pts,Color(STORM,.87*alpha),2.75*k,true)
-	draw_polyline(pts,Color("daefff",alpha),maxf(1.,1.12*k),true)
+	var phase=fmod((sim.tick+host.fraction)*sim.dt,.235)
+	Discharge.draw(self,p,q,STORM,k,phase,seed_id,alpha,not host.busy and (strong or p.distance_to(q)>27.))
 
 func _threads(p,q,phase,amount,alpha,seed_id):
 	if amount<=.01 or p.distance_squared_to(q)<2.: return
@@ -182,14 +163,6 @@ func _crystal(p,d,r,a):
 	draw_primitive([tip,p+n*r*.34,tail,p-n*r*.34],[Color("70d6ff",a),Color("258ae7",a),Color("081e74",a),Color("d2feff",a)],[])
 	draw_line(tip,p-n*r*.34,Color("cdf8ff",a),1.1*k,true)
 	draw_line(tip,tail,Color("82e6ff",a*.87),k,true)
-
-func _ice_hit(p,t,seed_id,a,split):
-	var f=clampf(t/.34,0.,1.)
-	var rise=smoothstep(.0,.21,f)*(1.-smoothstep(.52,1.,f))
-	if rise<.02: return
-	for j in (3 if split and not host.busy else 2):
-		var d=Vector2.UP.rotated((j-.72)*.8+sin(seed_id)*.29)
-		_crystal(p+d*(4.+f*12.)*k,d,(6.+j*3.)*k*rise,a)
 
 func _smoke(p,axis,f,a):
 	for i in (3 if host.busy else 6):
@@ -244,11 +217,10 @@ func _hit(e,age,p,a):
 		_impact_round(e,p,age,a)
 		return
 	if e.weapon=="U25":
-		_ice_hit(p,age,e.actor,a,not e.extra_at.is_empty())
+		_glow(p,14.*k,ICE,a*.32*(1.-smoothstep(.0,.18,age)))
 		for q in e.extra_at:
 			var end=host._px(q)
 			draw_line(p,end,Color(ICE,a*(1.-smoothstep(.0,.16,age))),1.6*k,true)
-			_ice_hit(end,age,e.target,a*.74,false)
 		return
 	if e.weapon=="O15":
 		var pulse=1.-smoothstep(.0,.146,age)
@@ -329,7 +301,7 @@ func _draw():
 			_glow(front,15.*k,ICE,.72*a)
 			_crystal(front,d,10.*k,a)
 		elif shot.code=="O15":
-			_bolt(front.move_toward(p,21.*k),front,id+floori(tick*.5),a*.86,false)
+			_bolt(front.move_toward(p,21.*k),front,id,a*.86,false)
 			_glow(front,9.*k,ICE,a)
 		else: _threads(p,q,(tick-shot.due)*sim.dt,f,a,id)
 	for e in contacts:

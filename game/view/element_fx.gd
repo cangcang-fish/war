@@ -116,7 +116,7 @@ func _draw():
 		if a<.012: continue
 		match e.code:
 			"M01": fall(p,k,t,a)
-			"M03": strike(p,k,t,a)
+			"M03": strike(e,p,k,t,a)
 			"M02": blizzard(e,p,k,t,a)
 			"M09": bind_souls(e,p,k,t,a)
 			"M04": chain(e,k,t,a)
@@ -164,49 +164,31 @@ func gleam(p,r,c,a):
 		draw_primitive([p-dir,p+n,p+dir,p-n],[Color(c,a)],[])
 
 func fall(p,k,t,a):
-	var fire=Color("ff5110")
-	var gold=Color("ffd653")
-	var u=1.-smoothstep(-.12,.28,t)
+	# The stone accelerates into the same .24 contact used by the world light.
 	var v=Vector2(.78,-1.).normalized()
-	var q=p+v*u*255.*k
-	var tail=a*(1.-smoothstep(.24,.37,t))
-	if tail>.01:
-		for i in 4:
-			var pts=PackedVector2Array()
-			for j in 17:
-				var f=j/16.
-				var swirl=sin(t*20.+f*6.+i*2.4)
-				pts.append(q+k*(v*(2.+f*(108.+13*i))+v.orthogonal()*(29.+8.*sin(i*4.))*swirl))
-			strip(pts,k*(.8+i%3),gold if i%3==0 else fire,tail*.65)
-			_line(pts,Color("ffb025",tail*.63),.91*k)
-		for i in (6 if compact else 15):
-			var h=fposmod(t*3.+i*.618,1.)
-			var x=q+k*(v*h*158.+v.orthogonal()*(35.+17.*sin(i*6.9))*signf(cos(i*2.4)))
-			_glow(x,11*k,fire,tail)
-			draw_line(x,x+v*(8+i%6*3)*k,Color(gold,tail*(1.-h)),k*(1.+i%3),true)
-	var f=clampf((t-.245)/.755,0.,1.)
-	if f<.005: return
-	var wave=k*(21.+128.*sqrt(f))
-	var b=a*(1.-smoothstep(.16,.83,f))
-	for j in 7:
-		var pts=arc_points(p,Vector2(1.,squash)*wave,j*.9+t*.5,.81,0.)
-		strip(pts,4.2*k,fire,b)
-		strip(pts,1.15*k,gold,b)
-	for j in (14 if compact else 38):
-		var dir=Vector2.from_angle(2.4*j)
-		var move=dir*Vector2(1.,squash)*(66.+93.*fmod(.63*j,1.))
-		var x=p+k*(move*sqrt(f)-Vector2.DOWN*(48.+13.*(j%7))*4.*f*(1.-f))
-		var size=k*(1.+j%5)*(.92+.18*sin(j*45.))
-		if j%3==0:
-			var m=Vector2.from_angle(1.9*j+f*11.)*size
-			var n=m.orthogonal()
-			var c=Color("371525",a)
-			draw_primitive([x-m*1.4,x+n,x+m,x-n*1.24],[c,Color("ed5011",a),c,c],[])
-			draw_line(x-m*1.4,x+n,Color(gold,b),1.3,true)
-		else:
-			_glow(x,7.*k,fire,b)
-			draw_line(x,x+(x-p).normalized()*(6.+j%5*3.)*k,Color(gold,b),1.45*k,true)
-	gleam(p,57.*k,Color("ffdc60"),b*exp(-f*11.))
+	var u=clampf(t/.24,0.,1.)
+	var q=p+v*(1.-u*u)*255.*k
+	if t<.28:
+		for i in (6 if compact else 13):
+			var h=fposmod(t*4.6+i*.618,1.)
+			var x=q+k*(v*(16.+h*141.)+v.orthogonal()*(12.+h*24.)*sin(i*6.9))
+			var opacity=a*(1.-h)*(1.-smoothstep(.21,.28,t))
+			draw_line(x,x+v*(6.+i%6*2.)*k,Color("ffb046",opacity),k*(.8+i%2),true)
+	if t<.24: return
+	var f=(t-.24)/.76
+	var flash=a*exp(-f*12.)
+	_glow(p,75.*k,Color("ffb132"),flash*.81)
+	# Ejected soil moves along discrete jets, as the 3D chunks fall back.
+	for j in (9 if compact else 21):
+		var x=sin(4.87*j)
+		var dir=Vector2.from_angle(j*2.399+.55*x)
+		var speed=(1.-exp(-3.73*f))*(81.+x*47.)
+		var rise=sin(f*PI)*(36.+19.*sin(j*8.7))
+		var pos=p+k*(dir*Vector2(1.,squash)*speed-Vector2(.23*speed,rise))
+		var d=(pos-p).normalized()
+		var size=k*(4.+3.*x)
+		_glow(pos,size*1.38,Color("ff6912"),a*.61*(1.-f))
+		draw_line(pos-d*size,pos,Color("ffe385",a*(1.-f)),k*(1.17+.46*x),true)
 
 func lightning_path(p,q,amount,seed_id,levels):
 	var pts=PackedVector2Array([p,q])
@@ -222,105 +204,48 @@ func lightning_path(p,q,amount,seed_id,levels):
 		amount*=.51
 	return pts
 
-func strike(p,k,t,a):
-	var at=p+Vector2.UP*12.*k
-	var top=at+Vector2(3.,-198.*lift+12.)*k
-	var flash=smoothstep(.105,.165,t)*(1.-smoothstep(.34,.495,t))
-	var back=smoothstep(.53,.592,t)*(1.-smoothstep(.61,.77,t))
-	var light=a*(flash*(.64+.36*pow(absf(cos(t*35.-.25)),2.))+.94*back)
-	var gold=Color("ffca44")
-	var lilac=Color("888dff")
-	for j in 3:
-		var d=Vector2.from_angle(j*2.09+t*3.)*Vector2(60.,15.)*k
-		_line(lightning_path(top,top+d,7.*k,j+3,4),Color(lilac,a*.79),1.35*k)
-	if light<.014: return
-	var seed_id=9 if back>0. else 4
-	var pts=lightning_path(top,at,28.*k,seed_id,6)
-	for j in range(1,pts.size()-1): pts[j].x+=k*1.37*sin(t*66.+j*2.7)
-	for i in [6,13,15,19,23,32,40,48,54]:
-		var root=pts[i]
-		var side=-1. if i in [6,15,19,40,48] else 1.
-		var length=k*(.66+sin(i*4.)*.22)
-		var tip=root+Vector2(side*(39.+i%4*10),minf(14.+45.*absf(cos(i*4.)),(at.y-root.y)*.84))*length
-		var arc=lightning_path(root,tip,length*16.,i+seed_id+floorf(t*10.)*.41,4)
-		_line(arc,Color(lilac,light*.31),4.*k)
-		_line(arc,Color("cdeeff",light*.94),1.15*k)
-		if compact: continue
-		for s in [5,10]:
-			var spur=arc[s]+Vector2(side*(s*2.+2.),27.-s)*length
-			_line(lightning_path(arc[s],spur,4.*k,s+i,3),Color("99ccff",light*.75),.83)
-	_line(pts,Color("6257ff",light*.17),17.*k)
-	_line(pts,Color("95b6ff",light*.44),8.*k)
-	_line(pts,Color("d6f1ff",light*.9),4.1*k)
-	_line(pts,Color("fffdeb",light),2.1*k)
-	for j in 10:
-		var v=Vector2.from_angle(j*2.4)
-		var end=p+v*Vector2(50.,50.*squash)*k*(.73+.42*sin(3.3*j))
-		var arc=lightning_path(p,end,6.*k,j*3,4)
-		_line(arc,Color(gold,light*.56),2.1*k)
-		_line(arc,Color("fff7b4",light),.82)
-	_glow(at,34.*k,gold,light*.68)
-	gleam(at,29*k,Color("ffeda0"),light)
+const Discharge=preload("discharge.gd")
 
-func shard(x,h,turn,a):
-	if h<2. or a<.01: return
-	var v=Vector2.UP.rotated(turn)*h
-	var u=v.orthogonal()*.173
-	var tip=x+v
-	var l=x+v*.56-u
-	var r=x+v*.68+u*.81
-	var mid=x+v*.39+u*.11
-	var left=x-u*.63
-	var right=x+u*.57
-	var frost=Color("d4fbff",a)
-	var dark=Color("123584",.87*a)
-	var blue=Color("1aa9e9",a*.93)
-	var haze=Color("5ad6f7",a*.62)
-	draw_primitive([l,tip,mid],[blue,frost,haze],[])
-	draw_primitive([mid,tip,r],[dark,frost,blue],[])
-	draw_primitive([left,l,mid],[dark,blue,haze],[])
-	draw_primitive([left,mid,right],[haze,frost,dark],[])
-	draw_primitive([mid,r,right],[blue,dark,haze],[])
-	_line([x,l,tip,r,right],Color("a4faff",a*.71),.86)
-	draw_line(tip,mid,frost,1.28,true)
-	draw_line(l,mid,Color("f3ffff",.72*a),.83,true)
-	draw_line(mid,right,Color("94f9ff",a*.9),.89,true)
+func strike(e,p,k,t,a):
+	var at=p+Vector2.UP*12.*k
+	var top=p+Vector2(3.,-198.*lift)*k
+	var age=(t-impact_delay(e,0))*DURATION
+	if age<-.026: return
+	var after=age-.333
+	var weight=1.-smoothstep(.043,.193,age)
+	var echo=smoothstep(-.044,.0,after)*(1.-smoothstep(.0,.119,after))
+	var light=a*(weight+echo*.79)*smoothstep(-.026,.0,age)
+	if light<.013: return
+	var seed=e.serial*5+(2 if echo>0. else 0)
+	var time=maxf(0.,after if echo>0. else age)
+	Discharge.draw(self,top,at,Color("697cff"),k*1.53,time,seed,light,not compact)
+	_glow(at,31.*k,Color("9be9ff"),light*.8)
+	for j in (2 if compact else 5):
+		var v=Vector2.from_angle(j*2.4+sin(float(seed)))
+		var end=p+v*Vector2(31.,31.*squash)*k*(.73+.42*sin(3.3*j))
+		var arc=lightning_path(at,end,5.*k,j*3+seed,3)
+		_line(arc,Color("94c6ff",light*.75),1.16*k)
 
 func blizzard(e,p,k,t,a):
-	var ice=Color("9aeaff")
+	# Ice has actual volume in the scene. Let only thin frost and
+	# windblown grains drift across the transition between contacts.
 	for i in e.positions.size():
-		var f=clampf((t-.045-fmod(i*.133,.258))*4.7,0.,1.)
-		var base=_screen(e.positions[i])
-		if f<1.:
-			var q=base+Vector2(43.,-133.)*k*(1.-f*f)
-			var dir=Vector2(.31,-1.).normalized()
-			_glow(q,19*k,ice,a*.39)
-			draw_line(q,q+dir*53*k,Color(ice,a*.43),1.3*k,true)
-			shard(q,(24+i%3*6)*k,.31,a)
-		if f>.82:
-			_glow(base,21*k,ice,a*.78)
-			var side=1 if i%2 else -1
-			var g=smoothstep(.82,1.,f)*(1.-smoothstep(.67,.94,t))
-			shard(base+Vector2(9*side,1)*k,(37.+i%3*12.)*k*g,side*(.09+.097*(i%4)),a)
-			if not compact and i%3==0: shard(base+Vector2(-8*side,1)*k,(18.+i%4*4.)*k*g,-side*.74,a)
-			gleam(base+Vector2(9*side,-22)*k,8*k,Color("dbffff"),a*(.55+.44*cos(i*12.+t*28.)))
-	var expand=smoothstep(.15,.5,t)
-	if expand<.005: return
-	for j in (7 if compact else 18):
-		var dir=Vector2.from_angle(j*2.4)
-		var pt=p+dir*Vector2(1.,squash)*k*(66.+j%4*10.)*expand
-		var start=_screen(e.positions[j%e.positions.size()])
-		var path=lightning_path(start,pt,8.*k,j+12,3)
-		_line(path,Color("0e4476",a*.61),1.57*k)
-		_line(path,Color(ice,.57*a),.78)
-		var rise=smoothstep(.1+.03*(j%6),.41+.016*(j%7),t)
-		if j%2==0 and not compact:
-			shard(pt,k*rise*(21.+j%5*7.)*(1.-smoothstep(.59,.91,t)),dir.x*.83,a*.9)
-	for j in (8 if compact else 28):
-		var dir=Vector2.from_angle(j*2.4)
-		var q=p+dir*Vector2(1.,squash)*k*(48.+j%7*15.)*sqrt(expand)-Vector2(0.,k*(18.+j%6*8.)*sin(t*PI))
-		if j%4==0: gleam(q,(3.+j%6)*k,Color("cefeff"),a*.91)
-		else: shard(q,k*(4.+j%6),j+t*9.,a*.88)
+		var local=t-impact_delay(e,i)
+		if local<0. or local>.57: continue
+		var start=_screen(e.positions[i])
+		var gust=sin(i*11.3+e.serial)
+		var f=smoothstep(.0,.33,local)
+		var fade=a*(1.-smoothstep(.07,.57,local))
+		var dir=Vector2.from_angle(5.1*i+gust)*Vector2(1.,squash)
+		var end=start+dir*k*(13.+9.*gust)*f
+		if f>.02:
+			var path=lightning_path(start,end,3.6*k*f,i+12,3)
+			_line(path,Color("116080",fade*.51),1.61*k)
+			_line(path,Color("b7faff",fade*.55),.86)
+		for j in (2 if compact else 5):
+			var h=sin(j*3.73+i*4.07)
+			var q=start+k*Vector2((h*22.+gust*9.)*sqrt(f)-17.*local,-(11.+8.*gust)*sin(f*2.3)+h*7.)
+			draw_line(q,q+Vector2.UP.rotated(h+local*3.)*k*(1.84+h),Color("c7f9ff",fade),k,true)
 
 func silk(points,width,a):
 	if a<.012: return
@@ -404,20 +329,11 @@ func chain(e,k,t,a):
 		var local=t-i*.083
 		if local<0.: break
 		var q=_screen(e.positions[i])+Vector2.UP*13.*k
-		var pulse=1.-smoothstep(.07,.34,local)
-		var alpha=a*(.38+.62*pulse)
-		if i>0 and previous.distance_squared_to(q)>1.:
-			var path=lightning_path(previous,q,minf(11.*k,q.distance_to(previous)*.22),e.serial+i*5+floori(t*15.),4)
-			_line(path,Color("173fbd",alpha*.52),8.*k)
-			_line(path,Color("26cfff",alpha*.76),3.4*k)
-			_line(path,Color("dcfcff",alpha),1.32*k)
-			if not compact:
-				var spur=path[7]+(q-previous).orthogonal()*.38
-				_line(lightning_path(path[7],spur,3.*k,i,3),Color("8aeaff",a*pulse),k)
-		for j in 2:
-			var v=Vector2.from_angle(PI*j+local*6.)*k*(13.+8.*pulse)
-			_line(lightning_path(q+v,q,5.*k,i+j*9,3),Color("8cd5ff",alpha),1.2*k)
-		gleam(q,(7.+10.*pulse)*k,Color("37baff"),alpha)
+		var pulse=1.-smoothstep(.044,.38,local)
+		if pulse>.015:
+			if i>0 and previous.distance_squared_to(q)>1.:
+				Discharge.draw(self,previous,q,Color("468aff"),k*1.22,local*DURATION,e.serial+i*5,a*pulse,not compact)
+			_glow(q,(9.+15.*pulse)*k,Color("69d2ff"),a*pulse)
 		previous=q
 
 func briars(e,p,k,t,a):

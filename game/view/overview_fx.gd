@@ -175,45 +175,11 @@ func _beam(a,b,c,width,gain):
 	draw_line(a,b,Color(c,.54*gain),width*1.8,true)
 	draw_line(a,b,Color(Color.WHITE,.69*gain),width,true)
 
-func _bolt(a,b,seed_id,gain,scale):
-	if a.distance_squared_to(b)<1: return
-	var n=clampi(ceili(a.distance_to(b)/8),4,44)
-	var side=(b-a).normalized().orthogonal()
-	var path=PackedVector2Array([a])
-	for j in range(1,n):
-		var p=a.lerp(b,float(j)/n)
-		var drift=sin(j*j*1.73+seed_id*3.19)*4.1+sin(j*.52)*2.25
-		var k=p+side*drift*scale
-		path.append(k)
-		if j%8==3 and n>14:
-			var mid=k+side*drift*1.55
-			draw_polyline([k,mid,mid+(b-a).normalized()*6+side*drift],Color(VOLT,gain*.7),1.2,true)
-	path.append(b)
-	for w in [9.,3.,1.15]:
-		var c=Color("ddd2ff") if w<2 else Color("812aff")
-		draw_polyline(path,Color(c,gain*(.15 if w>5 else .75)),maxf(1,w*scale),true)
-	_glow(a,14*scale,VOLT,.88*gain)
+const Discharge=preload("discharge.gd")
 
-func _frost(point,t,gain):
-	var basis=_px(field.world(point,.012))
-	var fade=(1.-smoothstep(.36,1.,t))*gain
-	var height=clampf(.66+3.*t,0,1)*(1.-t*.72)
-	_glow(basis,34*unit_px,ICE,fade*.39)
-	for i in 11:
-		var dir=Vector2.RIGHT.rotated(i*2.39996)
-		var r=(.1+.017*(i%6))*(.84+.46*t)
-		var p=_px(field.world(point+dir*r,.016))
-		var tip=_px(field.world(point+dir*r*1.39,height*(.16+.045*(i%4))))
-		if tip.distance_squared_to(p)<1: continue
-		var side=(tip-p).normalized().orthogonal()*4.2*unit_px
-		var facet=p.lerp(tip,.35)
-		draw_colored_polygon([facet-side,p,tip],Color("0434e7",fade*.61))
-		draw_colored_polygon([facet+side,p,tip],Color("10baff",fade*.76))
-		draw_line(facet+side,tip,Color("b9ffff",fade*.9),1.1,true)
-		var chip=p.lerp(basis,.42)+dir*unit_px*(6.+t*18.)
-		draw_line(chip,chip+dir*4*unit_px,Color(ICE,fade),1.7,true)
-		_glow(facet,8*unit_px,ICE,fade*.25)
-		draw_line(p,p.lerp(basis,.21),Color(ICE,fade),1.4,true)
+func _bolt(a,b,seed_id,gain,scale):
+	Discharge.draw(self,a,b,VOLT,scale,fmod((sim.tick+fraction)*sim.dt,.23),seed_id,gain,not busy)
+	_glow(a,10*scale,VOLT,.59*gain)
 
 func _trace(actor,item,stamp,phase,gain):
 	var rig=field.front_fx
@@ -279,6 +245,13 @@ func _trace(actor,item,stamp,phase,gain):
 	if item.code=="O84": gain*=.89
 	var color=edge
 	var width=(6.8 if heavy else (3.1 if steel else 3.6))*weight*maxf(unit_px,5./field.lens.distance)
+	# Speed from the last few skeleton samples, independent of frame rate.
+	var begin=maxi(0,end-4)
+	var speed=(space.basis*(path[end]-path[begin])).length()*rig.SAMPLES/maxi(end-begin,1)
+	var flash=smoothstep(.042,.59,speed)
+	width*=.71+.4*flash
+	gain*=.57+.53*flash
+	var burn=(1.-gain)*.78
 	var line=PackedVector2Array()
 	var rim=PackedVector2Array()
 	var outer=PackedColorArray()
@@ -290,12 +263,17 @@ func _trace(actor,item,stamp,phase,gain):
 		var b=handle.lerp(head,f)
 		var p=a.lerp(b,f)
 		var side=(b-a).normalized().orthogonal()*width*sin(f*2.75)*.48
-		var alpha=gain*smoothstep(0.,.64,f)
+		var grain=.51+.29*sin(f*26.+phase*18.)+.2*sin(f*47.-phase*14.+actor.id)
+		var alpha=gain*smoothstep(.0,.46,f)*smoothstep(burn-.14,burn+.14,f+grain*.21)
+		side*=.92+grain*.21
+		if (heavy or elite) and f>.15 and i%3==1 and grain>.36:
+			var spark=p-side*(1.51+.77*grain)+Vector2.UP*burn*12.*unit_px
+			draw_line(spark,spark+(b-a).normalized()*(1.+grain*2.),Color(HOT,.86*alpha),1.1,true)
 		line.append(p)
 		rim.append(p+side)
 		outer.append(Color(color,.14*alpha))
-		core.append(Color(color,.77*alpha))
-		light.append(Color(color.lerp(HOT,.58),alpha))
+		core.append(Color(color,.57*alpha))
+		light.append(Color(color.lerp(HOT,.52+.25*flash),alpha))
 	draw_polyline_colors(line,outer,width*2.1,true)
 	draw_polyline_colors(line,core,width*.68,true)
 	draw_polyline_colors(rim,light,maxf(1.,width*.17),true)
@@ -447,8 +425,6 @@ func _draw_contacts():
 			# caster would read as an extra link on every basic attack.
 			for target in e.extra_at:
 				if age<.09: _bolt(p,_px(target),e.target,gain*(1.-age/.09),unit_px*.68)
-		elif route=="U2" and not e.extra.is_empty() and not sim.soldiers[e.target].airborne:
-			_frost(e.point,age/.28,gain)
 		elif not sim.waves and route=="N11" and e.sequence%3==0:
 			var origin=_px(field.world(e.origin,.22))
 			for target in [e.at]+e.extra_at: _beam(origin,_px(target),AXE,4.*unit_px,gain*(1.-age/.3))

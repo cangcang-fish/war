@@ -41,7 +41,11 @@ func _ribbon(from:Vector2,bend:Vector2,to:Vector2,w:float,alpha:float,skew=1.):
 		var p=a.lerp(b,v)
 		var width=sin(PI*(v-.5/n))*w
 		var edge=p+(b-a).normalized().orthogonal()*skew*width*k*.36
-		var energy=alpha*(.44+v*.56)
+		var ash=.45+.32*sin(seed+v*22.+alpha*9.)+.23*sin(v*37.-alpha*11.)
+		var energy=alpha*(.36+v*.64)*smoothstep(.56-alpha,.8-alpha,v+.32*ash)
+		if elite and w>4. and j%3==1 and ash>.19:
+			var chip=p-(edge-p)*(1.1+ash*1.65)+Vector2.UP*(1.-alpha)*14.*k
+			_line(chip,chip+(b-a).normalized()*k*(1.+2.*ash),light,1.1,energy)
 		if rich: _line(last,p,c,width*1.63,energy*.18)
 		_line(last,p,c,width*.64,energy*.92)
 		_line(rim,edge,light,width*.15,energy)
@@ -72,6 +76,41 @@ func _fissure(src:Vector2,tip:Vector2,t:float,roots=false):
 		prev=pos
 		if v>=lead: break
 	hud._glow(prev,14.*k,c,a*.6)
+
+# A single curved leading edge, anchored at the recorded first contact.
+# The two wakes erode in opposite directions and shed rising gold flecks.
+func _gilt(src:Vector2,at:Vector2,d:Vector2,t:float,hammer:bool):
+	var a=1.-smoothstep(.14,.83,t)
+	var side=d.orthogonal()
+	var span=k*(31. if elite else 25.)
+	var start=src-d*span*.24+Vector2.UP*span*1.18 if hammer else at-side*span-d*span*.68
+	var end=at+d*span*.08 if hammer else at+side*span-d*span*.47
+	var ctrl=at+Vector2.UP*span*1.22 if hammer else at+d*span*.64
+	var head=.55+.49*smoothstep(.0,.22,t)
+	var prev=start
+	var last=start
+	var n=24 if rich else 12
+	for i in range(1,n+1):
+		var u=i/float(n)
+		if u>head: break
+		var l=start.lerp(ctrl,u)
+		var r=ctrl.lerp(end,u)
+		var p=l.lerp(r,u)
+		var tangent=l.direction_to(r)
+		var thick=sin(PI*(u-.38/n))*(7. if hammer else 4.6)
+		var grain=.49+.28*sin(seed+u*24.-t*11.)+.23*cos(seed+u*48.+t*17.)
+		var heat=a*smoothstep(t*1.6-.31,t*1.6+.06,u+grain*.31)
+		var inside=p+tangent.orthogonal()*k*thick*(.71+.45*grain)
+		_line(prev,p,c,thick*2.49,heat*.17)
+		_line(prev,p,c,thick*.7,heat*.74)
+		_line(prev,p,light,1.34,heat)
+		if rich:
+			_line(last,inside,SUN,1.08,heat*grain)
+			if i%3==1:
+				var spray=inside.lerp(p,-grain)-Vector2.DOWN*k*t*(12.+21.*grain)
+				_line(spray,spray+tangent*k*(.83+grain*2.1),SUN,.98,a*grain)
+		prev=p
+		last=inside
 
 func _shield(at:Vector2,d:Vector2,t:float,king:bool):
 	var n=d.orthogonal()
@@ -172,7 +211,8 @@ func lead(route:String,source:Vector2,start:Vector2,aim:Vector2,tip:Vector2,dir:
 	var w=(21.+7.*t)*k
 	match route:
 		"H1","O6","U1","HK":
-			_shield(p,dir,t,route=="HK")
+			if route=="H1" and elite: _gilt(source,aim,dir,t,false)
+			else: _shield(p,dir,t,route=="HK")
 			if route=="U1": _talons(p,dir,t,true)
 			if route=="O6": _eruption(aim,t,true)
 		"H2","E2","N07","N09","O5","N04","U5","U6","E4":
@@ -193,8 +233,12 @@ func lead(route:String,source:Vector2,start:Vector2,aim:Vector2,tip:Vector2,dir:
 			_spear(source,tip,0,t)
 			_fissure(start,tip,t,true)
 		"H6","E8":
-			_ribbon(source+Vector2.UP*w,source+dir*w,p,9.,a)
-			_eruption(start,t,route=="H6")
+			if route=="H6":
+				_gilt(source,aim,dir,t,true)
+				_eruption(aim,t,true)
+			else:
+				_ribbon(source+Vector2.UP*w,source+dir*w,p,9.,a)
+				_eruption(start,t,false)
 		"O3","E3","H7","O2","U4":
 			var wide=route in ["O2","U4"]
 			var span=w*(1.56 if wide else 1.)
@@ -242,17 +286,10 @@ func hit(route:String,source:Vector2,prev:Vector2,p:Vector2,d:Vector2,u:float,in
 				var bend=sin(u*PI)*8.*k
 				for i in [-1.,1.]:
 					_ribbon(p,p+Vector2(bend*i,-6.*k),p+Vector2(2.*i,-15.)*k,2.2,a)
-			elif route=="N06": hud._ice(p,11.*k*sin(PI*u),.32,c,a)
 		"E5","E8": hud._bramble(p,k*.72*sin(PI*u),c,a)
 		"O9","U7","N05":
 			_line(source.lerp(p,smoothstep(.02,.43,u)),p,c,2.3,a*.66)
-			if route=="N05": hud._ice(p,16.*k*sin(PI*u),.24,c,a)
-			elif route=="O9": Style.moving_head(hud,p,d,route,k,u,a)
-		"U2":
-			var grow=smoothstep(0.,.18,u)*(1.-smoothstep(.32,.78,u))
-			for j in [-1,0,1]:
-				var size=15.+sin(salt*3.+j*4.)*3.-absf(j)*6.
-				hud._ice(p+Vector2(5.*j,4.)*k,k*size*grow,.68*j+.15*sin(salt),c,grow)
+			if route=="O9": Style.moving_head(hud,p,d,route,k,u,a)
 		"UA","U8","UK":
 			_ribbon(p-n*8.*k,p+Vector2.UP*22.*k,p+n*8.*k,2.6,a)
 		"N02","E7","H4","H9","O4","U3","U9":

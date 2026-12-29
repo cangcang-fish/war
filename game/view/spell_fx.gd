@@ -273,18 +273,16 @@ func _laser(points,c,w,a):
 	_line(points,Color(c,a),w)
 	_line(points,Color(WHITE,a),maxf(.8,w*.45))
 
-func _ice(p:Vector2,k:float,angle:float,c:Color,a:float):
-	# At the first and last sample the crystal collapses to a point.
-	if k<.5 or a<.015: return
-	var d=Vector2.UP.rotated(angle)*k
-	var n=d.orthogonal()*.36
-	var tip=p+d
-	var base=p-.69*d
-	var mid=p+.06*d
-	_fill([tip,mid+n,base,mid-n],Color("388ada",a),Color(c,a),1.)
-	_fill([tip,mid+n,mid-n],Color("e8feff",a))
-	_fill([tip,base,mid-n],Color(c,a*.74))
-	draw_line(tip,base,Color(WHITE,a),1.,true)
+# Subtle residual chill after the faceted ice breaks. Only follows the
+# existing slow timer. It never marks a target before the initial contact.
+func _chill(p:Vector2,k:float,clock:float,id:int,c:Color):
+	for j in 3:
+		var u=fposmod(clock*.93+j*.381+id*.227,1.)
+		var v=sin(id*2.49+j*4.78+u*2.)
+		var at=p+Vector2(v*(6.+u*2.),-u*(5.+j*2.))*k
+		var glow=sin(PI*u)
+		_glow(at,3.8*k,c,.54*glow)
+		draw_line(at,at+Vector2(.92*v,-1.83)*k,Color("c4fcff",glow),1.13*k,true)
 
 func _bramble(p:Vector2,k:float,c:Color,a:float):
 	if k<.05 or a<.015: return
@@ -315,7 +313,7 @@ func _status(b,e):
 		var k=_scale(s.pos)
 		match e.code:
 			"M02":
-				for side in [-1,1]: _ice(p+Vector2(side*6.,-.8)*k,4.4*k,side*.46,c,.92)
+				if (b.tick-e.tick)*b.dt>.59: _chill(p,k,b.tick*b.dt,id,c)
 			"M03":
 				var center=p+Vector2.UP*24.*k
 				_oval(center,Vector2(9.,3.)*k,c,1.5)

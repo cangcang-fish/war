@@ -22,6 +22,8 @@ const SURFACES=[
 	[Color("79e8ff"),Color("3fbbf9"),6,8,1.55]]
 const CARDS={"M01":Style.EMBER,"M02":Style.FROST,"M03":Style.VOLT,"M04":Style.VOLT,"M05":Style.LEAF,
 	"M06":Style.EMBER,"M07":Style.VOLT,"M08":Style.EMBER,"M09":Style.BLOOD,"M10":Style.SOUL}
+var illumination=preload("contact_light.gd").new()
+var ice=preload("ice_facets.gd").new()
 var batches=[]
 var spots={}
 var impulses={}
@@ -50,6 +52,8 @@ class Batch:
 func setup(view):
 	field=view
 	models=view.models
+	add_child(illumination)
+	add_child(ice)
 	for index in 3:
 		var solid=index==1
 		var batch=Batch.new()
@@ -84,6 +88,8 @@ func _flake():
 	return tool.commit()
 
 func clear():
+	illumination.clear()
+	ice.clear()
 	impulses.clear()
 	if models: models.return_to_pose()
 	for batch in batches: batch.reset()
@@ -100,6 +106,8 @@ func _recoil(victim,axis:Vector2,t:float,force:float):
 	impulses[id]={start=t,axis=tilt,force=force,angle=minf(.164,force*.087/size)}
 
 func present(seconds:float,distance:float):
+	illumination.present(seconds)
+	ice.present(seconds)
 	if not impulses.is_empty():
 		models.return_to_pose()
 		for id in impulses.keys():
@@ -121,7 +129,7 @@ func present(seconds:float,distance:float):
 		batch.surface.set_shader_parameter("pixel_scale",clampf(distance/7.8,.78,1.65))
 
 # Project only at emission, for local budgeting. Movement stays in world space.
-func _spray(at:Vector3,axis:Vector2,t:float,seed_id:int,kind:int,strength:float,density:float,skill=false,card=false):
+func _spray(at:Vector3,axis:Vector2,t:float,seed_id:int,kind:int,strength:float,density:float,route:String,air:bool,skill=false,card=false):
 	var p=field.camera.unproject_position(at)*field.image.size/Vector2(field.stage.size)
 	var cell=Vector2i(floori(p.x/91.),floori(p.y/68.))
 	var load_count:int=spots.get(cell,0)
@@ -132,6 +140,10 @@ func _spray(at:Vector3,axis:Vector2,t:float,seed_id:int,kind:int,strength:float,
 	var heading=axis.angle() if axis.length_squared()>.0001 else seed_id*2.4
 	var salt=seed_id*1.317+t*31.7
 	var dir=Vector3(cos(heading),0.,sin(heading))
+	if load_count<3 or card:
+		illumination.touch(at,axis,t,kind,strength,skill,card,route)
+	if kind==Style.FROST and (load_count<3 or card):
+		ice.emit(at,t,salt,strength,skill or card,route=="M02",air)
 	if not card:
 		var diameter=(.054 if heavy else .034)*strength
 		var time=.135 if heavy else .088
@@ -188,7 +200,33 @@ func _spray(at:Vector3,axis:Vector2,t:float,seed_id:int,kind:int,strength:float,
 			if pool==1 and j%3==0: tint=tone.darkened(.48)
 			var lag=.011*u if pool==0 else .018+.023*u
 			if heavy and j%3==2: lag+=.032+.027*r
+			if kind==Style.FROST and (skill or card) and pool==1 and i%3!=0:
+				lag+=.112+.109*r
+				v.y+=.45
+			if route in ["H6","O2","O8","H1","HK"] and heavy and pool==0 and i%4==0:
+				# A few incandescent fines rise while the heavier chips fall.
+				v=v*.24+Vector3.UP*(.64+.64*r)
+				lag+=.035+.065*u
+				tint=Color("ffe796")
 			batches[pool].emit(contact,t+lag,v,Color(tint,size))
+
+# The ejecta are born once at the meteor's centre, not at each recipient.
+# Keep the dark tumbling rock distinct from the faster incandescent spray.
+func _eject(point:Vector2,t:float,key:int,busy:bool):
+	illumination.meteor(point,t)
+	var origin=Vector3(point.x,.046,point.y)
+	for i in (32 if busy else 60):
+		var r=_noise(key*3.8+i*1.746)
+		var u=_noise(i*7.89+key*1.82)
+		var a=i*2.399+u*.62
+		var d=Vector3(cos(a)-.27,0.,sin(a))
+		var v=d*(.7+r*2.46)+Vector3.UP*(.95+2.25*u)
+		var pos=origin+d*(.04+.113*r)
+		var piece=i%3!=1
+		var shape=Vector3(1.35,1.,.47+.35*u) if piece else Vector3(.88,1.08,1.6)
+		var color=Color("342334").lerp(Color("b76330"),u*.76) if piece else Color("ffc453")
+		var tr=Transform3D(Basis.from_scale(shape),pos)
+		batches[1 if piece else 0].emit(tr,t+.054*r,v,Color(color,.63+.37*u))
 
 func _noise(x:float)->float:
 	var value=sin(x)*43758.5453
@@ -206,9 +244,9 @@ func collect(sim,fx,last:int,busy:bool):
 		var seed_id=e.sequence*23+e.actor
 		if Style.heavy(unit.route) or Style.tier(unit)>=4:
 			_recoil(sim.soldiers[e.target],e.dir,e.tick*sim.dt,strength)
-		_spray(e.at,e.dir,e.tick*sim.dt,seed_id,kind,strength,density)
+		_spray(e.at,e.dir,e.tick*sim.dt,seed_id,kind,strength,density,e.route,sim.soldiers[e.target].airborne)
 		for j in e.extra_at.size():
-			_spray(e.extra_at[j],e.point.direction_to(e.extra[j]),e.tick*sim.dt,seed_id+j+1,kind,.84,density*.64)
+			_spray(e.extra_at[j],e.point.direction_to(e.extra[j]),e.tick*sim.dt,seed_id+j+1,kind,.84,density*.64,e.route,sim.soldiers[e.extra_ids[j]].airborne)
 	if sim.waves:
 		for i in range(sim.waves.releases.size()-1,-1,-1):
 			var e=sim.waves.releases[i]
@@ -223,10 +261,12 @@ func collect(sim,fx,last:int,busy:bool):
 				var axis=prev.direction_to(base)
 				if axis.is_zero_approx(): axis=e.axis
 				_recoil(sim.soldiers[e.ids[j]],axis,t,unit.active.visual)
-				_spray(Vector3(base.x,h,base.y),axis,t,e.leader*53+j,kind,unit.active.visual,density*(.96 if j==0 else .66),true)
+				_spray(Vector3(base.x,h,base.y),axis,t,e.leader*53+j,kind,unit.active.visual,density*(.96 if j==0 else .66),unit.route,sim.soldiers[e.ids[j]].airborne,true)
 	for i in range(sim.magic.events.size()-1,-1,-1):
 		var e=sim.magic.events[i]
 		if e.tick<=last or sim.tick-e.tick>3: break
+		if e.code=="M01" and not e.positions.is_empty():
+			_eject(e.point,e.tick*sim.dt+Elements.impact_delay(e,0)*Elements.DURATION,e.serial,busy)
 		for j in e.positions.size():
 			var base=e.positions[j]
 			var s=sim.soldiers[e.targets[j]]
@@ -235,7 +275,7 @@ func collect(sim,fx,last:int,busy:bool):
 			var dir=prev.direction_to(base)
 			if dir.is_zero_approx(): dir=Vector2.from_angle(j*2.4+e.tick)
 			var t=e.tick*sim.dt+Elements.impact_delay(e,j)*Elements.DURATION
-			_spray(Vector3(base.x,h,base.y),dir,t,e.tick+j,CARDS[e.code],1.18,density,false,true)
+			_spray(Vector3(base.x,h,base.y),dir,t,e.tick+j,CARDS[e.code],1.18,density,e.code,s.airborne,false,true)
 	for batch in batches:
 		if batch.mesh.visible_instance_count!=batch.used:
 			batch.mesh.visible_instance_count=batch.used

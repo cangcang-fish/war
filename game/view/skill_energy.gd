@@ -115,7 +115,7 @@ func emit(layer,b,e,age:float):
 		_put(SWEEP,at,Vector2(reach*2.55,73.*k),dir.angle(),c,t*1.24,seed,power)
 		if e.shape=="环":
 			_put(SWEEP,src-dir*8.*k,Vector2(57.,76.)*k,dir.angle()+PI,c,t*1.21,seed+4,power)
-		if route in ["O2","H6","O6"]: _put(BLAST,at,Vector2(64.,69.)*k,0.,c,t,seed,power*.77)
+		if route in ["O2","H6","O6"]: _put(BLAST,first,Vector2(64.,69.)*k,0.,c,t,seed,power*.68)
 	elif route in ["H8","HA","N08","O7"]:
 		_put(BLAST,target-Vector2.DOWN*11.*k,Vector2(96.,104.)*k,0.,c,t,seed,power*1.22)
 	if count==0: return

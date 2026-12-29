@@ -135,6 +135,17 @@ func _prime(s,a,phase:float):
 		var heel=_project(Vector2(base.x,base.z),base.y)
 		if heel.distance_squared_to(pin)<4.: heel=pin+side*k*9.
 		canvas.draw_line(heel.lerp(pin,gain*.68),pin,Color(IVORY,gain),1.45*k,true)
+		if form in ["hammer","axe"] or (form=="sword" and Style.tier(s.u)>=4):
+			var edge=heel.direction_to(pin)
+			var across=edge.orthogonal()
+			var pulse=smoothstep(.53,.97,phase)
+			var span=4.2 if form=="hammer" else 2.4
+			canvas._glow(pin,k*(9.+7.*pulse),c,pulse*.72)
+			canvas.draw_line(pin-across*k*span,pin+across*k*span,Color(IVORY,pulse),1.45*k,true)
+			for j in 5:
+				var f=fposmod(j*.382+phase*1.34,1.)
+				var at=pin+across*sin(j*5.46+phase*4.)*(3.+f*4.)*k-Vector2.DOWN*15.*f*k
+				canvas.draw_line(at,at-edge*k*1.8,Color(IVORY,sin(f*PI)*pulse),1.05*k,true)
 	else:
 		for j in (5 if Style.tier(s.u)>=4 else 3):
 			var u=fposmod(phase*1.45+j*.371,1.)
@@ -166,26 +177,11 @@ func _trail(a:Vector2,b:Vector2,c:Color,k:float,gain:float):
 	canvas.draw_line(a.lerp(b,.3),b,Color(IVORY,gain),1.45*k,true)
 	canvas._glow(b,11.*k,c,gain)
 
-func _bolt(p:Vector2,q:Vector2,c:Color,k:float,age:float,seed:int,branches=false):
-	if age<0. or age>.32 or p.distance_squared_to(q)<1.: return
-	var fade=1.-smoothstep(.09,.32,age)
-	var jag=PackedVector2Array([p])
-	var n=clampi(ceili(p.distance_to(q)/7.),5,41)
-	var jitter=minf(k*.74,p.distance_to(q)*.022)
-	var side=p.direction_to(q).orthogonal()
-	var phase=floorf(age*24.)*2.43+seed*9.12
-	for j in range(1,n):
-		var v=j/float(n)
-		var at=p.lerp(q,v)+side*(sin(j*23.84+phase)*3.8+cos(j*j*7.1+phase)*4.+sin(v*PI+phase)*6.)*jitter
-		jag.append(at)
-		if branches and j%6==2:
-			var branch=at+side*cos(phase+j)*12.*k
-			canvas._line([at,branch,branch+(q-p)*.06+side*3.],Color(c,.68*fade),1.1*k)
-	jag.append(q)
-	canvas._line(jag,Color(c,fade*.19),6.7*k)
-	canvas._line(jag,Color(c,fade*.87),2.33*k)
-	canvas._line(jag,Color(c.lerp(Color("edf9ff"),.74),fade),maxf(.93,1.07*k))
+const Discharge=preload("discharge.gd")
 
+func _bolt(p:Vector2,q:Vector2,c:Color,k:float,age:float,seed:int,branches=false):
+	if age<0. or age>.32: return
+	Discharge.draw(canvas,p,q,c,k,age,seed,1.-smoothstep(.063,.30,age),branches)
 
 func _breath(mouth:Vector2,aim:Vector2,d:Vector2,k:float,t:float,seed:int):
 	if t>=1.: return
@@ -194,13 +190,18 @@ func _breath(mouth:Vector2,aim:Vector2,d:Vector2,k:float,t:float,seed:int):
 	var side=d.orthogonal()
 	var scroll=smoothstep(0.,.21,t)
 	var plume=mouth+d*reach*scroll
-	canvas._glow(mouth,k*32.,FIRE,fade*.83)
-	for i in 24:
-		var v=lerpf(smoothstep(.43,1.,t)*.91,1.,fposmod(i*.383+t*1.7,1.))
-		var p=mouth.lerp(plume,v)+side*sin(i*7.7)*v*reach*.32*scroll
-		p.y-=k*27.*v*v
-		canvas._glow(p,k*(10.+13.*v),FIRE,fade*.95)
-		canvas.draw_line(p,p-d*k*6.,Color(IVORY,fade),1.5*k,true)
+	canvas._glow(mouth,k*24.,FIRE,fade*.77)
+	for i in 19:
+		var turn=seed*.31+i*3.871
+		var age=fposmod(i*.383+t*(1.44+.35*sin(turn)),1.)
+		var v=lerpf(smoothstep(.43,1.,t)*.91,1.,age)
+		var p=mouth.lerp(plume,v)+side*sin(turn*4.11)*v*reach*.21*scroll
+		var rise=(6.+17.*absf(cos(turn)))*v*v
+		p.y-=k*rise
+		var hot=fade*(.43+.52*absf(sin(turn*2.33)))*smoothstep(.0,.13,age)
+		var drift=(d+side*.31*cos(turn)+Vector2.UP*rise*.037).normalized()
+		canvas._glow(p,k*(5.+6.*v),FIRE,hot*.48)
+		canvas.draw_line(p,p-drift*k*(2.+4.2*absf(sin(turn))),Color(IVORY,hot),1.06*k,true)
 
 func _bind(p:Vector2,c:Color,k:float,t:float,seed:int):
 	if t>=1.: return
@@ -264,6 +265,8 @@ func _burst(b,e,age:float):
 			for pos in e.positions: extent=maxf(extent,(pos-e.source).dot(e.axis))
 			var ground=route in ["O8","OK","E5"]
 			tip=_project(e.source+e.axis*extent,.012 if ground else .10)
+		if count and route in ["H6","H1"]:
+			aim=_project(e.positions[0],_height(b.soldiers[e.ids[0]],e.heights[0]))
 		strokes.lead(route,source,start,aim,tip,facing,t)
 	for i in count:
 		var s=b.soldiers[e.ids[i]]
@@ -273,10 +276,10 @@ func _burst(b,e,age:float):
 		if u<0.: break
 		if u<1. and chain:
 			var thickness=k*(1. if rich else .62)/(1.+.2*i)
-			_bolt(last,p,c,thickness,age-delay,seed+i,rich and tier>=4 and count>1)
+			_bolt(last,p,c,thickness,age-delay,seed+i,rich and (tier>=4 or i==0))
 		if layer<4 and i<(6 if rich else 2) and u<.93:
 			strokes.hit(route,source,last,p,facing,u,i)
 			if route in DARK: _bind(p,c,k,u,seed+i)
-			if route=="N10": _bolt(p+Vector2.UP*41.*k,p,c,k,age-delay,seed+i)
+			if route=="N10": _bolt(p+Vector2.UP*41.*k,p,c,k,age-delay,seed+i,rich)
 		last=p
 	strokes.hud=null
