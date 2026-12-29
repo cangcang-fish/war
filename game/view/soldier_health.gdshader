@@ -26,6 +26,14 @@ void fragment() {
 		} else if (x<after) {
 			tint=vec3(1.0,0.995,0.96);
 		}
+		// Five equal sections. Do not quantise HP or the draining edge.
+		float cell=width/5.0;
+		float tick=mod(x,cell);
+		if (x>=cell && tick<1.0) {
+			tint=mix(tint,vec3(0.018,0.028,0.05),0.78);
+		} else if (x>=cell && tick<2.0) {
+			tint+=vec3(0.055);
+		}
 	} else if (min(pixel.x,total.x-pixel.x)<1.0 && min(pixel.y,total.y-pixel.y)<1.0) {
 		opacity=0.42;
 	}

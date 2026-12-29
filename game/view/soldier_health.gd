@@ -111,7 +111,7 @@ func present(b,fraction:float):
 		var pos=field.camera.unproject_position(_anchor(s))
 		if pos.x<0. or pos.x>extent.x or pos.y<0. or pos.y>extent.y: continue
 		var length=clampf(22.*zoom+6.*(s.u.get("stature",1.)-1.),18.,38.)
-		var w=maxi(16,roundi(length/scale.x))
+		var w=2+5*maxi(4,roundi((length/scale.x-2.)/5.))
 		var h=clampi(roundi((5.4+.65*(zoom-1.))/scale.y),4,12)
 		var left=roundf(pos.x-w*.5)
 		var top=roundf(pos.y)-h-2.

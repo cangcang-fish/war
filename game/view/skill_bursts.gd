@@ -14,8 +14,10 @@ var spots={}
 
 const JET=preload("skill_breath.gdshader")
 var jets=[]
+var energy=preload("skill_energy.gd").new()
 
 func setup(hud,noise):
+	energy.setup(hud,noise)
 	# Reuse the spell renderer's seamless noise tile and two pooled quads.
 	for i in 2:
 		var jet=ColorRect.new()
@@ -33,12 +35,16 @@ func _mouth(p:Vector2,axis:Vector2)->Vector2:
 
 func present(hud,b,extra:float,enabled:bool):
 	var n=0
+	energy.begin(hud)
 	if enabled and b.waves:
 		canvas=hud
 		for i in range(b.waves.releases.size()-1,-1,-1):
 			var e=b.waves.releases[i]
-			var t=((b.tick-e.tick)*b.dt+extra)/.72
-			if t>=1. or n==jets.size(): break
+			var age=(b.tick-e.tick)*b.dt+extra
+			if age>.84: break
+			energy.emit(self,b,e,age)
+			var t=age/.72
+			if t>=1. or n==jets.size(): continue
 			if b.soldiers[e.leader].u.id!="N11": continue
 			var mouth=_mouth(e.source,e.axis)
 			var ray=_project(e.point,.082)-mouth
@@ -55,6 +61,7 @@ func present(hud,b,extra:float,enabled:bool):
 			jet.show()
 			n+=1
 		canvas=null
+	energy.finish()
 	for i in range(n,jets.size()): jets[i].hide()
 
 
@@ -164,7 +171,7 @@ func _bolt(p:Vector2,q:Vector2,c:Color,k:float,age:float,seed:int,branches=false
 	var fade=1.-smoothstep(.09,.32,age)
 	var jag=PackedVector2Array([p])
 	var n=clampi(ceili(p.distance_to(q)/7.),5,41)
-	var jitter=minf(k,p.distance_to(q)*.027)
+	var jitter=minf(k*.74,p.distance_to(q)*.022)
 	var side=p.direction_to(q).orthogonal()
 	var phase=floorf(age*24.)*2.43+seed*9.12
 	for j in range(1,n):
