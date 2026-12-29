@@ -60,6 +60,19 @@ func touch(at:Vector3,dir:Vector2,t:float,kind:int,power:float,skill:bool,card:b
 			time=.29
 			range_m=.64
 			energy=1.65
+		Style.LEAF,Style.SOUL,Style.BLOOD,Style.TIDE:
+			if not skill and not card: return
+			type=ICE
+			time=.34
+			range_m=.68
+			energy=1.86
+			match kind:
+				Style.LEAF: col=Color("8acf34")
+				Style.BLOOD:
+					col=Color("ff1545")
+					energy=2.94
+				Style.SOUL: col=Color("27eac8")
+				Style.TIDE: col=Color("4dadff")
 		Style.AXE,Style.STONE:
 			col=SUN if route=="H6" else AMBER
 			energy=2.92
@@ -68,6 +81,18 @@ func touch(at:Vector3,dir:Vector2,t:float,kind:int,power:float,skill:bool,card:b
 		Style.STEEL:
 			if not skill and power<1.2: return
 		_: return
+	if route=="M07" or (skill and route in ["UA","UK","U6","E6"]):
+		type=EDGE
+		col=Color("b34cff")
+		energy=2.62
+		time=.24
+	elif route=="M06":
+		col=Color("ff812f")
+		range_m=.67
+	elif route=="M08":
+		range_m=.61
+		energy=3.95
+		time=.27
 	var scale=clampf(power,.8,1.5)
 	if not (skill or card):
 		energy*=.58

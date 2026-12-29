@@ -203,29 +203,6 @@ func _breath(mouth:Vector2,aim:Vector2,d:Vector2,k:float,t:float,seed:int):
 		canvas._glow(p,k*(5.+6.*v),FIRE,hot*.48)
 		canvas.draw_line(p,p-drift*k*(2.+4.2*absf(sin(turn))),Color(IVORY,hot),1.06*k,true)
 
-func _bind(p:Vector2,c:Color,k:float,t:float,seed:int):
-	if t>=1.: return
-	var a=1.-smoothstep(.39,.96,t)
-	var dark=Color("3d172e") if c.r>c.b else Color("203047")
-	var radius=(10.-4.*t)*k
-	var origin=p+Vector2.UP*5.*t*k
-	for j in 2:
-		var prev=Vector2.ZERO
-		for i in 19:
-			var v=i/18.
-			var phase=v*TAU*(1.11+.07*sin(seed))+seed+t*6.+PI*j
-			var front=.5+.5*sin(phase)
-			var taper=sin(v*PI)
-			var q=Vector2(cos(phase)*radius*(.62+.52*taper),k*(sin(phase)*3.3-v*23.+11.))
-			var at=origin+q+Vector2.RIGHT*k*v*3.*sin(seed+t*5.)
-			if i>0 and front>.14:
-				var width=maxf(.82,taper*k*(1.1+2.1*front))
-				var opacity=a*front
-				canvas.draw_line(prev,at,Color(dark,opacity),width*1.43,true)
-				canvas.draw_line(prev,at,Color(c,opacity),width*.76,true)
-				if i%4==2: canvas._glow(at,k*5.4,c,opacity*.63)
-			prev=at
-
 func _burst(b,e,age:float):
 	var caster=b.soldiers[e.leader]
 	var route:String=caster.u.route
@@ -279,7 +256,7 @@ func _burst(b,e,age:float):
 			_bolt(last,p,c,thickness,age-delay,seed+i,rich and (tier>=4 or i==0))
 		if layer<4 and i<(6 if rich else 2) and u<.93:
 			strokes.hit(route,source,last,p,facing,u,i)
-			if route in DARK: _bind(p,c,k,u,seed+i)
+			if route in DARK: canvas._glow(p,13.*k,c,.52*(1.-smoothstep(.0,.44,u)))
 			if route=="N10": _bolt(p+Vector2.UP*41.*k,p,c,k,age-delay,seed+i,rich)
 		last=p
 	strokes.hud=null

@@ -71,10 +71,13 @@ func _draw():
 			var e=b.magic.events[i]
 			if b.tick-e.tick>100: break
 			if b.winner<0 and STATUS.has(e.code): _status(b,e)
-		for i in b.magic.events.size():
+		var earliest=latest+1
+		while earliest>0 and (b.tick-b.magic.events[earliest-1].tick)*b.dt+extra<Elements.DURATION:
+			earliest-=1
+		for i in range(earliest,latest+1):
 			var e=b.magic.events[i]
 			var t=((b.tick-e.tick)*b.dt+extra)/Elements.DURATION
-			if t>=0. and t<1.: _impact(e,t,latest-i)
+			if t>=0.: _impact(e,t,latest-i)
 	if not preview.is_empty() and b.winner<0: _target(b,preview)
 
 func _screen(v:Vector2)->Vector2:
@@ -293,13 +296,15 @@ func _bramble(p:Vector2,k:float,c:Color,a:float):
 		_line(path,Color(c,a),2.1*k)
 		_fill([path[1],p+Vector2(22,-20)*d,path[1]+d*Vector2(1.,4.)],Color(c,a))
 
-func _seal(p:Vector2,k:float,c:Color,a:float):
-	draw_circle(p,12.*k,Color("462466",a*.89),true,-1,true)
-	draw_circle(p,12.*k,Color(c,a),false,1.5*k,true)
-	var offset=Vector2(6,6)*k
-	draw_line(p-offset,p+offset,Color(WHITE,a),1.5*k,true)
-	_fill([p+offset,p+offset*Vector2(.93,.08),p+offset*Vector2(.08,.93)],Color(WHITE,a))
-	_laser([p+Vector2(-10,10)*k,p+Vector2(10,-10)*k],c,2.7*k,a)
+func _silenced(p:Vector2,k:float,t:float,c:Color):
+	var tilt=Vector2(.8,-.62)*k*7.
+	var offset=Vector2(.47,.84)*k
+	for i in [-1.,1.]:
+		var start=p+offset*i*1.8
+		var end=start+Vector2(.57*sin(t*18.+i),5.7*i)*k
+		draw_line(start,end,Color(c,.82),1.25*k,true)
+	draw_line(p-tilt,p+tilt,Color(INK,.87),2.31*k,true)
+	draw_line(p-tilt,p+tilt,Color("e4acff",.93),1.12*k,true)
 
 func _status(b,e):
 	var c=TINT[e.code]
@@ -318,9 +323,13 @@ func _status(b,e):
 				var center=p+Vector2.UP*24.*k
 				_oval(center,Vector2(9.,3.)*k,c,1.5)
 				_star(center+Vector2.from_angle(b.tick*.51)*Vector2(9.,3.)*k,4.*k,c,.95)
-			"M05": _bramble(p,.48*k,c,.9)
-			"M06": _laser([p+Vector2(-4,-16)*k,p+Vector2(1,-12)*k,p+Vector2(-2,-10)*k,p+Vector2(3,-6)*k],c,1.5,.92)
-			"M07": _seal(p+Vector2(7,-10)*k,.47*k,c,.95)
+			"M05":
+				if (b.tick-e.tick)*b.dt>.58: _bramble(p,.38*k,c,.67)
+			"M06":
+				if (b.tick-e.tick)*b.dt>.39:
+					_laser([p+Vector2(-4,-16)*k,p+Vector2(1,-12)*k,p+Vector2(-2,-10)*k,p+Vector2(3,-6)*k],c,1.35,.81)
+			"M07":
+				if (b.tick-e.tick)*b.dt>.42: _silenced(p+Vector2(6,-10)*k,k,b.tick*b.dt,c)
 
 func _impact(e,t:float,order:int):
 	# Retain one cue per locked target, including overflow casts.

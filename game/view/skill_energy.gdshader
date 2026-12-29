@@ -102,20 +102,14 @@ void fragment() {
 		haze=spine(length(q*vec2(.85,1.6)),.17)*smoothstep(.33,.57,ice)*.72;
 		detail=spine(ice-.54,.037)*spine(length(q),.18)*.22;
 	} else if (family==5) {
-		// Two curling ribbons with broken far edges. Negative space at the
-		// centre leaves the victim's silhouette intact.
+		// The world weave occludes behind the body. Only drifting wisps
+		// of the same colour are left on this layer.
 		float level=.5-y;
-		float wind=level*8.8-t*9.+salt;
-		float width=.15+.12*level+.04*(f-.5);
-		for (int i=0;i<2;i++) {
-			float a=wind+float(i)*3.14159;
-			float s=p.x-cos(a)*width;
-			float thread=s+.055*(grain-.48);
-			float front=.52+.46*sin(a);
-			hot+=spine(thread,.009)*front*.75;
-			detail+=spine(thread,.051)*front*(.7+.8*grain);
-			haze+=spine(s,.097)*.42;
-		}
+		float wind=level*6.7-t*7.2+salt;
+		float s=p.x-.18*cos(wind)-.15*(grain-.48);
+		float vapor=plume(vec2(s*2.2,y*1.44),t*.86);
+		haze=spine(s,.14)*smoothstep(.32,.67,vapor)*.52;
+		detail=spine(s-.12*grain,.047)*smoothstep(.38,.69,vapor)*.67;
 		fade*=sin(3.14159*level);
 	} else if (family==6) {
 		// The discharge owns the only filament. This is the ionised air.

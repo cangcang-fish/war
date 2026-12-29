@@ -110,9 +110,13 @@ static func pick(book,b,team:int,code:String)->Dictionary:
 					tie+=1
 				"M04": score+=1
 				"M05":
-					if danger.is_empty(): score+=1
-					elif danger.has(s.id): score+=1
-					if b.tick>=s.root_until: tie+=1
+					# A cluster of already rooted attackers must not outscore
+					# a still-mobile breach. Count only the capped recipients.
+					if danger.is_empty():
+						score+=1
+					elif danger.has(s.id):
+						if b.tick>=s.root_until: score+=1
+						tie+=1
 				"M06":
 					score+=maxf(0.,b.effective_armor(s)-maxf(0.,s.u.armor-18.))
 					tie+=1

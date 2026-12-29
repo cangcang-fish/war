@@ -23,6 +23,8 @@ const SURFACES=[
 const CARDS={"M01":Style.EMBER,"M02":Style.FROST,"M03":Style.VOLT,"M04":Style.VOLT,"M05":Style.LEAF,
 	"M06":Style.EMBER,"M07":Style.VOLT,"M08":Style.EMBER,"M09":Style.BLOOD,"M10":Style.SOUL}
 var illumination=preload("contact_light.gd").new()
+var weave=preload("spell_weave.gd").new()
+var soldiers=[]
 var ice=preload("ice_facets.gd").new()
 var batches=[]
 var spots={}
@@ -54,6 +56,8 @@ func setup(view):
 	models=view.models
 	add_child(illumination)
 	add_child(ice)
+	add_child(weave)
+	weave.setup(view)
 	for index in 3:
 		var solid=index==1
 		var batch=Batch.new()
@@ -90,6 +94,8 @@ func _flake():
 func clear():
 	illumination.clear()
 	ice.clear()
+	weave.clear()
+	soldiers=[]
 	impulses.clear()
 	if models: models.return_to_pose()
 	for batch in batches: batch.reset()
@@ -108,6 +114,7 @@ func _recoil(victim,axis:Vector2,t:float,force:float):
 func present(seconds:float,distance:float):
 	illumination.present(seconds)
 	ice.present(seconds)
+	weave.present(seconds,soldiers)
 	if not impulses.is_empty():
 		models.return_to_pose()
 		for id in impulses.keys():
@@ -203,6 +210,22 @@ func _spray(at:Vector3,axis:Vector2,t:float,seed_id:int,kind:int,strength:float,
 			if kind==Style.FROST and (skill or card) and pool==1 and i%3!=0:
 				lag+=.112+.109*r
 				v.y+=.45
+			if route=="M06" or (skill and route=="HA"):
+				if pool==1:
+					# Cold armour plates interspersed with molten edges.
+					tint=Color("423947").lerp(Color("9b9fab"),r) if i%3 else Color("ff833c")
+					v.y+=.56
+					lag+=.084*u
+				elif i%2: tint=Color("ffdd8f")
+			elif route=="M07":
+				tint=Color("d98bff") if pool==0 else Color("8431be")
+				v.y+=.52
+				v.x*=.49
+				v.z*=.49
+			elif kind==Style.SOUL and pool==0:
+				v.y=1.+r
+				v.x*=.55
+				v.z*=.55
 			if route in ["H6","O2","O8","H1","HK"] and heavy and pool==0 and i%4==0:
 				# A few incandescent fines rise while the heavier chips fall.
 				v=v*.24+Vector3.UP*(.64+.64*r)
@@ -233,6 +256,7 @@ func _noise(x:float)->float:
 	return value-floorf(value)
 
 func collect(sim,fx,last:int,busy:bool):
+	soldiers=sim.soldiers
 	spots.clear()
 	var density=.54 if busy else 1.
 	for i in range(fx.events.size()-1,-1,-1):
@@ -260,12 +284,18 @@ func collect(sim,fx,last:int,busy:bool):
 				var t=e.tick*sim.dt+Skills.hit_delay(unit.route,e.shape,j)
 				var axis=prev.direction_to(base)
 				if axis.is_zero_approx(): axis=e.axis
-				_recoil(sim.soldiers[e.ids[j]],axis,t,unit.active.visual)
+				var target=sim.soldiers[e.ids[j]]
+				_recoil(target,axis,t,unit.active.visual)
+				if j<(3 if busy else 6):
+					weave.bind_hit(target,base,h,t,e.leader*53+j,kind,unit.route,unit.active.visual,busy)
 				_spray(Vector3(base.x,h,base.y),axis,t,e.leader*53+j,kind,unit.active.visual,density*(.96 if j==0 else .66),unit.route,sim.soldiers[e.ids[j]].airborne,true)
 	for i in range(sim.magic.events.size()-1,-1,-1):
 		var e=sim.magic.events[i]
 		if e.tick<=last or sim.tick-e.tick>3: break
-		if e.code=="M01" and not e.positions.is_empty():
+		if e.positions.is_empty(): continue
+		if e.code=="M08":
+			weave.split(e.point,e.tip,e.tick*sim.dt,Elements.LINE_TIME*Elements.DURATION,e.serial,busy)
+		elif e.code=="M01":
 			_eject(e.point,e.tick*sim.dt+Elements.impact_delay(e,0)*Elements.DURATION,e.serial,busy)
 		for j in e.positions.size():
 			var base=e.positions[j]
@@ -275,7 +305,10 @@ func collect(sim,fx,last:int,busy:bool):
 			var dir=prev.direction_to(base)
 			if dir.is_zero_approx(): dir=Vector2.from_angle(j*2.4+e.tick)
 			var t=e.tick*sim.dt+Elements.impact_delay(e,j)*Elements.DURATION
-			_spray(Vector3(base.x,h,base.y),dir,t,e.tick+j,CARDS[e.code],1.18,density,e.code,s.airborne,false,true)
+			var tag=e.serial*23+j
+			var power=1.45 if e.code=="M09" and e.damage[j]==200 else 1.18
+			weave.bind_hit(s,base,h,t,tag,CARDS[e.code],e.code,power,busy)
+			_spray(Vector3(base.x,h,base.y),dir,t,tag,CARDS[e.code],power,density,e.code,s.airborne,false,true)
 	for batch in batches:
 		if batch.mesh.visible_instance_count!=batch.used:
 			batch.mesh.visible_instance_count=batch.used

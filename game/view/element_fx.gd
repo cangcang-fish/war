@@ -5,6 +5,7 @@ const SURFACE=preload("res://view/element_surface.gdshader")
 const KINDS={"M01":1,"M02":2,"M03":3,"M09":9,"M04":4,"M05":5,"M06":6,"M07":7,"M08":8,"M10":10}
 const LIMIT=4
 const DURATION=.70
+const LINE_TIME=.44
 static var noise_tile:Texture2D
 var layers=[]
 var casts=[]
@@ -66,6 +67,12 @@ func present(board,enabled,extra):
 		if t>=1. or casts.size()>=LIMIT: break
 		if t<=0. or not KINDS.has(e.code) or e.positions.is_empty(): continue
 		var at=e.positions[0] if e.code in ["M03","M04","M07","M10"] else e.point
+		if e.code in ["M07","M10"]:
+			# Keep the shared crest over the affected formation. No unhit
+			# members, hand slots or later arrivals influence its position.
+			at=Vector2.ZERO
+			for point in e.positions: at+=point
+			at/=float(e.positions.size())
 		if field.camera.is_position_behind(field.world(at,0.)): continue
 		var p=_screen(at)
 		var pixel=_screen(at+Vector2(.1,0.)).distance_to(p)
@@ -97,6 +104,7 @@ func present(board,enabled,extra):
 		mat.set_shader_parameter("lift",rise)
 		mat.set_shader_parameter("squash",tilt)
 		mat.set_shader_parameter("gain",gain)
+		if e.code=="M08": mat.set_shader_parameter("travel_time",LINE_TIME)
 		plate.show()
 		casts.append({event=e,point=p,scale=k,time=t,gain=gain,tilt=tilt,lift=rise})
 	for i in range(casts.size(),previous): layers[i].hide()
@@ -258,16 +266,17 @@ func bind_souls(e,p,k,t,a):
 	var red=Color("ff1745")
 	var moon=p-Vector2(0.,85.+t*37.)*k*lift
 	var pull=smoothstep(.32,.84,t)
-	var orbit=31.*k*smoothstep(0.,.25,t)
-	var angle=t*8.
-	if orbit>1.:
-		for j in 3:
-			var arc=arc_points(moon,Vector2(1.34,.67)*orbit,angle+j*2.095,1.87,-.35)
-			strip(arc,1.45*k,red,a*.89)
+	# Uneven solar prominences peel away from the eclipse.
+	for j in (2 if compact else 5):
+		var angle=e.serial+j*2.41+t*(2.4+.66*sin(j))
+		var r=k*(41.+sin(t*9.+j)*4.)*smoothstep(-.06,.26,t)*(1.-smoothstep(.76,.995,t))
+		if r<1.: continue
+		var arc=arc_points(moon,Vector2(1.17,.97)*r,angle,.62+.34*cos(j),-.29)
+		strip(arc,1.38*k,red,a*.76)
 	for i in e.positions.size():
 		var soldier=soldiers[e.targets[i]]
 		var pos=field.models.displayed(soldier) if soldier.hp>0 else e.positions[i]
-		var q=_screen(pos)
+		var q=_screen(pos)+Vector2.UP*11.*k
 		var heavy=e.damage[i]==200
 		var grow=smoothstep(.015+.022*i,.27+.023*i,t)
 		if grow<.02: continue
@@ -279,41 +288,34 @@ func bind_souls(e,p,k,t,a):
 			var twist=sin(PI*u)
 			var bend=Vector2(side*(50+6*i)*sin(u*3.2+t*4.+i*.72),17.*cos(u*8.-t*6.+i))*k
 			stalk.append(moon.lerp(q,u)+twist*bend*(1.-.64*pull))
-		silk(stalk,k*(3.7 if heavy else 2.05),a*(.94 if heavy else .77))
+		silk(stalk,k*(3.4 if heavy else 1.95),a*(.91 if heavy else .66))
+		if not compact and t>.39:
+			var pulse=PackedColorArray()
+			for j in stalk.size():
+				var u=j/21.
+				var glow=exp(-absf(u-1.+pull)*11.)
+				pulse.append(Color("ffbc91",a*glow))
+			draw_polyline_colors(stalk,pulse,maxf(1.,k*1.39),true)
 		var bead=stalk[clampi(roundi((1.-pull)*21.),0,21)]
 		_glow(bead,k*13,red,a*.9)
 		if heavy: gleam(bead,k*4.,Color("ff9567"),a)
-		# The spiral follows the same soldier as they move. Keep a gap
-		# on the back half-turn so the torso occludes each loop.
-		var meta=field.models.manifest.get(soldier.u.id)
-		var height=clampf(meta.height*meta.scale if meta else .19,.13,.31)
-		var radius=(.112-.042*pull)*clampf(height/.19,.85,1.35)
-		var angle0=t*12.+i*2.42
-		var spin=(11.1+1.72*sin(i*4.8)+1.5*pull)*side
-		var turns=28 if compact else 40
-		var path=PackedVector2Array()
-		var length=smoothstep(.2,1.,grow)
-		if length<.02: continue
-		for j in turns+1:
-			var h=float(j)/turns*length
-			var ang=angle0+h*spin+.55*sin(h*6.+i)
-			var front=sin(ang)
-			var r=radius*(1.05-.26*h)
-			var v=Vector3(pos.x+r*cos(ang),height*(.065+h*.94),pos.y+r*front)
-			var point=field.camera.unproject_position(v)*field.image.size/Vector2(field.stage.size)+field.image.position-field.overlay.position
-			if front>-.72: path.append(point)
-			if front<=-.72 or j==turns:
-				if path.size()>=2:
-					_line(path,Color("240318",.91*a),3.3*k)
-					_line(path,Color("ff174a" if not heavy else "ff7375",a),1.62*k)
-				path.clear()
+		# A small secondary stream peels from the same tether on execute.
+		# Contact wraps are depth-tested world strips in spell_weave.
+		if heavy and not compact and t>.29:
+			var ribbon=PackedVector2Array()
+			for j in stalk.size():
+				var u=j/21.
+				ribbon.append(stalk[j]+Vector2.from_angle(t*16.+u*8.+i)*k*5.8*sin(PI*u))
+			strip(ribbon,k*1.23,Color("ff7180"),a*.78)
 	var finish=smoothstep(.43,.71,t)
 	var slash=a*smoothstep(.39,.51,t)*(1.-smoothstep(.69,.86,t))
 	if slash>.01:
-		for j in 2:
-			var ribbon=arc_points(p,Vector2(116-j*16,53-j*9)*k,finish*3.9-1.61-j*.46,3.62,-.48)
-			silk(ribbon,k*(5.-2.*j),slash*.86)
-			gleam(ribbon[-1],11*k,Color("ffb0a1"),slash)
+		for i in e.positions.size():
+			if e.damage[i]!=200: continue
+			var pos=_screen(e.positions[i])+Vector2.UP*13.*k
+			var ribbon=arc_points(pos,Vector2(21.,10.)*k,finish*3.9-1.61-i*.53,2.67,-.61+i*.29)
+			silk(ribbon,k*2.66,slash*.72)
+			gleam(ribbon[-1],6.4*k,Color("ffb0a1"),slash)
 	for j in (9 if compact else 29):
 		var u=fposmod(j*.618+t*.84,1.)
 		var rad=Vector2.from_angle(u*4.+j*2.401)*Vector2(1.,.58)*(1.-u*.78)*k*113.
@@ -337,150 +339,187 @@ func chain(e,k,t,a):
 		previous=q
 
 func briars(e,p,k,t,a):
-	var leaf=Color("bafe7a")
+	# Short roots burrow into the target's feet. The vertical coil lives
+	# in 3D, so these splinters need not be drawn over a soldier's body.
 	for i in e.positions.size():
 		var q=_screen(e.positions[i])
-		var u=smoothstep(.02+i*.017,.49+i*.017,t)
-		if u<.03: continue
-		var root=p.lerp(q,.43)
-		var tendril=PackedVector2Array([root])
-		for h in 12:
-			var f=h/11.*u
-			tendril.append(root.lerp(q,f)+Vector2.from_angle(f*8.+i)*7.*k*sin(f*PI))
-		_line(tendril,Color("102618",a),4.*k)
-		_line(tendril,Color("83c842",a),1.3*k)
-		for side in [-1,1]:
-			var pts=PackedVector2Array()
-			for j in 15:
-				var h=u*j/14.
-				var d=cos(h*4.8+i*.77)
-				var x=q+Vector2(side*(14.-h*5.+3.6*d),-(33.+6.*d)*h+sin(h*7.+i)*4.)*k
-				pts.append(x)
-				if j in [5,10,14]:
-					var tip=x+Vector2(side*(7.+3.*d),-7.)*k*u
-					draw_primitive([x-Vector2.UP*3.*k,x+Vector2.UP*3.*k,tip],[Color("305622",a),Color("88cd42",a),Color(leaf,a)],[])
-			strip(pts,2.95*k,Color("0d2916"),a)
-			strip(pts,1.95*k,Color("518531"),a)
-			_line(pts,Color(leaf,a*.82),1.1*k)
-			_glow(pts[-1],9.*k,leaf,a*.78)
+		var seed=e.serial*3.27+i*5.73
+		var elapsed=t-impact_delay(e,i)
+		var reach=smoothstep(-.23,.0,elapsed)
+		if reach<.015: continue
+		var from=p.lerp(q,.42)+Vector2.from_angle(seed)*16.*k
+		var root=lightning_path(from,q,4.7*k,seed,3)
+		var count=clampi(ceili(reach*(root.size()-1))+1,2,root.size())
+		var path=root.slice(0,count)
+		strip(path,2.7*k,Color("15260d"),a*.93)
+		_line(path,Color("85bf47",a*.78),1.26*k)
+		if elapsed<.0: continue
+		var lift=smoothstep(.0,.22,elapsed)
+		for j in (2 if compact else 4):
+			var spin=seed+j*2.39
+			var d=Vector2.from_angle(spin)*Vector2(1.,squash)
+			var v=d.orthogonal()
+			var foot=q+d*k*(7.+2.*sin(spin))
+			var bud=foot+k*lift*(d*(9.+5.*cos(spin))-Vector2.DOWN*(5.+7.*absf(cos(spin))))
+			var feather=v*(2.4+sin(spin))*k*lift
+			if lift<.1: continue
+			var joint=foot.lerp(bud,.29)
+			var fade=a*(1.-smoothstep(.27,.59,elapsed))
+			draw_primitive([foot,joint+feather,bud,joint-feather],[Color("213a15",fade),Color("31571f",fade),Color("d7ff72",fade),Color("7baa2f",fade)],[])
+			draw_line(joint,bud,Color("c3ed66",fade),.94*k,true)
+			_glow(bud,6.*k,Color("b7fa66"),.53*fade)
 
 func melt(e,p,k,t,a):
 	var amber=Color("ffba43")
 	var fire=Color("ff4710")
-	var f=smoothstep(.01,.24,t)
-	if f<1.:
+	var elapsed=t-impact_delay(e,0)
+	var f=clampf(t/.21,0.,1.)
+	if elapsed<0.:
 		var d=Vector2(-.48,-1.).normalized()
-		var x=p+d*159.*k*(1.-f)
-		_glow(x,39.*k,fire,a)
-		strip(PackedVector2Array([x+d*90.*k,x+d*16.*k,x]),10.*k,amber,a)
-		draw_circle(x,10.*k,Color("702422",a))
-		draw_arc(x,10.*k,t*11.,t*11.+4.9,19,Color(amber,a),2.8*k,true)
-	var u=smoothstep(.18,.53,t)
-	if u<.02: return
+		var x=p+d*159.*k*(1.-f*f)
+		_glow(x,28.*k,fire,a)
+		var tail=lightning_path(x+d*67.*k,x,3.4*k,e.serial,3)
+		strip(tail,7.*k,fire,a*.83)
+		strip(tail,2.45*k,amber,a)
+		var v=Vector2.from_angle(f*4.7)*k*7.6
+		draw_primitive([x+v,x+.78*v.orthogonal(),x-v,x-.78*v.orthogonal()],[Color(amber,a),Color(fire,a),Color("351719",a),Color("642b24",a)],[])
+		return
 	for i in e.positions.size():
 		var x=_screen(e.positions[i])+Vector2.UP*14.*k
-		var d=Vector2.from_angle(i*2.4)*k
-		var crack=lightning_path(x-d*11.,x+d*11.,6.*k,i+7,3)
-		_line(crack,Color("4a1512",a*u),5.*k)
-		_line(crack,Color(amber,a*u),1.65*k)
-		_glow(x,24.*k,fire,a*u*.8)
-		for j in (2 if compact else 5):
-			var v=d.rotated(j*1.24)
-			var tip=x+(v*(18.+j*3.)+Vector2.UP*k*(32.+j*4.)*(1.-t))*u
-			var n=v.rotated(7.*t)*6.2*u
-			draw_primitive([tip+n,tip+n.orthogonal()*.8,tip-n],[Color(amber,a),Color("4e393d",a),Color("a7998d",a)],[])
-			draw_line(tip+n,tip-n,Color(fire,a),k,true)
+		var salt=e.serial+i*2.731
+		var d=Vector2.from_angle(salt)
+		var hot=exp(-elapsed*4.48)
+		var grow=smoothstep(-.024,.17,elapsed)
+		var crack=lightning_path(x-d*9.*k,x+d*9.*k,4.*k,salt,3)
+		_line(crack,Color("441818",a*grow),3.6*k)
+		_line(crack,Color(amber,a*grow*(.53+hot*.47)),1.53*k)
+		_glow(x,27.*k,fire,a*hot*.88)
+		for j in (2 if compact else 4):
+			var v=d.rotated(j*2.39)
+			var f1=clampf(elapsed*(1.63+.29*cos(j+salt)),0.,1.)
+			var tip=x+k*(v*(12.+j*6.)*sqrt(f1)+Vector2.UP*((34.+6.*j)*sin(PI*f1)-14.*f1))
+			var n=v.rotated(salt+14.*f1)*k*(2.+1.37*sin(j+salt))*grow
+			if n.length_squared()<.04: continue
+			var cold=Color("ffab38").lerp(Color("51464a"),smoothstep(.0,.43,f1))
+			draw_primitive([tip+n,tip+n.orthogonal()*.76,tip-n],[Color(cold,a),Color("331b1c",a),Color("94827b",a)],[])
+			draw_line(tip+n,tip-n,Color(fire,a*hot),k,true)
 
 func mute(e,p,k,t,a):
 	var violet=Color("bd7aff")
-	var cut=smoothstep(.25,.45,t)
-	var width=k*(49.+10.*sin(t*PI))
+	var cut=smoothstep(.24,.41,t)
 	var center=p+Vector2.UP*46.*k*lift
-	for j in 2:
-		var ring=arc_points(center,Vector2(1.,.78)*width,t*3.+j*PI,2.75,-.44)
-		strip(ring,3.6*k,Color("30134e"),a)
-		_line(ring,Color(violet,a),1.2*k)
 	for j in range(-2,3):
-		var x=center+Vector2(11.*j,0.)*k
+		var x=center+Vector2(9.*j,-j*4.)*k
+		var r=(32.-absf(j)*4.+cos(j*2.7)*5.)*k
 		for side in [-1,1]:
-			var b=x+Vector2(0.,side*(38.-absf(j)*4.))*k
-			var snap=x+Vector2(cut*side*11.,side*cut*30.-j*6.)*k
-			_line([b,b.lerp(snap,.51)+Vector2(sin(t*39.+j)*cut*4.,0)*k,snap],Color("ebceff",a*(1.-.63*cut)),1.5*k)
-			_glow(snap,7.*k,violet,a*cut)
-	var d=Vector2(.87,-.52)*82.*k
-	if cut>.0:
-		var slice=PackedVector2Array([center-d,center-d*.12,center+d*cut])
-		strip(slice,5.6*k,violet,a)
-		_line(slice,Color("ffdcff",a),1.5*k)
-		gleam(slice[-1],13.*k,violet,a)
+			var end=x+Vector2(1.,side*r)
+			var snap=x+Vector2(k*cut*side*(10.+sin(j)*5.),side*cut*r*.9)
+			var tug=Vector2(sin(t*47.+j*3.4)*cut*8.3*k,0.)
+			var path=PackedVector2Array([end,end.lerp(snap,.52)+tug,snap])
+			_line(path,Color(violet,a*.63),3.1*k)
+			_line(path,Color("f4d7ff",a*(1.-cut*.58)),1.1*k)
+			_glow(snap,8.*k,violet,a*cut)
+	if t>.21 and t<.65:
+		var dir=Vector2(.87,-.52)*67.*k
+		var u=smoothstep(.21,.44,t)
+		var slash=PackedVector2Array()
+		for j in 13:
+			var f=lerpf(smoothstep(.32,.64,t),u,j/12.)
+			slash.append(center+dir*(2.*f-1.)+Vector2.UP*k*9.*sin(f*PI))
+		strip(slash,5.8*k,Color("7537c2"),a)
+		strip(slash,1.53*k,Color("f9d9ff"),a)
+		_glow(slash[-1],13.*k,violet,a)
 	for i in e.positions.size():
-		var q=_screen(e.positions[i])+Vector2.UP*21.*k
-		var r=6.8*k*smoothstep(.1,.31,t)
-		if r<1.: continue
-		draw_arc(q,r,0.,TAU,20,Color("301342",a),3.1*k,true)
-		draw_arc(q,r,0.,TAU,20,Color(violet,a),1.15*k,true)
-		draw_line(q-Vector2(.9,-.68)*r*cut,q+Vector2(.9,-.68)*r*cut,Color("ffe1ff",a),1.9*k,true)
+		var local=t-impact_delay(e,i)
+		if local<0.: continue
+		var q=_screen(e.positions[i])+Vector2.UP*16.*k
+		var u=smoothstep(.0,.17,local)
+		var d=Vector2(.89,-.62)*k*12.
+		var fade=a*(1.-smoothstep(.09,.4,local))
+		if u<.02: continue
+		var tip=q-d+d*2.*u
+		_line([q-d,tip],Color("451c65",fade),3.17*k)
+		_line([q-d,tip],Color("f9ceff",fade),1.22*k)
+		_glow(tip,9.*k,violet,fade)
 
 func rend(e,k,t,a):
 	var p=_screen(e.point)
 	var q=_screen(e.tip)
 	if p.distance_squared_to(q)<1.: return
-	var u=smoothstep(0.,.54,t)
+	# Sample the projected ground, never a fixed-pixel empty line.
+	var lead=clampf(t/LINE_TIME,0.,1.)
+	var tail=smoothstep(.38,1.,t)
 	var n=p.direction_to(q).orthogonal()
-	var count=clampi(ceili(p.distance_to(q)/(9.*k)),3,62)
-	var fissure=PackedVector2Array([p])
-	for j in range(1,count+1):
+	var count=clampi(ceili(e.point.distance_to(e.tip)*16.),6,56)
+	var fissure=PackedVector2Array()
+	var hot=PackedColorArray()
+	var inner=PackedColorArray()
+	for j in count+1:
 		var f=float(j)/count
-		if f>u: break
-		var pos=_screen(e.point.lerp(e.tip,f))+n*(4.*sin(j*27.+e.serial)*k*sin(f*PI))
+		if f>lead or f<tail: continue
+		var salt=e.serial+j*3.823
+		var edge=(5.1*sin(salt*.295)+2.19*cos(j*j+e.serial)+1.78*sin(salt*4.2))*k*sin(f*PI)
+		var pos=_screen(e.point.lerp(e.tip,f))+n*edge
 		fissure.append(pos)
-		var h=sin(PI*clampf((t-f*.4)*1.56,0.,1.))
-		if h<.03: continue
-		var tip=pos+Vector2(12.*sin(j+t*9.),-32.-15.*cos(j*2.1)-10.*sin(17.*t+j))*h*k
-		draw_primitive([pos-Vector2(9.,1.)*k,tip,pos+Vector2(9.,1.)*k],[Color("ed3b0a",a),Color("ffbe45",a*.34),Color("ff6812",a)],[])
-		draw_line(pos,pos.lerp(tip,.55),Color("ffde68",a),2.1*k,true)
+		var elapsed=t-f*LINE_TIME
+		var glow=(.83+.17*cos(salt*4.-elapsed*12.))*(1.-smoothstep(.072,.45,elapsed))
+		hot.append(Color("ff5613",a*(.21+glow*.79)))
+		inner.append(Color("ffdf66",a*glow))
+		if elapsed<.008: continue
+		var burst=clampf(elapsed*2.33,0.,1.)
 		if j%3==0:
-			var spark=tip+Vector2(7.*cos(j),-14.*sin(5.*t+j))*k
-			_glow(spark,6.*k,Color("ff8320"),a)
-			draw_line(spark,spark+Vector2.UP*4.*k,Color("ffdf83",a),1.3*k,true)
-		if j%2==0:
-			var v=n*(19.+j%4*4.)*k*signf(cos(j))
-			_line(lightning_path(pos,pos+v,5.*k,j,3),Color("ff5f12",a*.8),1.3*k)
+			var spur=n*(11.+9.*absf(sin(salt)))*k*signf(cos(salt))
+			var crack=lightning_path(pos,pos+spur*smoothstep(.0,.15,elapsed),4.*k,salt,3)
+			_line(crack,Color("3e1614",a*(1.-burst)),2.6*k)
+			_line(crack,Color("ff8316",a*(1.-burst)),1.12*k)
+		if j%2==1 and burst<1.:
+			var v=Vector2(13.*cos(salt),-32.-18.*cos(j*2.1))*k
+			var spark=pos+v*sin(PI*burst)+Vector2.LEFT*burst*16.*k
+			_glow(spark,5.*k,Color("ff7318"),a*.72)
+			draw_line(spark,spark+v*.11,Color("ffe783",a),1.4*k,true)
 	if fissure.size()<2: return
-	_line(fissure,Color("2a101b",a*.91),10.*k)
-	_line(fissure,Color("ff5413",a),5.*k)
-	_line(fissure,Color("ffe271",a),1.6*k)
-	gleam(fissure[-1],18.*k,Color("ff9436"),a*(1.-smoothstep(.55,.83,t)))
+	_line(fissure,Color("301118",a*.76),5.84*k)
+	draw_polyline_colors(fissure,hot,3.16*k,true)
+	draw_polyline_colors(fissure,inner,1.28*k,true)
+	_glow(fissure[-1],23.*k,Color("ff992a"),a*(1.-smoothstep(.39,.67,t)))
 
 func judgment(e,p,k,t,a):
 	var gold=Color("ffde82")
 	var jade=Color("40ffdc")
 	var center=p+Vector2.UP*(68.+27.*smoothstep(.03,.6,t))*k*lift
-	var bar=Vector2(49.,sin(t*TAU)*9.)*k
+	var bar=Vector2(43.,sin(t*TAU*1.36)*13.*exp(-t*1.03))*k
 	var arms=[center-bar,center+bar]
 	_line([center+Vector2.DOWN*32.*k,center-Vector2.DOWN*17.*k],Color("35203d",a),7.*k)
 	_line([center+Vector2.DOWN*32.*k,center-Vector2.DOWN*17.*k],Color(gold,a),2.7*k)
 	_line(arms,Color("3c2035",a),6.*k)
 	_line(arms,Color(gold,a),2.7*k)
 	for i in e.positions.size():
-		var q=_screen(e.positions[i])
-		var u=smoothstep(.03+.018*(i%6),.77+.02*(i%5),t)
-		var end=arms[i%2]+Vector2.DOWN*24.*k
-		var curve=q.lerp(end,.48)+Vector2(37.*sin(i*6.8+t*4.),-12.)*k
+		var local=t-impact_delay(e,i)
+		if local<=.01: continue
+		var q=_screen(e.positions[i])+Vector2.UP*13.*k
+		var u=smoothstep(.0,.71,local)
+		var end=arms[1 if q.x>center.x else 0]+Vector2.DOWN*24.*k
+		var curve=q.lerp(end,.48)+Vector2(39.*sin(i*6.8+t*4.),-19.)*k
 		var pts=PackedVector2Array()
-		for j in 14:
-			var f=lerpf(maxf(0.,u-.31),u,j/13.)
-			pts.append(q.lerp(curve,f).lerp(curve.lerp(end,f),f))
-		var ring=arc_points(q,Vector2(14.,14.*squash)*k,t*4.,5.73,0.)
-		_line(ring,Color(jade,a*(1.-u)),1.5*k)
-		strip(pts,k*2.6,Color("0dc1b1"),a*.85)
-		gleam(pts[-1],6.*k,jade,a)
+		for j in 19:
+			var f=lerpf(maxf(0.,u-.44),u,j/18.)
+			var sway=sin(PI*f)*Vector2.from_angle(f*8.31+i*1.39+t*6.)*k*12.
+			pts.append(q.lerp(curve,f).lerp(curve.lerp(end,f),f)+sway)
+		strip(pts,k*4.5,Color("005a73"),a*.65)
+		strip(pts,k*1.96,Color("26edcb"),a*.87)
+		var energy=a*(1.-smoothstep(.56,.81,local))
+		_line(pts,Color("c5fff0",energy*.85),1.03*k)
+		_glow(pts[-1],12.*k,jade,energy)
+		if not compact:
+			var speck=pts[12]+Vector2.from_angle(t*13.+i)*8.*k
+			draw_line(speck,speck+Vector2.UP*2.64*k,Color("f6ffb7",energy),1.24*k,true)
 	for arm in arms:
 		var pan=arm+Vector2.DOWN*25.*k
 		_line([pan-Vector2.RIGHT*14.*k,arm,pan+Vector2.RIGHT*14.*k],Color(gold,a),1.2*k)
 		var bowl=arc_points(pan,Vector2(15.,8.)*k,0.,PI,0.)
 		strip(bowl,3.8*k,gold,a)
-		_glow(pan,20.*k,jade,a)
+		_glow(pan,(9.+20.*smoothstep(.3,.77,t))*k,jade,a)
+		_line([pan-Vector2.RIGHT*13.*k,pan+Vector2.RIGHT*13.*k],Color("baffe7",a),1.16*k)
 	gleam(center+Vector2.UP*15.*k,13.*k,gold,a)
 
 # Fraction of DURATION shared by the contact glow and the 3D ejecta.
@@ -494,7 +533,10 @@ static func impact_delay(e,i:int)->float:
 		"M05": delay=.24+.017*i
 		"M06": delay=.21
 		"M07": delay=.31
-		"M08": delay=.44*e.point.distance_to(e.positions[i])/maxf(.01,e.point.distance_to(e.tip))
+		"M08":
+			var delta:Vector2=e.tip-e.point
+			var along=delta.dot(e.positions[i]-e.point)/maxf(.000001,delta.length_squared())
+			delay=LINE_TIME*clampf(along,0.,1.)
 		"M09": delay=.39
 		"M10": delay=.06+.018*(i%6)
 	return delay
