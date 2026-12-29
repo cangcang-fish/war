@@ -25,7 +25,7 @@ void vertex() {
 	if (age<0.0 || age>=life) {
 		VERTEX=vec3(0.0,0.0,1.0);
 	} else {
-		float g=solid ? 9.6 : 9.6*MODEL_MATRIX[0].x;
+		float g=9.6*MODEL_MATRIX[0].x;
 		float h=max(0.0,origin.y-0.009);
 		float fall=sqrt(v.y*v.y+2.0*g*h);
 		float ground=(v.y+fall)/g;
@@ -41,15 +41,17 @@ void vertex() {
 		float fade=1.0-smoothstep(0.48,1.0,age/life);
 		heat=(1.0-smoothstep(0.01,0.34,age))*(age>ground ? 0.45 : 1.0);
 		float size=COLOR.a*pixel_scale;
-		ink.a=fade;
+		ink.a=fade*(1.0-smoothstep(0.0,0.115,age-ground-2.0*rebound/g));
 		if (solid) {
 			// Paired light and dark facets make individually tumbling flakes.
 			vec3 axis=normalize(vec3(v.x,0.35+scatter,v.z));
 			float phase=scatter*6.283+(t+bounce)*(14.0+scatter*31.0);
-			vec3 norm=spin(NORMAL,axis,phase);
+			vec3 norm=spin(normalize(NORMAL*vec3(MODEL_MATRIX[2].z,1.0/MODEL_MATRIX[2].z,1.0)),axis,phase);
 			float light=abs(dot(norm,vec3(-0.48,0.80,0.36)));
 			ink.rgb=ink.rgb*(0.48+0.58*light)+vec3(0.36)*pow(light,12.0);
-			vec3 offset=spin(VERTEX,axis,phase)*size*1.11*(0.65+0.35*fade);
+			float aspect=MODEL_MATRIX[2].z;
+			vec3 shape=vec3(1.0/aspect,aspect,1.0);
+			vec3 offset=spin(VERTEX*shape,axis,phase)*size*1.16*(0.65+0.35*fade);
 			offset.y=max(offset.y,0.003-center.y);
 			VERTEX=(VIEW_MATRIX*vec4(center+offset,1.0)).xyz;
 		} else {
@@ -63,7 +65,9 @@ void vertex() {
 			float speed=length(projected);
 			vec2 axis=speed>0.001 ? projected/speed : vec2(1.0,0.0);
 			float width=size*0.026*(0.65+0.35*heat);
-			float trail=speed*min(age,0.021+0.022*scatter)*MODEL_MATRIX[2].z*fade;
+			float leg=age<ground ? age : bounce;
+			float trail=speed*min(leg,0.019+0.026*scatter)*MODEL_MATRIX[2].z*fade;
+			if (age>=ground+2.0*rebound/g) { trail=0.0; }
 			VERTEX=(VIEW_MATRIX*vec4(center,1.0)).xyz;
 			VERTEX.xy+=axis*(width*0.52-UV.x*(width+trail))
 					+vec2(-axis.y,axis.x)*(UV.y*2.0-1.0)*width;

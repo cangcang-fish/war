@@ -2,11 +2,13 @@ extends MultiMeshInstance2D
 
 # Normal alpha blending keeps overlapping arrows from adding up to white.
 # Keep only values between simulation steps. Shot objects return to a pool.
+const Style=preload("strike_style.gd")
 const ROUTES=["H4","H5","E1","E6","U3"]
 const TRAIL_SECONDS=.08
 const INITIAL_CAPACITY=128
 var origins=PackedVector3Array()
 var launches={}
+var weights=PackedFloat32Array()
 var shafts=PackedVector3Array()
 var tints=PackedColorArray()
 var shown_tints=PackedColorArray()
@@ -31,6 +33,7 @@ func _ready():
 
 func _reserve(capacity:int):
 	origins.resize(capacity)
+	weights.resize(capacity)
 	shafts.resize(capacity)
 	tints.resize(capacity)
 	shown_tints.resize(capacity)
@@ -46,7 +49,7 @@ func _arrow_texture():
 	# One shared 2x sprite, pointing right. The tip stops at the leading edge.
 	var sprite=Image.create(80,12,false,Image.FORMAT_RGBA8)
 	for x in 40:
-		sprite.fill_rect(Rect2i(x,5,1,2),Color(.58,.84,.88,.80*x/40.))
+		sprite.fill_rect(Rect2i(x,5,1,2),Color(.74,.87,.96,.73*pow(x/40.,1.4)))
 	sprite.fill_rect(Rect2i(40,4,32,4),Color("312620e0"))
 	sprite.fill_rect(Rect2i(40,5,32,2),Color("deb672"))
 	for i in 8:
@@ -66,6 +69,7 @@ func clear():
 
 func sample(shot,tick:int,field,caster):
 	if count==origins.size(): _reserve(count*2)
+	weights[count]=Style.weight(caster.u)
 	if caster.u.route=="E1":
 		var saved=launches.get(shot.a)
 		if not saved or saved.tick!=shot.fired:
@@ -76,9 +80,9 @@ func sample(shot,tick:int,field,caster):
 		shafts[count]=saved.shaft
 		tints[count]=Color.WHITE.lerp(field.models.ELEMENTS.get(caster.u.id,Color.WHITE),.42)
 	else:
-		tints[count]=Color.WHITE
+		tints[count]=Color.WHITE.lerp(Style.STYLES[caster.u.route][3],.43)
 		shafts[count]=Vector3.ZERO
-		origins[count]=Vector3(shot.start.x,.135,shot.start.y)
+		origins[count]=Vector3(shot.start.x,.135*caster.u.get("stature",1.),shot.start.y)
 	# Vary the draw angle slightly across an actual volley. Never add a
 	# missile or change its origin, target, flight duration or hit tick.
 	var distance=shot.start.distance_to(field.battle_fx.sim.soldiers[shot.b].pos)
@@ -107,7 +111,7 @@ func present(field,sim,fraction:float,unit_px:float):
 	for i in count:
 		var target=sim.soldiers[targets[i]]
 		var end:Vector2=field.models.displayed(target) if field.detailed else target.pos
-		var rise=0.
+		var rise=.095-.135
 		if target.airborne:
 			var hit:Vector3=field.models.socket(target)
 			end=Vector2(hit.x,hit.z)
@@ -131,8 +135,8 @@ func present(field,sim,fraction:float,unit_px:float):
 		var length=delta.length()
 		if length<1.: continue
 		var direction=delta/length
-		var along=direction*minf(length,40.*size_px)
-		var across=Vector2(-direction.y,direction.x)*6.*size_px
+		var along=direction*minf(length,37.*size_px*weights[i])
+		var across=Vector2(-direction.y,direction.x)*6.*size_px*clampf(weights[i],.95,1.22)
 		if shown_tints[used]!=tints[i]:
 			multimesh.set_instance_color(used,tints[i])
 			shown_tints[used]=tints[i]

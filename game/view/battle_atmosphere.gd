@@ -46,7 +46,7 @@ func setup(view,light):
 	sun=light
 	hide()
 	add_child(scatter)
-	scatter.setup(view.models)
+	scatter.setup(view)
 	add_child(camp)
 	camp.build()
 	var noise=FastNoiseLite.new()

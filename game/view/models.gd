@@ -295,7 +295,24 @@ func _ready():
 			hit=.375,seconds={Move=.84,Attack=1.0,Death=.84}}
 	RoyalGuard.add_manifest(manifest)
 
+# Transient presentation only. Always restore the exact sampled pose before
+# sampling again, resolving sockets, or returning a rig to its pool.
+var impact_bases={}
+
+func return_to_pose():
+	for id in impact_bases:
+		if used.has(id): used[id].node.basis=impact_bases[id]
+	impact_bases.clear()
+
+func absorb(id:int,axis:Vector3,amount:float):
+	var item=used.get(id)
+	if not item or item.player.current_animation=="Death": return
+	var node:Node3D=item.node
+	if not impact_bases.has(id): impact_bases[id]=node.basis
+	node.basis=Basis(axis,amount)*impact_bases[id]
+
 func clear():
+	return_to_pose()
 	clear_charge()
 	windups.clear()
 	swings.clear()
@@ -304,6 +321,9 @@ func clear():
 	for id in used.keys(): release(id)
 
 func release(id):
+	if impact_bases.has(id):
+		used[id].node.basis=impact_bases[id]
+		impact_bases.erase(id)
 	tint(id,-1)
 	var item=used[id]
 	if item.has("weapon"): item.weapon.set_shader_parameter("charge",0.)
@@ -418,12 +438,14 @@ func draw_model(id,code,position_3d,heading,clip,time,scale_factor=1.0):
 	return true
 
 func begin_sample(count:int):
+	return_to_pose()
 	windups.clear()
 	swings.clear()
 	walkers.clear()
 	pose_interval=1./(30. if count>180 else 60.)
 
 func between_steps(contacts:MultiMesh):
+	return_to_pose()
 	for item in swings:
 		if item.player.current_animation=="Attack":
 			var time=item.sample_time+item.sample_step*alpha
