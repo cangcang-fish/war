@@ -171,6 +171,25 @@ static func promoted_hp(w,g)->Array:
 		total-=int(target.hp)
 	return result
 
+# The deployed copies flow into Legion.resolve. The existing order snapshot
+# restores the inventory and original groups together on cancellation.
+static func deploy_promotion(w,card:String,slot:int,gid:int)->bool:
+	var board=w.b
+	if board.running or board.winner>=0 or not w.attack.get("involved",false): return false
+	if not board.legal(slot) or board.owner(slot)!=gid: return false
+	var g=board.slots.get(slot)
+	var stock=w.parties[w.player].promotions
+	if not g or g.team!=0 or stock.get(card,0)<1 or not eligible(w,g,card): return false
+	_upgrade(w,g)
+	g.live=g.hp.size()
+	stock[card]-=1
+	return true
+
+static func _upgrade(w,g):
+	g.hp=promoted_hp(w,g)
+	g.code=w.db.units[g.code].next
+	g.xp=0
+
 static func promote(w,code:String,gid:int)->bool:
 	if not active(w) or code not in PRICES: return false
 	var p=w.parties[w.turn]
@@ -180,9 +199,7 @@ static func promote(w,code:String,gid:int)->bool:
 	for g in groups(w):
 		if g.id!=gid: continue
 		if not eligible(w,g,code): return false
-		g.hp=promoted_hp(w,g)
-		g.code=w.db.units[g.code].next
-		g.xp=0
+		_upgrade(w,g)
 		p.promotions[code]-=1
 		return true
 	return false
