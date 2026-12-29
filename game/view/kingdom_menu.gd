@@ -14,6 +14,12 @@ const TRAIN=Rect2(58,852,153,56)
 const ATLAS=Rect2(218,852,176,56)
 const GUIDE=Rect2(1367,52,172,43)
 const LINEUP=Rect2(480,891,1069,79)
+# Preview only the new sandbox. Historical campaigns still use their own
+# saved layout, catalog and legacy scale table when the player resumes.
+const SCALES=[
+	{name="小型",players=2,cities=12,habitats=5,lairs=0},
+	{name="中型",players=3,cities=18,habitats=5,lairs=1},
+	{name="大型",players=4,cities=24,habitats=5,lairs=1}]
 var stage=Isles.new()
 var app
 var ui
@@ -57,7 +63,9 @@ func build(game):
 		add_child(view)
 	# A resumed save can use an older unit profile. Preview what new_game will load.
 	var roster=app.w.db
-	if roster.profile!=app.default_preset: roster=preload("../core/catalog.gd").new(app.default_preset)
+	if roster.profile!=app.default_preset or not roster.combat_v2:
+		roster=preload("../core/catalog.gd").new(app.default_preset)
+		if roster.enable_neutrals(): roster.enable_combat()
 	var world=roster.world
 	for i in 4:
 		var code=Isles.CODES[i]
@@ -79,10 +87,11 @@ func build(game):
 		face.material.set_shader_parameter("top",TINT[i])
 		face.material.set_shader_parameter("bottom",BASE[i].darkened(.64))
 		ui.place(face,pt.x-56,pt.y-56,112,112,self)
-	for j in app.campaign_scales.size():
-		var entry=app.campaign_scales[j]
+	for j in SCALES.size():
+		var entry=SCALES[j]
 		var rect=Rect2(75,390+75*j,298,65)
-		var tip=["双线争夺，双方直接敌对，不开放龙巢。","三座核心城互通，最多可与一方结盟。","四座核心城围成内环，可形成两对盟友。"][j]
+		var tip=["双方直接敌对，无龙巢。","可与一方结盟，首座被攻下的核心城控制龙巢。","四方争夺，首座被攻下的核心城控制龙巢。"][j]
+		tip+="\n你从一座二级主城出发，每个对手控制三座城。"
 		var b=_action("Scale%d"%entry.players,rect,app.select_scale.bind(int(entry.players)),tip)
 		tabs.append({entry=entry,rect=rect,button=b})
 	resume_button=_action("Continue",RESUME,app.resume)
@@ -96,7 +105,7 @@ func build(game):
 	select_scale(app.campaign_players)
 
 func select_scale(players):
-	current=app.campaign_scales[players-2]
+	current=SCALES[players-2]
 	stage.select_lair(current.lairs>0)
 	queue_redraw()
 
@@ -243,9 +252,7 @@ func _lineup():
 		_txt(u.name,x+131,916,20,WHITE)
 		_txt("%d 人"%u.count,x+131,945,18,edge)
 	if not is_instance_valid(app.menu_message) or app.menu_message.text=="":
-		var hint="每轮 %d 点   ·   行军 1   ·   攻城 2"%app.w.turn_rules.ap
-		if current.players==2: hint="行军 1～2   ·   攻中立 2   ·   攻敌 3"
-		_txt(hint,220,705,17,WHITE)
+		_txt("每轮 4 点   ·   每格 1～2 点   ·   扎营 1 点",220,705,17,WHITE)
 
 func _draw():
 	if not current: return

@@ -1,0 +1,562 @@
+extends "campaign.gd"
+
+const Grid=preload("map/hex_grid.gd")
+const Raids=preload("map/hex_raids.gd")
+const Trade=preload("map/hex_trade.gd")
+const Validate=preload("map/hex_validate.gd")
+var hex={}
+var before_order={}
+var save_blocked=false
+
+func _install_hex(snapshot):
+	if snapshot.is_empty() or not db.enable_neutrals() or not db.enable_combat(): return false
+	map_snapshot=snapshot
+	layout_id=snapshot.layout
+	layout_version="hex-1"
+	set_seats(snapshot.seats)
+	duel=snapshot.players==2
+	regional_guards=true
+	economy={gold=300,base=150,ap=4,per_city=80,upgrade=[0,240,400,640,960]}
+	cfg.start=snapshot.starts.duplicate()
+	cfg.gold=300
+	cfg.ap=4
+	cfg.income=80
+	cfg.upgrade=economy.upgrade.duplicate()
+	cfg.cities=[]
+	cfg.local=[]
+	specialties=[]
+	for n in snapshot.nodes:
+		cfg.cities.append(n.name)
+		cfg.local.append(n.race)
+		specialties.append(n.specialty)
+	return true
+
+func start_sandbox(code:String,players:int,map_seed:int,ai_seed:int):
+	last_map_error="无法创建六角沙盘，已保留原存档"
+	if players<2 or players>4 or code.length()!=1 or code not in db.world.codes: return false
+	if not SandboxAI.valid_rules(sandbox_rules): return false
+	var order=Generator.seats_for(map_seed)
+	if order.find(code)>=players:
+		var seat=Generator.stream(map_seed,1,31).randi_range(0,players-1)
+		order[order.find(code)]=order[seat]
+		order[seat]=code
+	var variant=ATLAS_PREFIX[players-2]+str(1+map_seed%3)
+	if not _install_hex(Grid.generate(map_seed,order,players,variant)): return false
+	player=order.find(code)
+	turn=player
+	cycle=1
+	campaign_seed=ai_seed
+	hex={phase="player",cursor=0,pending={}}
+	sites=map_snapshot.sites.duplicate(true)
+	for i in players:
+		var army=[]
+		for u in db.units.values():
+			if u.tier==1 and u.id[0]==cfg.codes[i]: army.append(b.make_group(u.id))
+		var k=cfg.start[i]
+		parties.append({army=army,hand={},spells=[],spell_slots=["","","",""],gold=300,ledger=ledger(),
+			tax_base=0,tax_lands=0,taken={},repeat_count=0,king=k,king_hex=map_snapshot.nodes[k].cell,
+			king_slot=-1,ally=-1,invited=false,ap=4,out=false,counter=-1,losses=0,raid_tax=0,camped=false})
+	SandboxAI.deal(parties,player,campaign_seed)
+	for n in map_snapshot.nodes:
+		var owned=n.district<players and (n.district!=player or n.id==cfg.start[player])
+		cities.append({id=n.id,cell=n.cell,rank=n.rank,owner=n.district if owned else -1,born_neutral=not owned,
+			local=cfg.codes.find(n.race),name=n.name,level=n.level,fixed=[],neutral=[],extra=[],sold={},up=-1})
+	restore_control()
+	Trade.setup(self)
+	Raids.setup(self)
+	_open_round()
+	last_map_error=""
+	return true
+
+func _lineup(c):
+	var race=cfg.codes[c.local]
+	var size=parties.size()
+	var kind=int(sites.get(str(c.id),{}).get("kind",c.id%5))
+	var roles=[["M1"],["M1","R2"],
+		[["M1","R2","B2"],["M1","R2","B3"],["M1","M2","R2","B3"]][size-2],
+		[["M1","R2","B2","B3"],["M1","R2","M4","B3"],["M1","R2","R4","M4","B3"]][size-2],
+		guard_rules.neutral[str(size)][11]][c.rank]
+	var troops=[]
+	for role in roles:
+		if role in ["B2","B3","N09","N10"]:
+			troops.append("N%02d"%(2*kind+(1 if role in ["B2","N09"] else 2)))
+		else: troops.append(guard_rules.local[race][role])
+	for away in Raids.away(self,c.id): troops.erase(away)
+	return troops
+
+func _open_round():
+	for s in sites.values(): s.sold=false
+	for c in cities:
+		c.sold={}
+		c.fixed=[]
+		c.neutral=[]
+		if c.owner<0:
+			for code in _lineup(c): c.neutral.append(b.make_group(code,"fixed"))
+			continue
+		var codes=guard_rules.realm[cfg.codes[c.local]]
+		for i in c.level: c.fixed.append(b.make_group(codes[i],"fixed"))
+		if duel and cfg.start[c.owner]==c.id:
+			var home=b.make_group(codes[1],"fixed")
+			home.home_guard=true
+			c.fixed.append(home)
+	for side in parties.size():
+		var p=parties[side]
+		if p.out: continue
+		turn=side
+		open_turn()
+		p.camped=false
+		var penalty=mini(p.raid_tax,p.tax_lands)
+		p.tax_lands-=penalty
+		p.gold-=penalty
+		p.ledger.income-=penalty
+		p.raid_tax=0
+	turn=player
+	Trade.refresh(self)
+
+func has_lair():
+	return super.has_lair() if hex.is_empty() else map_snapshot.lair>=0
+
+func dragon_owned(side):
+	if super.dragon_owned(side): return true
+	for a in hex.get("armies",[]):
+		if a.owner==side and a.troops.any(func(g):return g.code==DRAGON): return true
+	return false
+
+func first_capture_available(c):
+	if hex.is_empty(): return super.first_capture_available(c)
+	return c.born_neutral and c.owner<0 and not captures.has(str(c.id))
+
+func can_manage(k):
+	return super.can_manage(k) and (hex.is_empty() or (parties[turn].king==k and Trade.active(self)))
+
+func buy(k,code):
+	if not hex.is_empty() and Trade.previous(self,code)!="": return Trade.buy_promotion(self,k,code)
+	return super.buy(k,code)
+
+func camp(ids:Array):
+	var p=parties[player]
+	if not Trade.active(self) or turn!=player or p.ap<1 or p.king>=0 or p.camped or ids.is_empty(): return false
+	var troops=p.army.filter(func(g): return g.id in ids and Legion.cost(g,db)>0)
+	if troops.size()!=ids.size() or not Legion.supply(troops,p,db): return false
+	p.camped=true
+	p.ap-=1
+	return true
+
+func neighbors(k):
+	if hex.is_empty(): return super.neighbors(k)
+	var frontier=[cities[k].cell]
+	var seen={cities[k].cell:true}
+	var adjacent=[]
+	for step in 7:
+		var next=[]
+		for here in frontier:
+			for id in Grid.neighbors(map_snapshot,here):
+				var cell=map_snapshot.cells[id]
+				if cell.cost<=0 or seen.has(id): continue
+				seen[id]=true
+				if cell.city>=0: adjacent.append(cell.city)
+				else: next.append(id)
+		frontier=next
+	return adjacent
+
+func _friendly(side,other):
+	return other>=0 and (side==other or parties[side].ally==other)
+
+func _place(side,cell):
+	parties[side].king_hex=cell
+	parties[side].king=map_snapshot.cells[cell].city
+
+func column(id):
+	for a in hex.armies:
+		if a.id==id: return a
+	return {}
+
+func occupant(cell):
+	for a in hex.armies:
+		if a.cell==cell: return a
+	return {}
+
+func crown(cell):
+	for i in parties.size():
+		if not parties[i].out and parties[i].king_hex==cell: return i
+	return -1
+
+func can_fight(side):
+	return not parties[side].army.is_empty() or cards(parties[side])>0
+
+func paths_for(side):
+	var p=parties[side]
+	var blocked={}
+	var stops={}
+	var armed=can_fight(side)
+	for c in cities:
+		if _friendly(side,c.owner): continue
+		if not armed or (p.counter>=0 and c.id!=p.counter): blocked[c.cell]=true
+		else: stops[c.cell]=true
+	for a in hex.armies:
+		if _friendly(side,a.owner) or not armed or (p.counter>=0 and cities[p.counter].cell!=a.cell): blocked[a.cell]=true
+		else: stops[a.cell]=true
+	for i in parties.size():
+		if i==side or parties[i].out: continue
+		var k=parties[i].king_hex
+		if _friendly(side,i) or not armed or (p.counter>=0 and cities[p.counter].cell!=k): blocked[k]=true
+		else: stops[k]=true
+	blocked.erase(p.king_hex)
+	stops.erase(p.king_hex)
+	var routes=Grid.paths(map_snapshot,p.king_hex,-1,blocked,stops)
+	for k in routes: routes[k].hostile=stops.has(k)
+	return routes
+
+# Only the final hostile step is reserved for the encounter. Long orders
+# end on the last affordable tile and carry no command into the next round.
+func walk(side,target):
+	var p=parties[side]
+	var route=paths_for(side).get(target)
+	if not route or route.path.is_empty() or p.ap<=0: return false
+	var start=p.king_hex
+	for cell in route.path:
+		var tile=map_snapshot.cells[cell]
+		if tile.cost>p.ap: break
+		if cell==target and route.hostile:
+			var guard=occupant(cell)
+			var victim=cities[tile.city].owner if tile.city>=0 else guard.get("owner",crown(cell))
+			hex.pending={target=cell,kind="siege" if tile.city>=0 else "field",side=side,
+				victim=victim,army=-1,guard=guard.get("id",-1),cost=tile.cost}
+			return true
+		_place(side,cell)
+		p.ap-=tile.cost
+	return start!=p.king_hex
+
+func command(target,expected):
+	if not Trade.active(self) or turn!=player or not hex.pending.is_empty(): return false
+	if paths_for(player).get(target,{})!=expected: return false
+	return walk(player,target)
+
+func _nearest(side,cell):
+	var result=-1
+	var best=INF
+	var paths=Grid.paths(map_snapshot,cell)
+	for k in lands(side):
+		var dest=cities[k].cell
+		var dist=paths.get(dest,{}).get("cost",INF)
+		if dist<best:
+			best=dist
+			result=k
+	return result
+
+func _displace(side,cell):
+	var home=_nearest(side,cell)
+	if not parties[side].army.is_empty() or home<0:
+		for dest in Grid.neighbors(map_snapshot,cell):
+			var t=map_snapshot.cells[dest]
+			if t.cost<=0 or crown(dest)>=0 or not occupant(dest).is_empty(): continue
+			if t.city<0 or _friendly(side,cities[t.city].owner):
+				_place(side,dest)
+				return
+	if home>=0: _place(side,cities[home].cell)
+	else: eliminate(side)
+
+func _recall_visitors():
+	if hex.is_empty(): return super._recall_visitors()
+	for i in parties.size():
+		var p=parties[i]
+		if not p.out and p.king>=0 and not _friendly(i,cities[p.king].owner): _displace(i,p.king_hex)
+
+func pact(side):
+	var ok=super.pact(side)
+	if not hex.is_empty(): Raids.reconcile(self)
+	return ok
+
+func end_orders():
+	if hex.phase!="player" or not attack.is_empty() or not hex.pending.is_empty(): return false
+	hex.phase="end"
+	return true
+
+func advance_phase():
+	if hex.phase=="end":
+		var event=Raids.advance(self)
+		if event:
+			event.merge({side=column(event.army).owner,cost=0,guard=-1})
+			hex.pending=event
+			return
+		cycle+=1
+		_open_round()
+		hex.phase="counter"
+		hex.cursor=0
+	while hex.cursor<parties.size():
+		var side=hex.cursor
+		hex.cursor+=1
+		var p=parties[side]
+		if p.out or p.counter<0: continue
+		if not can_fight(side) or not walk(side,cities[p.counter].cell):
+			eliminate(side)
+			check_end()
+			Raids.reconcile(self)
+			if ended>=0: return
+		elif not hex.pending.is_empty(): return
+	hex.phase="player"
+
+func engagement_name():
+	return "野外交锋" if attack.city<0 else cities[attack.city].name
+
+func _stock(side):
+	return parties[side].spells if side>=0 else []
+
+# Orders are checkpointed *before* creating any battle copies. Loading a
+# deployment rebuilds it from the same inventory and original troop IDs.
+func deploy_pending():
+	var e=hex.pending
+	before_order=checkpoint()
+	var c=map_snapshot.cells[e.target].city
+	var left=e.side if e.army<0 else -1
+	var right=e.victim if e.guard<0 or c>=0 else -1
+	var reverse=right==player
+	attack={id=next_battle_id,city=c,attacker=e.side,defender=e.victim,reverse=reverse,
+		cost=e.cost,kind=e.kind,first_capture=c>=0 and first_capture_available(cities[c]) and e.side>=0,
+		involved=left==player or right==player}
+	next_battle_id+=1
+	var a=[]
+	var d=[]
+	if e.army>=0: a=column(e.army).troops.duplicate(true)
+	else:
+		a=[king(left)]+parties[left].army.duplicate(true)
+		if left!=player: deploy_ai(left,a,"army",18)
+	if c>=0:
+		d=defense(cities[c]).duplicate(true)
+		if right>=0 and parties[right].king==c: d.push_front(king(right))
+	if e.guard>=0: d+=column(e.guard).troops.duplicate(true)
+	elif c<0: d=[king(right)]+parties[right].army.duplicate(true)
+	if right>=0 and right!=player:
+		deploy_ai(right,d,"extra" if c>=0 else "army",mini(18,d.size()+2))
+	b.defensive=reverse
+	var hand=parties[player].hand if attack.involved else {}
+	if reverse:
+		b.setup(d,a,hand)
+		right=left
+		left=player
+	else: b.setup(a,d,hand)
+	b.magic.bind_battle(attack.id,_stock(left),_stock(right),left>=0 and left!=player,right>=0 and right!=player)
+	b.magic.bind_slots(_loadout(left),_loadout(right),open_slots(left),open_slots(right))
+
+func retreat_from_formation():
+	if hex.is_empty(): return super.retreat_from_formation()
+	if attack.is_empty() or attack.reverse or b.running or before_order.is_empty(): return false
+	rollback(before_order)
+	before_order={}
+	hex.pending={}
+	if parties[player].counter>=0:
+		eliminate(player)
+		check_end()
+		Raids.reconcile(self)
+	save_blocked=not save()
+	return true
+
+func _retained(groups):
+	var troops=[]
+	for g in groups:
+		var kept={id=g.id,code=g.code,kind=g.kind,hp=g.hp,slot=g.slot,xp=0}
+		if g.get("home_guard",false): kept.home_guard=true
+		troops.append(kept)
+	return troops
+
+func _take(c,side,troops):
+	var old=c.owner
+	c.owner=side
+	c.up=-1
+	c.fixed=[]
+	c.neutral=[]
+	# Undeployed city reserves leave with their original owner.
+	if old>=0 and not c.extra.is_empty():
+		var dest=_nearest(old,c.cell)
+		if dest>=0: cities[dest].extra.append_array(c.extra)
+	c.extra=[]
+	for g in troops:
+		g.kind="extra"
+		g.slot=-1
+		c.extra.append(g)
+	if side>=0:
+		parties[side].ledger.conquests+=1
+		parties[side].counter=-1
+		if lair_gate<0 and has_lair() and c.id in map_snapshot.cores: lair_gate=c.id
+		note(cfg.races[side]+" 占领 "+c.name)
+	else: note("兽群收复 "+c.name)
+	if sites.has(str(c.id)): sites[str(c.id)].owner=side
+	if old<0: return
+	var p=parties[old]
+	if p.king==c.id: _displace(old,c.cell)
+	if lands(old).is_empty() and not p.out:
+		if can_fight(old):
+			p.counter=c.id
+			p.ap=0
+			note(cfg.races[old]+" 将反攻 "+c.name)
+		else: eliminate(old)
+
+func _settle_city(e,c,won,attacker,defenders):
+	var old=c.owner
+	var present=old>=0 and parties[old].king==c.id
+	if old>=0: parties[old].ledger.defenses+=1
+	if present: parties[old].army=[]
+	c.neutral=[]
+	c.fixed=[]
+	c.extra=[]
+	var guard=column(e.guard)
+	var detached={}
+	if guard:
+		for g in guard.troops: detached[g.id]=true
+		guard.troops=[]
+	for g in defenders:
+		if detached.has(g.id): guard.troops.append(g)
+		elif g.kind=="fixed":
+			if old<0: c.neutral.append(g)
+			else: c.fixed.append(g)
+		elif g.kind=="army" and present: parties[old].army.append(g)
+		else:
+			g.kind="extra"
+			c.extra.append(g)
+	if not won:
+		if old>=0: parties[old].ledger.holds+=1
+		if attacker: Raids.end_order(self,attacker,false,true)
+		return
+	if attacker and e.side<0 and c.id not in map_snapshot.packs[attacker.pack]:
+		parties[old].raid_tax+=80
+		note(c.name+" 受到袭扰，下轮城税减少 80 金")
+		Raids.end_order(self,attacker,false,true)
+		return
+	if attacker:
+		_take(c,e.side,attacker.troops if e.side>=0 else [])
+		Raids.end_order(self,attacker,true,false)
+	else:
+		_take(c,e.side,[])
+		_place(e.side,c.cell)
+	if guard: Raids.withdraw(self,guard)
+
+func _settle_field(e,won,draw,attacker,defenders):
+	var guard=column(e.guard)
+	if guard:
+		guard.troops=defenders
+		if won: Raids.withdraw(self,guard)
+		elif draw: Raids.end_order(self,guard,false,true)
+	else:
+		parties[e.victim].army=defenders
+		if won or draw: _displace(e.victim,e.target)
+	if attacker:
+		if won: Raids.arrive(attacker)
+		else: Raids.end_order(self,attacker,false,true)
+	elif won: _place(e.side,e.target)
+	note("野战告捷" if attack.involved and b.winner==0 else ("野战失利" if attack.involved and not draw else "野外交锋结束"))
+
+func finish():
+	if hex.is_empty(): return super.finish()
+	if attack.is_empty() or b.winner<0: return false
+	var e=hex.pending
+	var won=b.winner==int(attack.reverse)
+	var first=won and attack.first_capture
+	var pool=Guards.pool(cities[attack.city].neutral,b.groups) if first else []
+	if attack.involved: collect_report()
+	var results=Legion.resolve(b,false,false)
+	if attack.involved: complete_report(results[0])
+	if attack.reverse: results.reverse()
+	var attackers=_retained(results[0])
+	var defenders=_retained(results[1])
+	var a=column(e.army)
+	if a: a.troops=attackers
+	else:
+		var p=parties[e.side]
+		p.ap-=e.cost
+		p.army=attackers
+		if not won:
+			if p.counter>=0: eliminate(e.side)
+			elif p.army.is_empty() and not lands(e.side).is_empty(): _place(e.side,cities[_nearest(e.side,p.king_hex)].cell)
+	if e.side>=0:
+		parties[e.side].ledger.attacks+=1
+		if attack.city>=0: Raids.declare_hostile(self,attack.city,e.side)
+	if attack.city>=0:
+		var c=cities[attack.city]
+		if first:
+			turn=e.side
+			award_capture(c,pool)
+			turn=player
+		_settle_city(e,c,won,a,defenders)
+	else: _settle_field(e,won,b.winner==2,a,defenders)
+	attack={}
+	before_order={}
+	hex.pending={}
+	check_end()
+	Raids.reconcile(self)
+	save_blocked=not save()
+	return true
+
+# Keep a single transactional snapshot for map commands. The topology is
+# regenerated only on load, never serialized as mutable player state.
+func checkpoint():
+	return {version=4,map_version=3,layout=layout_id,profile=db.profile,map_seed=map_snapshot.map_seed,
+		seats=seats,players=parties.size(),player=player,campaign_seed=campaign_seed,cycle=cycle,ended=ended,
+		next_battle_id=next_battle_id,serial=b.serial,parties=parties,cities=cities,hex=hex,logbook=logbook,
+		sites=sites,captures=captures,lair_gate=lair_gate,dragon_ready=dragon_ready,last_report=last_report}.duplicate(true)
+
+const FIELDS=["player","campaign_seed","cycle","ended","next_battle_id","parties","cities","hex","logbook",
+	"sites","captures","lair_gate","dragon_ready","last_report"]
+
+func rollback(state):
+	for key in FIELDS: set(key,state[key])
+	b.serial=state.serial
+	turn=player
+	attack={}
+	pending_city=-1
+	blocked_order=-1
+
+func save(upcoming=pending_city):
+	if hex.is_empty(): return super.save(upcoming)
+	if not autosave: return true
+	if not attack.is_empty(): return false
+	last_save_error=""
+	return write_state(checkpoint())
+
+static func _numbers(value):
+	if value is float and floor(value)==value: return int(value)
+	if value is Array:
+		for i in value.size(): value[i]=_numbers(value[i])
+	elif value is Dictionary:
+		for key in value: value[key]=_numbers(value[key])
+	return value
+
+func read_candidate(path:String)->Dictionary:
+	if not FileAccess.file_exists(path): return {}
+	var content=FileAccess.get_file_as_string(path)
+	var state=JSON.parse_string(content)
+	if not state is Dictionary or state.get("version")!=4: return super.read_candidate(path)
+	_numbers(state)
+	if state.get("map_version")!=3 or not Validator.valid_seats(state.get("seats")): return {}
+	if not state.get("layout") is String or not state.get("profile") is String: return {}
+	if not integer_between(state.get("map_seed"),0,2147483647) or not integer_between(state.get("players"),2,4): return {}
+	if not integer_between(state.get("serial"),0) or not integer_between(state.get("player"),0,state.players-1): return {}
+	for key in FIELDS:
+		if not state.has(key): return {}
+	if not state.parties is Array or state.parties.size()!=state.players: return {}
+	var candidate=get_script().new()
+	if not candidate.configure(state.profile): return {}
+	var snapshot=map_snapshot
+	if hex.is_empty() or snapshot.map_seed!=state.map_seed or snapshot.seats!=state.seats or snapshot.players!=state.players or snapshot.layout!=state.layout:
+		snapshot=Grid.generate(state.map_seed,state.seats,state.players,state.layout)
+	if not candidate._install_hex(snapshot): return {}
+	candidate.rollback(state)
+	if not Validate.valid(candidate): return {}
+	return {state=state,snapshot=snapshot,profile=state.profile,digest=content.sha256_text()}
+
+func restore():
+	for path in ["user://"+save_name+".json","user://"+save_name+".bak"]:
+		var valid=read_candidate(path)
+		if valid.is_empty(): continue
+		if valid.state.version!=4:
+			hex={}
+			return super.restore()
+		if not configure(valid.profile) or not _install_hex(valid.snapshot): continue
+		rollback(valid.state)
+		loaded_backup=path.ends_with(".bak")
+		trusted_save="" if loaded_backup else valid.digest
+		autosave=true
+		save_blocked=false
+		last_save_error="主档损坏，已恢复备份" if loaded_backup else ""
+		return true
+	last_save_error="找不到可读取的战役存档，已保留原文件。"
+	return false

@@ -26,7 +26,7 @@ static func show_battle(game,box):
 	var ui=game.ui
 	var w=game.w
 	var b=game.b
-	var scene="演武场" if game.training else w.cities[w.attack.city].name
+	var scene="演武场" if game.training else w.engagement_name()
 	var lost=[0,0]
 	for group in b.groups:
 		if group.kind!="king": lost[group.team]+=group.hp.size()-group.live

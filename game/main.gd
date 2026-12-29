@@ -1,6 +1,11 @@
 extends Node3D
 
-const Campaign=preload("core/campaign.gd")
+const Campaign=preload("core/hex_campaign.gd")
+const HexMap=preload("view/hex_map.gd")
+const HexTradeUI=preload("view/hex_trade_ui.gd")
+var camp_ids=[]
+var hex_before={}
+var hex_quote={}
 const Board=preload("core/board.gd")
 const Legion=preload("core/legion.gd")
 const HUD=preload("view/hud.gd")
@@ -212,6 +217,9 @@ func close_atlas():
 	else: menu()
 
 func show_guide():
+	if mode=="map" and not w.hex.is_empty():
+		hex_panel(8)
+		return
 	if mode not in ["menu","map","battle"]: return
 	if mode=="battle" and (b.dragging or aiming()): return
 	if mode=="map" and is_instance_valid(map_view) and map_view.moving: return
@@ -348,7 +356,7 @@ func resize_bars():
 			band.size.y=(72 if key=="Top" else 222)+margin.y
 
 func battle_header():
-	var title="演武场" if training else w.cities[w.attack.city].name
+	var title="演武场" if training else w.engagement_name()
 	ui.text(title,8,7,126,55,26 if title.length()<=4 else 19,HUD.SUN,1,null,"title")
 	ui.label(("原案" if b.db.profile=="original" else "初版") if training else "第 %d 轮"%w.cycle,135,14,88,44,16,MUTED)
 	counters=[]
@@ -420,7 +428,7 @@ func battle_footer():
 		else:
 			portrait.modulate=Color("777c8a")
 			king_hp.text="未参战"
-			ui.label("驻地  "+w.cities[w.parties[w.player].king].name,171,816,154,38,15,MUTED,0)
+			ui.label("驻地  "+(w.cities[w.parties[w.player].king].name if w.parties[w.player].king>=0 else "野外"),171,816,154,38,15,MUTED,0)
 	else:
 		ui.icon("swords",75,777,1.95)
 		ui.text("演武训练",126,725,185,50,23,HUD.SUN,0,null,"title")
@@ -455,7 +463,7 @@ func battle_footer():
 	if not b.running:
 		ui.action("开 战",1189,706,224,83,begin,"gold","swords",24)
 		if not training:
-			if not w.attack.reverse: ui.action("返回整备",1189,804,224,51,cancel_orders)
+			if not w.attack.reverse: ui.action("放弃反攻" if not w.hex.is_empty() and w.parties[w.player].counter>=0 else "返回整备",1189,804,224,51,cancel_orders)
 			elif not b.groups.any(func(g): return g.team==0 and g.kind!="king"):
 				ui.action("放弃守城",1189,804,224,51,concede,"danger")
 	elif training: ui.action("重新演武",1189,706,224,83,exercise.bind(stress),"gold","swords",21)
@@ -561,6 +569,7 @@ func update_observation():
 		elif g.kind=="fixed": advance="固定守军"
 		elif u.race=="中立": advance="不晋升"
 		elif u.next=="": advance="满阶"
+		elif not training and not w.hex.is_empty(): advance="晋升卡 → "+b.db.units[u.next].name
 		else: advance="经验 %d/%d → %s"%[g.xp,u.tier+1,b.db.units[u.next].name]
 		hint.text="%s  ·  %s  %d/%d 人\n生命 %d/%d   %s\n%s"%[slot_name(observed),u.name,g.live,u.count,remaining_hp(g),u.hp*u.count,advance,u.skill if b.db.combat_v2 else u.get("skill_rule",u.skill)]
 		hint.add_theme_font_size_override("font_size",13 if hint.text.length()>60 else 14)
@@ -801,6 +810,19 @@ func _input(event):
 			get_viewport().set_input_as_handled()
 			if key and (event.keycode==KEY_ESCAPE or tools): options.close()
 		return
+	if mode in ["hex_trade","hex_auto","hex_move","hex_save"]: return
+	if mode=="map" and not w.hex.is_empty() and key and not tools:
+		match event.keycode:
+			KEY_HOME: map_view.overview()
+			KEY_K: locate_king()
+			KEY_J: hex_rival()
+			KEY_V: hex_costs()
+			KEY_F1,KEY_L: hex_panel(8)
+			KEY_ESCAPE:
+				map_view.plan(false)
+				close_panel()
+			KEY_SPACE: map_view.terrain.skip_transition()
+		return
 	if tools and mode in ["map","battle"] and not left_held:
 		open_options(true)
 		get_viewport().set_input_as_handled()
@@ -919,6 +941,9 @@ func window_changed():
 
 func _process(delta):
 	if options or mode=="atlas": return
+	if mode=="hex_auto":
+		hex_continue()
+		return
 	if mode=="ai":
 		if not turn_watch: run_ai()
 		elif turn_watch.advance(delta):
@@ -1003,6 +1028,15 @@ func concede():
 
 func finish():
 	if w.attack.is_empty(): return
+	if not w.hex.is_empty():
+		var number=w.attack.id
+		var involved=w.attack.involved
+		if not w.finish(): return
+		if involved:
+			var card_code=w.capture_card(w.last_report) if w.last_report.id==number else ""
+			if card_code!="": notice_text="首占奖励  ·  "+w.db.units[card_code].name+" ×1 已加入手牌"
+		proceed()
+		return
 	var id=w.attack.city
 	var previous=w.cities[id].owner
 	var battle_id=w.attack.id
@@ -1049,7 +1083,7 @@ func choose_side(side):
 	mode="confirm"
 	ui.clean()
 	ui.rect(0,0,1440,900,INK)
-	var scale_info=campaign_scales[campaign_players-2]
+	var scale_info=KingdomMenu.SCALES[campaign_players-2]
 	ui.label("%s出征   ·   %s战役   %d 城"%[w.db.world.races[side],scale_info.name,scale_info.cities],200,264,1040,78,34,GOLD)
 	ui.label("开始后会覆盖当前的自动存档。",200,360,1040,48,21,HUD.PALE)
 	ui.button("返回选王",470,469,231,58,menu)
@@ -1087,7 +1121,7 @@ func resume():
 	map_camera={}
 	map_offset=0
 	map_hand=null
-	if w.map_snapshot.map_version==2: campaign_players=w.parties.size()
+	if w.map_snapshot.map_version in [2,3]: campaign_players=w.parties.size()
 	b=w.b
 	training=false
 	if w.pending_city>=0:
@@ -1103,10 +1137,16 @@ func proceed():
 	b=w.b
 	training=false
 	field.hide()
+	if not w.hex.is_empty() and w.save_blocked:
+		hex_save_error()
+		return
 	if w.ended>=0:
 		ui.clean()
 		mode="end"
 		Outcome.campaign(self)
+	elif not w.hex.is_empty() and (not w.hex.pending.is_empty() or w.hex.phase!="player"):
+		mode="hex_auto"
+		ui.clean(map_view if is_instance_valid(map_view) else null)
 	elif w.turn==w.player:
 		selected=w.parties[w.player].king
 		tab=-1
@@ -1293,6 +1333,9 @@ func mount_map(watching:bool):
 
 func map_ui():
 	mode="map"
+	if not w.hex.is_empty():
+		hex_ui()
+		return
 	mount_map(false)
 	map_panel=null
 	siege=false
@@ -1340,6 +1383,9 @@ func map_ui():
 	notice_text=""
 
 func toggle_legend():
+	if not w.hex.is_empty():
+		hex_panel(8)
+		return
 	map_camera.legend=not map_camera.get("legend",false)
 	map_ui()
 
@@ -1372,10 +1418,10 @@ func map_header(p):
 	ui.action("收支",921,15,95,41,show_ledger,"plain","coin",16)
 	ui.action("图鉴",1024,15,95,41,open_atlas,"plain","book",16)
 	ui.action("菜单",1127,15,83,41,toggle_menu,"on" if menu_open else "plain","",16)
-	ui.action("结束回合" if p.counter<0 else "放弃反攻",1219,10,200,50,end_turn,"on" if p.counter<0 else "danger","flag",20)
+	ui.action("结束回合" if p.counter<0 else ("继续返程" if not w.hex.is_empty() else "放弃反攻"),1219,10,200,50,end_turn,"on" if p.counter<0 else "danger","flag",20)
 
 func map_footer(p):
-	if map_camera.get("legend",false): Continent.Insignia.legend(ui,w.map_snapshot.map_version==2)
+	if w.hex.is_empty() and map_camera.get("legend",false): Continent.Insignia.legend(ui,w.map_snapshot.map_version==2)
 	if tab<0 and not menu_open and w.map_snapshot.map_version==2:
 		var zone=w.shop_zone(p.king)
 		var nearest=zone
@@ -1410,6 +1456,9 @@ func map_footer(p):
 	ui.label("张",479,791,27,46,16,MUTED)
 	map_hand=ui.place(HandStrip.new(),540,691,446,194)
 	map_hand.build(ui,w.db,p.hand,3,154,map_offset)
+	if not w.hex.is_empty():
+		hex_footer(p)
+		return
 	if tab in [3,4] or (tab>=0 and w.cities[selected].owner==w.player) or menu_open: return
 	ui.action("定位我王",1035,725,173,57,locate_king,"on","crown",18)
 	var ready=ui.action("整备",1221,725,175,57,prepare_home,"plain","shield",18)
@@ -1435,6 +1484,12 @@ func toggle_king():
 	map_view.plan(enable)
 
 func locate_king():
+	if not w.hex.is_empty():
+		close_panel()
+		map_view.center_cell(w.parties[w.player].king_hex)
+		map_view.plan(true)
+		map_ui()
+		return
 	close_panel()
 	map_view.center_on(w.parties[w.player].king)
 	map_view.plan(true)
@@ -1610,7 +1665,7 @@ func hover_city(id:int):
 			place_near(hover_panel,id,false,true)
 
 func position_popup():
-	if mode!="map": return
+	if mode!="map" or not w.hex.is_empty(): return
 	if siege and is_instance_valid(map_panel): place_near(map_panel,selected,true)
 	if is_instance_valid(hover_panel): hover_city(map_view.hot)
 
@@ -1807,17 +1862,21 @@ func offer(box,u,p,y,reason,station=false):
 
 func garrison_panel(box,c,p):
 	var army=w.defense(c)
-	var order=w.action_at(selected)
+	var order=w.action_at(selected) if w.hex.is_empty() else {}
 	var fee=w.cfg.upgrade[c.level] if c.level<5 else 0
 	var up="已满级" if not fee else ("本轮已升级" if c.up==w.cycle else "升级 %d"%fee)
 	var total=0
 	for g in army:
 		if g.kind!="fixed": total+=Legion.cost(g,w.db)
 	ui.label("守备 %d 团  ·  军力 %d  ·  %s%s"%[army.size(),roundi(w.power(army)),w.cfg.races[c.local],w.specialty(c.id) if w.specialty(c.id)!="" else "兵源"],20,137,370,38,17,ICE,1,box)
-	var route=route_to_selected()
-	var via=route_store(route)>=0 or (selected==p.king and w.shop_zone(selected)>=0)
-	ui.action("行军" if not route.is_empty() else order.reason,20,186,115,41,march,"on","",16,box,w.route_cost(route)).disabled=route.is_empty()
-	if via: route_option(box,route,235,368)
+	var via=false
+	if w.hex.is_empty():
+		var route=route_to_selected()
+		via=route_store(route)>=0 or (selected==p.king and w.shop_zone(selected)>=0)
+		ui.action("行军" if not route.is_empty() else order.reason,20,186,115,41,march,"on","",16,box,w.route_cost(route)).disabled=route.is_empty()
+		if via: route_option(box,route,235,368)
+	else:
+		ui.action("军团",20,186,115,41,hex_trade.bind("army"),"on","",16,box)
 	ui.action(up,143,186,121,41,upgrade,"on","",15,box).disabled=fee==0 or p.gold<fee or c.up==w.cycle or not w.can_manage(selected)
 	ui.action("全补 %d"%total if total else "无需补给",271,186,117,41,supply_all,"on","",15,box).disabled=total<=0 or total>p.gold or not w.can_manage(selected)
 	var area=ui.place(ScrollContainer.new(),22,278 if via else 249,367,413 if via else 442,box)
@@ -1833,6 +1892,7 @@ func garrison_panel(box,c,p):
 		ui.portrait(portraits,field.models,g.code,1,y+6,55,68,list,ICE)
 		ui.text("%s   %s   %d/%d 人"%[kind,u.name,g.hp.size(),u.count],68,y,278,36,16,HUD.PALE,0,list)
 		var xp="固定编制" if g.kind=="fixed" else ("满阶" if u.next=="" else "经验 %d/%d"%[g.xp,u.tier+1])
+		if not w.hex.is_empty() and g.kind!="fixed": xp="晋升卡升阶" if u.next!="" else "不可升阶"
 		if g.get("home_guard",false): xp="主城增援"
 		ui.label("生命 %d\n%s"%[Legion.health(g),xp],68,y+35,114,44,13,MUTED,0,list)
 		if g.kind!="fixed":
@@ -1917,6 +1977,9 @@ func lair_panel(p):
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
 func select(k,index):
+	if not w.hex.is_empty() and index==1:
+		hex_trade("units")
+		return
 	if k<0 or k>=w.cities.size(): return
 	if selected!=k or tab!=index: recruit_selection=""
 	selected=k
@@ -1929,7 +1992,7 @@ func done(ok):
 	if not ok:
 		notice_text="操作未生效，请核对金钱、城权、道路或本轮额度"
 		w.note(notice_text)
-	else: w.save()
+	elif not w.save() and not w.hex.is_empty(): w.rollback(hex_before)
 	map_ui()
 
 func open_spell_shop(zone:int,choice="M01",en_route=false):
@@ -2126,6 +2189,10 @@ func diplomacy(i):
 	w.pact(i)
 	notice_text=w.logbook[0] if not w.logbook.is_empty() else ""
 	if not w.save():
+		if not w.hex.is_empty():
+			w.rollback(hex_before)
+			map_ui()
+			return
 		mode="save_reply"
 		show_reply_error()
 		return
@@ -2171,10 +2238,10 @@ func show_report():
 	mode="report"
 	ui.clean()
 	var r=w.last_report
-	var title="守城" if r.defense else "攻城"
+	var title=("守城" if r.defense else "攻城") if r.city>=0 else "野战"
 	var outcome=["胜利","战败","双方同灭"][int(r.winner)]
 	ui.rect(0,0,1440,900,INK)
-	ui.label("第 %d 轮   /   %s   /   %s%s"%[r.cycle,w.cities[int(r.city)].name,title,outcome],52,39,1086,63,30,GOLD,0)
+	ui.label("第 %d 轮   /   %s   /   %s%s"%[r.cycle,w.cities[int(r.city)].name if r.city>=0 else "野外",title,outcome],52,39,1086,63,30,GOLD,0)
 	ui.button("返回沙盘" if w.ended<0 else "返回结局",1190,47,193,50,map_ui if w.ended<0 else proceed,ACTIVE,GOLD)
 	ui.label("战斗 %.1f 秒     我方阵亡 %d 人     对手阵亡 %d 人     结算编号 %d"%[r.seconds,r.losses[0],r.losses[1],r.id],55,105,1324,55,20,ICE,0)
 	var reward=w.capture_card(r)
@@ -2184,7 +2251,7 @@ func show_report():
 		ui.icon("cards",987,132,.83,GOLD)
 		ui.text("首占奖励  ·  "+w.db.units[reward].name+" ×1",1010,107,372,50,19,HUD.SUN,0)
 	var xs=[19,253,478,706,956,1123]
-	var titles=["参战军团","出战  →  生还","处理结果","保留军团","当前经验","补给费用"]
+	var titles=["参战军团","出战  →  生还","处理结果","保留军团","当前经验" if w.hex.is_empty() else "剩余生命","补给费用"]
 	ui.rect(45,187,1350,58,Color("233b4e"))
 	for i in titles.size(): ui.label(titles[i],45+xs[i],188,207,56,18,GOLD,0)
 	var list=ui.list_area(45,250,1350,574)
@@ -2203,6 +2270,7 @@ func show_report():
 			columns[3]=final.name+"   %d/%d"%[line.count,final.count]
 			if line.kind!="fixed":
 				columns[4]="满阶" if final.next=="" else "%d / %d"%[line.new_xp,final.tier+1]
+				if not w.hex.is_empty(): columns[4]=str(line.health)
 				columns[5]=str(int(line.cost))+" 金"
 		ui.rect(0,y,1328,62,Color("142638"),Color.TRANSPARENT,5,list)
 		for i in columns.size():
@@ -2214,6 +2282,9 @@ func show_report():
 	ui.label("晋升保留总生命比例，最低 50%。未晋升的军团保留逐人伤势。" if w.duel else "未晋升的军团保留逐人伤势。补给费用按结算时的伤势计算。",55,838,1318,42,16,MUTED,0)
 
 func end_turn():
+	if not w.hex.is_empty():
+		if w.end_orders(): hex_commit()
+		return
 	if w.parties[w.player].counter>=0:
 		mode="surrender"
 		ui.clean()
@@ -2223,5 +2294,360 @@ func end_turn():
 	else: confirm_turn()
 
 func confirm_turn():
+	if not w.hex.is_empty():
+		w.eliminate(w.player)
+		w.check_end()
+		w.Raids.reconcile(w)
+		hex_commit()
+		return
 	w.next()
 	proceed()
+
+# The old atlas and its saves retain their original routes and interfaces.
+func hex_ui():
+	var reuse=is_instance_valid(map_view) and map_view is HexMap and map_view.get_parent()==ui.panel and map_view.w==w
+	if is_instance_valid(map_hand): map_offset=map_hand.offset
+	if reuse: ui.clean(map_view)
+	else:
+		ui.clean()
+		map_view=ui.place(HexMap.new(),-ui.panel.position.x,72,1440+2*ui.panel.position.x,606)
+	map_panel=null
+	hover_panel=null
+	siege=false
+	hex_before=w.checkpoint()
+	var p=w.parties[w.player]
+	map_view.bind(self)
+	bars()
+	map_header(p)
+	map_footer(p)
+	var district=w.map_snapshot.cells[p.king_hex].district
+	var count=0
+	for i in 3:
+		if w.cities[3*district+i].owner==w.player: count+=1
+	var banner=ui.art("tag",22,91,233,42,GOLD)
+	ui.icon("shield",25,21,.71,ICE,banner)
+	ui.label(w.cities[3*district].name+"辖区    %d / 3"%count,45,1,177,40,16,HUD.SUN,1,banner)
+	if menu_open: map_menu(p)
+	elif tab==4: lair_panel(p)
+	elif tab==3: site_panel(w.site_at(selected),w.cities[selected].owner==w.player,p)
+	elif tab==5: hex_preview()
+	elif tab==6: hex_camp(p)
+	elif tab==7: hex_dispatch()
+	elif tab==8: hex_manual()
+	elif tab>=0 and w.can_manage(selected): own_city(w.cities[selected],p)
+	else:
+		tab=-1
+		if map_view.planning:
+			var bar=ui.art("tag",974,90,444,45,GOLD)
+			ui.label("可达   ·   余 %d 点"%p.ap,12,1,159,43,16,Color("8ff5c8"),1,bar)
+			ui.icon("swords",187,22,.68,PINK,bar)
+			ui.label("交战",202,1,56,43,16,HUD.PALE,1,bar)
+			ui.action("全部耗点  V",270,4,166,37,hex_costs,"on" if map_camera.get("costs",false) else "plain","ap",15,bar)
+		else:
+			for a in w.hex.armies:
+				if a.victim==w.player and not a.returning:
+					ui.action(hex_title(a)+"   →   "+w.cities[a.target].name+"    第 %d 轮抵达"%w.Raids.eta(w,a),985,91,433,44,hex_track.bind(a.id),"danger","swords",16)
+					break
+	if purchase!="":
+		map_hand.flash(purchase)
+		purchase=""
+		purchase_cost=0
+	var warning=w.last_save_error if w.last_save_error!="" else notice_text
+	if p.counter>=0: warning="末城反攻  ·  自动返回"+w.cities[p.counter].name+"，每轮最多 4 点"
+	if warning!="":
+		var note=ui.art("tag",303,92,633,42,GOLD)
+		ui.label(warning,7,0,619,42,16,HUD.PALE,1,note)
+		if p.counter<0:
+			var tween=note.create_tween()
+			tween.tween_interval(2.5)
+			tween.tween_property(note,"modulate:a",0.,.35)
+			tween.tween_callback(note.queue_free)
+	notice_text=""
+
+func hex_footer(p):
+	if tab>=0 or menu_open: return
+	if p.counter>=0:
+		ui.action("定位国王",1035,732,172,53,locate_king,"on","crown",18)
+		ui.action("放弃反攻",1222,732,174,53,hex_surrender,"danger","",17)
+		ui.label("反攻期间不能采购、扎营或改变目的地",1018,802,396,42,16,MUTED)
+		return
+	var home=w.can_manage(p.king)
+	ui.action("定位国王",1035,711,173,51,locate_king,"on","crown",18)
+	if home:
+		ui.action("城内商店",1220,711,176,51,hex_trade.bind("units"),"plain","coin",17)
+	else:
+		ui.action("扎营补给",1220,711,176,51,hex_panel.bind(6),"plain","",17,null,1).disabled=p.king>=0 or p.camped or p.ap<1
+	ui.action("军团",1035,776,85,43,hex_trade.bind("army"),"plain","",16)
+	ui.action("魔法",1127,776,85,43,hex_trade.bind("magic"),"plain","",16)
+	ui.action("找敌王",1219,776,92,43,hex_rival,"plain","",15)
+	ui.action("全图",1318,776,78,43,map_view.overview,"plain","",16)
+	ui.action("军情  %d"%w.hex.armies.size(),1035,831,111,40,hex_panel.bind(7),"plain","",15)
+	var hint_text="点击王冠规划路线" if not map_view.planning else "选择目的地  ·  右键取消"
+	if p.camped: hint_text="本轮已扎营"
+	ui.label(hint_text,1150,831,246,40,15,MUTED,1)
+
+func hex_panel(index):
+	tab=index
+	menu_open=false
+	if index==6: camp_ids=[]
+	map_ui()
+
+func hex_trade(page):
+	var k=w.parties[w.player].king
+	if not w.can_manage(k): k=-1
+	HexTradeUI.new().open(self,k,page)
+
+func hex_rival():
+	var n=w.parties.size()
+	for j in range(1,n+1):
+		var i=(map_camera.get("last_rival",w.player)+j)%n
+		if i==w.player or w.parties[i].out: continue
+		map_camera.last_rival=i
+		notice_text=w.cfg.races[i]+"国王  ·  "+("野外" if w.parties[i].king<0 else w.cities[w.parties[i].king].name)
+		close_panel()
+		map_view.center_cell(w.parties[i].king_hex)
+		return
+
+func hex_costs():
+	map_view.plan(true)
+	map_camera.costs=not map_camera.get("costs",false)
+	close_panel()
+
+func hex_click(k):
+	if k<0:
+		close_panel()
+		return
+	var p=w.parties[w.player]
+	var t=w.map_snapshot.cells[k]
+	if k==p.king_hex:
+		if w.can_manage(t.city): select(t.city,0)
+		else: locate_king()
+		return
+	if t.city<0 and not map_view.planning and w.occupant(k).is_empty() and w.crown(k)<0:
+		close_panel()
+		return
+	selected=t.city
+	map_camera.target=k
+	hex_quote=map_view.routes.get(k,{}).duplicate(true)
+	hex_panel(5)
+
+func hex_preview():
+	var k=map_camera.target
+	var t=w.map_snapshot.cells[k]
+	var p=w.parties[w.player]
+	var city=t.city>=0
+	var c=w.cities[t.city] if city else {}
+	var a=w.occupant(k)
+	var rival=w.crown(k)
+	var title=c.name if city else (hex_title(a) if a else HexMap.TYPES[t.kind])
+	var box=side_frame(title,Continent.TIERS[c.level] if city else "",false)
+	var guards=w.defense(c) if city else (w.parties[rival].army if rival>=0 else [])
+	if a: guards=guards+a.troops
+	var hostile=hex_quote.get("hostile",false)
+	var color=PINK if hostile else ICE
+	var caption="野外停留"
+	if city: caption=("中立" if c.owner<0 else w.cfg.races[c.owner])+"   ·   "+w.specialty(c.id)
+	elif a: caption="野战拦截   ·   预计第 %d 轮抵达"%w.Raids.eta(w,a)
+	elif t.cost>0: caption+="   ·   进入需 %d 点"%t.cost
+	ui.label(caption,17,79,376,42,18,color,1,box)
+	var limit=p.ap
+	var stop=p.king_hex
+	for cell in hex_quote.get("path",[]):
+		var fee=w.map_snapshot.cells[cell].cost
+		if fee>limit: break
+		limit-=fee
+		stop=cell
+	var cost=hex_quote.get("cost",0)
+	var fits=stop==k
+	if city or not guards.is_empty():
+		ui.label("我方随军  %d 团                    对方  %d 团"%[p.army.size(),guards.size()],18,135,374,35,16,HUD.PALE,1,box)
+		var mine=roundi(w.power(p.army))
+		var theirs=roundi(w.power(guards))
+		ui.text(str(mine),26,173,145,48,27,ICE,0,box,"number")
+		ui.text(str(theirs),230,173,154,48,27,color,2,box,"number")
+		var split=roundi(358.*mine/maxi(1,mine+theirs))
+		ui.rect(26,224,358,6,color,Color.TRANSPARENT,2,box)
+		if split: ui.rect(26,224,split,6,ICE,Color.TRANSPARENT,2,box)
+		var list=hex_scroll(box,245,214,guards.size()*52)
+		for i in guards.size():
+			var g=guards[i]
+			ui.portrait(portraits,field.models,g.code,4,i*52,37,46,list,ICE)
+			ui.label("%s     %d 人"%[w.db.units[g.code].name,g.hp.size()],53,i*52,285,48,16,HUD.PALE,0,list)
+	elif t.cost>0:
+		ui.icon("flag",205,251,2.1,GOLD,box)
+		ui.label("可以在此结束行动\n野外过夜不回血，扎营只补随军",18,304,374,91,17,HUD.PALE,1,box)
+	if city and w.sites.has(str(c.id)): ui.action(w.site_at(c.id).name,23,469,364,40,select.bind(c.id,3),"plain","",16,box)
+	var msg="没有可通行路线" if t.cost>0 else "不可通行"
+	if not w.can_fight(w.player) and (city or a): msg="需要随军或兵牌才能接战"
+	if cost>0: msg="合计 %d 点    ·    本轮消耗 %d    ·    余 %d"%( [cost,p.ap-limit,limit] )
+	ui.label(msg,20,525,370,43,17,GOLD,1,box)
+	if cost>0:
+		var tip="只走到本轮落点，下轮重新下令" if not fits else ("取消布阵不扣最后一步" if hostile else "抵达后仍可使用剩余行动力")
+		ui.label(tip,17,575,376,43,16,MUTED,1,box)
+		if not fits:
+			ui.action("查看本轮落点",25,625,362,44,map_view.center_cell.bind(stop),"plain","flag",16,box)
+	var action=("进攻" if city else "截击") if hostile and fits else ("行军" if fits else "走到本轮落点")
+	ui.action(action,23,690,364,60,hex_confirm,"danger" if hostile and fits else "on","",20,box,p.ap-limit).disabled=stop==p.king_hex or p.counter>=0
+
+func hex_scroll(box,y,height,total):
+	var area=ui.place(ScrollContainer.new(),22,y,367,height,box)
+	area.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	var list=Control.new()
+	area.add_child(list)
+	list.custom_minimum_size=Vector2(346,maxi(1,total))
+	return list
+
+func hex_camp(p):
+	var box=side_frame("扎营补给","",false)
+	ui.label("每轮一次   ·   选择缺员随军",15,88,380,40,17,ICE,1,box)
+	var groups=p.army.filter(func(g): return Legion.cost(g,w.db)>0)
+	var list=hex_scroll(box,148,418,groups.size()*78)
+	var sum=0
+	for i in groups.size():
+		var g=groups[i]
+		var fee=Legion.cost(g,w.db)
+		var chosen=g.id in camp_ids
+		if chosen: sum+=fee
+		var y=i*78
+		ui.portrait(portraits,field.models,g.code,1,y,51,64,list,ICE)
+		ui.label(w.db.units[g.code].name,62,y,175,34,16,HUD.PALE,0,list)
+		ui.label("生命 %d / %d"%[Legion.health(g),w.db.units[g.code].hp*w.db.units[g.code].count],62,y+32,170,28,14,MUTED,0,list)
+		ui.action("%d 金"%fee,231,y+10,106,44,hex_pick.bind(g.id),"on" if chosen else "plain","",16,list)
+	if groups.is_empty(): ui.label("随军已满员",20,285,370,64,18,MUTED,1,box)
+	ui.label("已选 %d 团   ·   补满共需 %d 金"%[camp_ids.size(),sum],20,600,370,44,18,GOLD,1,box)
+	ui.action("确认补给",24,686,362,58,hex_supply,"on","",20,box,1).disabled=sum<=0 or sum>p.gold or p.ap<1 or p.camped
+
+func hex_pick(id):
+	if id in camp_ids: camp_ids.erase(id)
+	else: camp_ids.append(id)
+	map_ui()
+
+func hex_supply():
+	var ok=w.camp(camp_ids)
+	if ok:
+		notice_text="随军补给完毕"
+		tab=-1
+	done(ok)
+
+func hex_title(a):
+	return (w.cfg.races[a.owner]+"军" if a.owner>=0 else w.db.site_defs[a.pack].name+"兽群")
+
+func hex_track(id):
+	map_camera.track=id
+	map_camera.plan=false
+	close_panel()
+	var a=w.column(id)
+	if a: map_view.center_cell(a.cell)
+
+func hex_dispatch():
+	var box=side_frame("军情","",false)
+	ui.label("点选部队查看行军路线",18,84,374,38,17,ICE,1,box)
+	var list=hex_scroll(box,150,584,w.hex.armies.size()*107+w.logbook.size()*60+58)
+	var y=0
+	for a in w.hex.armies:
+		var dest=a.home if a.returning else a.target
+		var color=PINK if a.victim==w.player and not a.returning else ICE
+		var goal=w.cities[dest].name if dest>=0 else "待命"
+		var next="待命"
+		if a.path:
+			var tile=w.map_snapshot.cells[a.path[0]]
+			next=HexMap.TYPES[tile.kind]+" (%d,%d)"%[tile.q,tile.r]
+		var eta=w.Raids.eta(w,a)
+		ui.action(hex_title(a)+("  撤回  " if a.returning else "  →  ")+goal,4,y,333,43,hex_track.bind(a.id),"plain","swords",16,list)
+		ui.label("%d 团  ·  军力 %d  ·  %s\n下一格  %s"%[a.troops.size(),roundi(w.power(a.troops)),"第 %d 轮抵达"%eta if eta>=0 else "受阻",next],6,y+45,330,50,15,color,1,list)
+		y+=107
+	if y==0: ui.label("目前没有在途部队",5,0,334,50,17,MUTED,1,list)
+	y+=51
+	for line in w.logbook:
+		var txt=ui.label(line,7,y,330,58,15,HUD.PALE,0,list)
+		txt.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		y+=60
+
+func hex_manual():
+	var box=side_frame("行军图例","",false)
+	var entries=[
+		["出发","点击王冠或按 K 选王，绿色外圈内本轮可达。按 V 展开全部耗点。"],
+		["地形","平原、农田、桥和城门各 1 点。森林、丘陵、浅滩各 2 点。山脉、火山和深水不可走。"],
+		["接敌","点击目的地确认。进城只付路费，交叉双剑表示要战斗，跨轮行军不会自动开战。"],
+		["补给","野外扎营花 1 点和金币。驻城补兵只花金币。驻己城可招募和编入随军。"],
+		["军情","红色虚线标明来袭路线。走入敌军所在格截击，或停在路上迎战。按 J 找敌王。"],
+		["领土","占齐辖区三城会改变地貌。其他王国全部出局即胜，末城反攻仍算在场。"]]
+	for i in entries.size():
+		var y=87+i*110
+		ui.label(entries[i][0],28,y,353,32,18,GOLD,0,box)
+		var line=ui.label(entries[i][1],28,y+30,351,74,16,HUD.PALE,0,box)
+		line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
+func hex_confirm():
+	var start=w.parties[w.player].king_hex
+	if not w.command(map_camera.target,hex_quote):
+		notice_text="路线已改变，请重新选择"
+		close_panel()
+		return
+	if not w.save():
+		w.rollback(hex_before)
+		close_panel()
+		return
+	var steps=[start]
+	for k in hex_quote.path:
+		if not w.hex.pending.is_empty() and k==w.hex.pending.target: break
+		if w.parties[w.player].king_hex==start: break
+		steps.append(k)
+		if k==w.parties[w.player].king_hex: break
+	mode="hex_move"
+	ui.clean(map_view)
+	map_view.play_path(steps)
+	if not map_view.moving: hex_arrived()
+
+func hex_arrived():
+	map_camera.plan=false
+	map_camera.target=-1
+	map_camera.focus=map_view._world(w.parties[w.player].king_hex)
+	proceed()
+
+func hex_commit():
+	if not w.save():
+		w.rollback(hex_before)
+		map_ui()
+		return
+	map_camera.plan=false
+	map_camera.track=-1
+	proceed()
+
+func hex_continue():
+	if w.hex.pending.is_empty():
+		w.advance_phase()
+		if not w.save():
+			w.save_blocked=true
+			hex_save_error()
+			return
+		if w.ended>=0 or w.hex.pending.is_empty():
+			if w.logbook: notice_text=w.logbook[0]
+			proceed()
+			return
+	w.deploy_pending()
+	if w.attack.involved:
+		if w.undefended(): concede()
+		else: launch_defense()
+		return
+	if not b.begin(): b.winner=1
+	mode="resolving"
+
+func hex_save_error():
+	mode="hex_save"
+	ui.clean()
+	ui.label(w.last_save_error,200,355,1040,62,22,PINK)
+	ui.action("重试保存",597,446,246,56,hex_retry,"on","",19)
+
+func hex_retry():
+	if w.save():
+		w.save_blocked=false
+		proceed()
+	else: hex_save_error()
+
+func hex_surrender():
+	mode="surrender"
+	ui.clean()
+	ui.label("确认放弃末城反攻并退出本次战役？",160,324,1120,66,25,GOLD)
+	ui.button("返回沙盘",471,440,231,58,map_ui,ACTIVE)
+	ui.button("放弃反攻",738,440,231,58,confirm_turn)

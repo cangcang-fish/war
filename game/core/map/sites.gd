@@ -10,6 +10,7 @@ static func supports_lair(snapshot):
 	return snapshot.get("map_version",0)==2 and Validator.number(snapshot.get("players"),3,4)
 
 static func cores(snapshot):
+	if snapshot.get("map_version")==3: return snapshot.cores
 	if snapshot.get("map_version",0)!=2: return CORES
 	var ids=[]
 	for i in int(snapshot.players): ids.append(i*12+11)

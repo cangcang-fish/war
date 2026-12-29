@@ -953,6 +953,9 @@ func save(upcoming=pending_city):
 		state.lair={gate=lair_gate,ready=dragon_ready}
 		state.history=round_history
 		state.first_v=first_tier_v
+	return write_state(state)
+
+func write_state(state):
 	var f=FileAccess.open("user://"+save_name+".json.tmp",FileAccess.WRITE)
 	if not f:
 		last_save_error="存档目录不可写"

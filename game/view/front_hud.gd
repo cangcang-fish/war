@@ -26,7 +26,7 @@ func build(app):
 	var ui=game.ui
 	var sim=game.b
 	mouse_filter=MOUSE_FILTER_IGNORE
-	var place="演武场" if game.training else game.w.cities[game.w.attack.city].name
+	var place="演武场" if game.training else game.w.engagement_name()
 	var round_name="训练" if game.training else "第 %d 轮"%game.w.cycle
 	ui.icon("castle",37,31,.93,ui.SUN,self)
 	ui.text(place,65,4,124,53,26 if place.length()<=4 else 20,ui.SUN,0,self,"title")

@@ -56,7 +56,7 @@ static func advance(g,db,duel=false):
 				total-=hp
 		else: g.hp=full(promoted)
 
-static func resolve(board,duel=false):
+static func resolve(board,duel=false,auto_promote=true):
 	var result = [[],[]]
 	for g in board.groups:
 		if g.kind=="king" or g.removed or g.live<=0: continue
@@ -64,6 +64,7 @@ static func resolve(board,duel=false):
 		result[g.team].append(g)
 	for s in board.alive:
 		if not s.group.removed and s.group.kind!="king": s.group.hp.append(s.hp)
-	for army in result:
-		for g in army: advance(g,board.db,duel)
+	if auto_promote:
+		for army in result:
+			for g in army: advance(g,board.db,duel)
 	return result
