@@ -13,9 +13,6 @@ var beacons=[]
 var mounts=[]
 var posts=[]
 var walls=true
-var wall_flames=0
-var fort_race=""
-var garrison=-1
 var tents=Node3D.new()
 var carriers={}
 var lowering={}
@@ -87,7 +84,6 @@ func build(view):
 		var at=joint-Basis(Vector3.UP,spin)*PINS[key].snap_l
 		var wall=_place(key,int(i>6),at,spin)
 		joint=wall.transform*PINS[key].snap_r
-	wall_flames=beacons.size()
 	for team in 2:
 		var face=1.-2.*team
 		var edge=8.*team
@@ -96,16 +92,11 @@ func build(view):
 				["C04",.665,3.035],["C01",.554,4.01],["C05",.63,5.]]:
 			_place(unit[0],team,Vector3(edge-face*unit[1],.0,unit[2]),face*1.05)
 
-func dress(site,tint:Color):
+func dress(site):
 	reset()
-	walls=site.land=="" or site.defender>=0
-	fort_race=site.keep
-	garrison=site.defender
-	for item in posts:
-		var wall=item[2]==1.5
-		item[0].visible=walls if wall else site.land==""
-	for side in 2:
-		materials["Field"+str(side)].set_shader_parameter("masonry",tint)
+	# Only the training field uses the old camp kit.
+	walls=site.land==""
+	for item in posts: item[0].visible=walls
 
 func set_arena(wide:bool):
 	reset()
@@ -140,14 +131,13 @@ func _crests(sim):
 		if not RACES.contains(race): continue
 		if teams[s.team]=="" or s.u.tier==0: teams[s.team]=race
 	for b in battlements:
-		if b.shift!=1.5 and (garrison>=0 or not walls): continue
-		if b.shift==1.5 and not walls: continue
-		var race=fort_race if garrison>=0 else teams[b.team]
-		if b.flag and (garrison>=0 or colors[b.team]==race): continue
+		if not walls: break
+		var race=teams[b.team]
+		if colors[b.team]==race: continue
 		if b.flag: _return_flag(b.flag)
 		b.flag=null
 		if not race: continue
-		b.flag=_flag(race,3,garrison if garrison>=0 else b.team)
+		b.flag=_flag(race,3,b.team)
 		b.flag.transform=Transform3D(Basis(Vector3.UP,PI*b.team),b.point)
 	colors=teams
 

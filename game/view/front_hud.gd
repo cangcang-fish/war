@@ -32,7 +32,7 @@ func build(app):
 	ui.text(place,65,4,124,53,26 if place.length()<=4 else 20,ui.SUN,0,self,"title")
 	if sim.site.defender>=0:
 		ui.text(round_name,178,3,115,25,15,ui.PALE,1,self)
-		ui.text("我方城炮" if sim.site.defender==0 else "敌方城炮",178,27,115,26,16,ui.SUN,1,self)
+		ui.text(sim.site.support_name(),178,27,115,26,16,ui.SUN,1,self)
 	else:
 		ui.text(round_name,187,3,93,54,17,ui.PALE,1,self)
 	# The crown menu keeps secondary controls off the battlefield.

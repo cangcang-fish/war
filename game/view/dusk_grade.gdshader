@@ -6,6 +6,7 @@ uniform float width_scale=1.;
 uniform float density=1.;
 uniform vec2 offset=vec2(0.);
 uniform vec4 horizon : source_color;
+uniform float fortress = 0.;
 void fragment(){
 	vec2 uv=UV;
 	vec3 c=texture(TEXTURE,uv).rgb;
@@ -34,7 +35,8 @@ void fragment(){
 	float shaft=falloff*(.11+.24*smoothstep(.40,.69,rays)+.105*smoothstep(.46,.78,threads));
 	vec3 air=mix(vec3(.39,.44,.57),vec3(.95,.61,.35),1.-smoothstep(.02,.75,p.x));
 	air=mix(air,horizon.rgb,.42);
-	c=mix(c,air,back*(.32+.11*wash));
+	c=mix(c,air,back*(.32+.11*wash)*(1.-.38*fortress));
+	shaft*=1.-.64*fortress;
 	c+=vec3(1.,.65,.28)*shaft*(1.-c*.74);
 	c=mix(c,vec3(.025,.052,.095),clamp(foot*.56+side*.28,0.,.76));
 	COLOR=vec4(c,1.);

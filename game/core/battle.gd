@@ -1090,6 +1090,7 @@ func step():
 	if magic.ai[0] or magic.ai[1]: magic.think(self)
 	tick+=1
 	if magic.automatic: magic.trigger(self)
+	if site.spell!="": site.prepare_spell(self)
 	if waves: waves.prepare(self)
 	during_actions=true
 	crowd_active.fill(false)

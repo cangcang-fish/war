@@ -87,8 +87,7 @@ func _place_beacons():
 			fire.set_instance_transform(idx,_billboard(at,size,size*1.07))
 			fire.set_instance_custom_data(idx,Color(.0,3.9+.39*cos(i),0.,4.))
 			fire.set_instance_color(idx,Color("514556",.56))
-	var burning=host.beacons.size() if host.fort_race=="" else host.wall_flames
-	if not host.walls: burning=0
+	var burning=host.beacons.size() if host.walls else 0
 	fire.visible_instance_count=burning*5
 	lights.visible_instance_count=burning
 
@@ -120,6 +119,7 @@ func _billboard(at,w,h):
 
 func stop():
 	if not running: return
+	if field.landscape.mage.visible: field.landscape.mage.rest()
 	running=false
 	hide()
 	if field.image.material==grade: field.image.material=null
@@ -257,5 +257,7 @@ func present(sim,fraction):
 	field.image.material=grade
 	plume.set_shader_parameter("seconds",seconds)
 	warmth.set_shader_parameter("seconds",seconds)
+	if field.landscape.gate.visible: field.landscape.gate.present(seconds)
+	if field.landscape.mage.visible: field.landscape.mage.present(sim.site,seconds,sim.dt,true)
 	shell.present(field.landscape,sim.site,seconds,sim.dt)
 	host.present(sim,seconds)

@@ -6,6 +6,7 @@ uniform vec4 soil : source_color;
 uniform vec4 verge : source_color;
 uniform float paving = 0.0;
 uniform float damp = 0.0;
+uniform float threshold = 0.0;
 varying vec2 point;
 void vertex(){
 	point=(MODEL_MATRIX*vec4(VERTEX,1.0)).xz;
@@ -28,6 +29,14 @@ void fragment(){
 	float water=damp*(1.0-smoothstep(.32,.52,vein))*(.07+.51*smoothstep(2.3,3.9,border));
 	float shade=smoothstep(2.73,5.06,border+.7*vein);
 	ALBEDO=mix(base,vec3(.067,.164,.18)+grit*.23,water)*mix(vec3(1.0),vec3(.43,.49,.58),shade);
+	// Warm paving and tight contact shadow where the walls meet the turf.
+	float front=abs(point.x-threshold);
+	float approach=abs(point.y-3.);
+	float wear=(1.-smoothstep(.71,1.29,approach+.28*(broad-.4)))*(1.-smoothstep(.24,2.61,front));
+	ALBEDO=mix(ALBEDO,vec3(.246,.201,.144)*(.54+.54*gravel)*(.75+.33*moss),paving*wear*.52);
+	float light=mix(.42,.92,wear);
+	ALBEDO*=1.-.56*paving*(1.-smoothstep(-.5,.58,front+.14*(broad-.5)))*(.92-.42*light);
+
 	ROUGHNESS=mix(.978,.34,water);
 	SPECULAR=.09+.35*water;
 }

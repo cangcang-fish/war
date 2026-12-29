@@ -505,7 +505,10 @@ func sync(sim,after=0.0):
 		battle_fx.reset()
 	atmosphere.host.tents.visible=front and sim.running and not gallery
 	if overview_fx: atmosphere.host.select_ranks(sim,detailed)
-	else: atmosphere.stop()
+	else:
+		atmosphere.stop()
+		if landscape.mage.visible and sim.running and sim.winner<0 and not gallery:
+			landscape.mage.present(sim.site,sim.tick*sim.dt,sim.dt,false)
 	if not close_fx: front_fx.clear()
 	batches.units.visible_instance_count = 0
 	if not sim.running:

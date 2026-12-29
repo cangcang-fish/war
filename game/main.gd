@@ -366,7 +366,7 @@ func battle_header():
 	ui.text(title,8,7,126,55,26 if title.length()<=4 else 19,HUD.SUN,1,null,"title")
 	if b.site.defender>=0:
 		ui.label("第 %d 轮"%w.cycle,135,8,92,25,15,MUTED)
-		ui.label("我方城炮" if b.site.defender==0 else "敌方城炮",135,33,92,25,16,HUD.SUN)
+		ui.label(b.site.support_name(),135,33,92,25,16,HUD.SUN)
 	else:
 		ui.label(("原案" if b.db.profile=="original" else "初版") if training else "第 %d 轮"%w.cycle,135,14,88,44,16,MUTED)
 	counters=[]

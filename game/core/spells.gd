@@ -230,8 +230,16 @@ func cast(b,team:int,slot:int,code:String,point:Vector2,tip:Vector2=Vector2.INF)
 	_queue(team,code,plan)
 	return true
 
+func wall_cast(b,team:int,code:String)->Dictionary:
+	var plan=Aim.pick(self,b,team,code)
+	if not plan.is_empty():
+		plan.from_wall=true
+		_queue(team,code,plan)
+	return plan
+
 func _queue(team:int,code:String,plan:Dictionary):
-	used[team].append(code)
+	# Fortification spells have no hand slot, inventory cost or card history.
+	if not plan.get("from_wall",false): used[team].append(code)
 	_serial+=1
 	plan.battle_id=battle_id
 	plan.serial=_serial

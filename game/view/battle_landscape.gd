@@ -1,9 +1,7 @@
 extends Node3D
 
-# A single static mesh for the verges and gun emplacement. Reuse the map
-# art for the actual keep, with its own materials and no selection pedestal.
+# The ramparts have their own battle-scale geometry and lighting.
 const Batch=preload("landscape_mesh.gd")
-const Fort=preload("landmark.gd")
 # road, vegetation, canopy, earthworks, sunlight, mist
 const LAND={
 	"H":["ae9065","818344","627332","74654f","ffd89e","8996ac"],
@@ -11,17 +9,13 @@ const LAND={
 	"E":["7b8162","317353","267052","4b6661","ffedbd","6cafac"],
 	"U":["807088","565978","4f415e","554862","b8caff","9181b9"]
 }
-# stone, trim, cloth
-const KEEP={
-	"H":["a69d87","e8b663","2952a1"],"O":["7a4334","e39344","a6271b"],
-	"E":["b4bba1","ffe1a1","117860"],"U":["493c57","95a4b6","743386"]
-}
 var scenery=MeshInstance3D.new()
 var palette=StandardMaterial3D.new()
 var soil=ShaderMaterial.new()
 var road
 var decorations=[]
-var keep
+var gate=preload("gatehouse.gd").new()
+var mage=preload("wall_mage.gd").new()
 var gun=Node3D.new()
 var nozzle=Vector3.ZERO
 var origin=Vector3.ZERO
@@ -37,6 +31,9 @@ var sky=Color("ffcd8a")
 func setup(field):
 	add_child(scenery)
 	add_child(gun)
+	add_child(gate)
+	add_child(mage)
+	mage.models=field.models
 	# Same world-space soil falloff under the back and foreground scenery.
 	var ground=PlaneMesh.new()
 	ground.size=Vector2(55.,40.)
@@ -64,26 +61,25 @@ func dress(field,site):
 		if location!=site:
 			location=site
 			gun.position=origin
-			if site.defender>=0: aim(Vector2(5.5 if field.wide else 4.,3.))
+			if site.spell!="": mage.present(site,0.,.05,false)
+			elif site.defender>=0: aim(Vector2(5.5 if field.wide else 4.,3.))
 		return
 	location=site
 	key=state
 	var active=site.land!=""
 	var town=site.defender>=0
 	var fx=field.atmosphere
-	var finish=Color(KEEP[site.keep][0]).lightened(.22) if town else Color.WHITE
-	fx.host.dress(site,finish)
+	fx.grade.set_shader_parameter("fortress",1. if town else 0.)
+	fx.host.dress(site)
 	fx._place_beacons()
 	fx.camp.visible=not active
 	for prop in decorations: prop.visible=not active
 	if road: road.material_override=soil if active else null
-	gun.visible=town
+	gun.visible=town and site.spell==""
+	mage.hide()
 	scenery.visible=active
 	bank.visible=active
-	if keep:
-		remove_child(keep)
-		keep.queue_free()
-		keep=null
+	gate.hide()
 	sky=Color("ffcd8a")
 	fx.grade.set_shader_parameter("horizon",Color("bc9175"))
 	if not active: return
@@ -102,28 +98,14 @@ func dress(field,site):
 	rng.seed=399+site.terrain.hash()+site.land.unicode_at(0)
 	grove=Batch.new()
 	var width=11. if field.wide else 8.
-	# The ridge is well behind the playable lanes.
-	for i in 34:
-		var p=Vector2(-15.+i*1.23,rng.randf_range(-5.,-3.))
-		grove.cone(p,-1.32,rng.randf_range(1.6,2.3),.37,rng.randf_range(2.44,3.94),stone.lerp(Color("263044"),.58),7,i)
-	# Vary the density of the tree line across the back of the field.
-	for i in 170:
-		var x=rng.randf_range(-5.,width+5.)
-		var z=rng.randf_range(-2.31,-.55)+sin(x*1.53)*.17
-		var height=rng.randf_range(.34,.98)*(.76+.24*cos(x*2.61))
-		var base=leaves.lerp(stone,rng.randf()).darkened(.42)
-		grove.cone(Vector2(x,z),-.076,height*.83,height*.43,height*.78,base,7,i)
-		_tuft(Vector2(x,z+.18),height*.91,base.lightened(.058))
-	for i in 126:
-		var p=Vector2(rng.randf_range(-11.,width+11.),rng.randf_range(-3.9,-1.5 if town else -.69))
-		_tree(p,rng.randf_range(.45,1.62),site.land)
+	_ridge(width,site.land)
 	for side in 2:
+		if side==site.defender: continue
 		var edge=side*width
 		var outward=side*2.-1.
 		for i in 115:
 			var z=rng.randf_range(-1.35,8.6)
-			var clear=2.34 if side==site.defender and z<3.85 else .77
-			var x=edge+outward*rng.randf_range(clear,8.2)
+			var x=edge+outward*rng.randf_range(.77,8.2)
 			var p=Vector2(x,z)
 			var h=rng.randf_range(.37,1.72)*minf(1.,absf(x-edge)*.68)
 			if site.terrain=="hill" or i%5==0:
@@ -132,14 +114,13 @@ func dress(field,site):
 				_tree(p,h*(1.29 if site.terrain=="forest" else 1.),site.land)
 		for i in 75:
 			var p=Vector2(edge+outward*rng.randf_range(.26,1.97),rng.randf_range(-.23,7.))
-			if side==site.defender and p.y<3.06: continue
 			_scrub(p,site.terrain)
 	# A dark bank of low clustered shrubs frames the HUD without crossing
 	# the front row. Break up the silhouette with gaps, not a ring of stones.
 	for i in 107:
 		var x=rng.randf_range(-3.,width+3.)
 		var p=Vector2(x,rng.randf_range(6.35,8.74) if i%2 else rng.randf_range(-1.,-.16))
-		_scrub(p,site.terrain)
+		if not town or (x>.1 and x<width-.1): _scrub(p,site.terrain)
 	for i in 210:
 		var x=rng.randf_range(-5.,width+5.)
 		var z=rng.randf_range(7.04,10.53)+.28*sin(x*1.69)
@@ -153,6 +134,23 @@ func dress(field,site):
 	if town: _castle(site,width)
 	scenery.mesh=grove.commit(palette)
 	grove=null
+
+func _ridge(width:float,race:String):
+	# The ridge is well behind the playable lanes.
+	for i in 34:
+		var p=Vector2(-15.+i*1.23,rng.randf_range(-5.,-3.))
+		grove.cone(p,-1.32,rng.randf_range(1.6,2.3),.37,rng.randf_range(2.44,3.94),stone.lerp(Color("263044"),.58),7,i)
+	# Vary the density of the tree line across the back of the field.
+	for i in 170:
+		var x=rng.randf_range(-5.,width+5.)
+		var z=rng.randf_range(-2.31,-.55)+sin(x*1.53)*.17
+		var height=rng.randf_range(.34,.98)*(.76+.24*cos(x*2.61))
+		var base=leaves.lerp(stone,rng.randf()).darkened(.42)
+		grove.cone(Vector2(x,z),-.076,height*.83,height*.43,height*.78,base,7,i)
+		_tuft(Vector2(x,z+.18),height*.91,base.lightened(.058))
+	for i in 126:
+		var p=Vector2(rng.randf_range(-11.,width+11.),rng.randf_range(-3.9,-.69))
+		_tree(p,rng.randf_range(.45,1.62),race)
 
 func _crossing(tile:String,width:float):
 	# Water and abutments flank the battlefield. They are never obstacles.
@@ -219,51 +217,17 @@ func _scrub(p:Vector2,tile:String):
 		if tile=="farm": grove.cone(q,h-.05,.023,.014,.094,tint.lightened(.22),4)
 
 func _castle(site,width:float):
-	var dir=site.defender*2.-1.
-	var edge=site.defender*width
-	var swatch=KEEP[site.keep]
-	var masonry=Color(swatch[0]).darkened(.4)
-	var bronze=Color(swatch[1])
-	var cloth=Color(swatch[2])
-	keep=Fort.new()
-	keep.build(site.keep,site.defender,true)
-	keep.broad_walls(site.level,"")
-	# The map uses self-lit landmarks. Let the field lights and the
-	# battery's flash illuminate the keep and its attached towers here.
-	var facing=palette.duplicate()
-	facing.vertex_color_is_srgb=false
-	facing.albedo_color=Color(.71,.72,.78)
-	keep.keep.material_override=facing
-	for child in keep.keep.get_children():
-		if child is MeshInstance3D: child.material_override=facing
-	keep.keep.get_parent().get_node("Base").hide()
-	keep.scale=Vector3.ONE*[0.,1.26,1.17,.93,.965,1.][site.level]
-	keep.position=Vector3(edge+1.04*dir,-.136,.78)
-	if site.level<=2: keep.position+=Vector3(0.,.042,.20)
-	keep.rotation.y=-dir*.48
-	add_child(keep)
-	# Forward battery with bevelled courses, heraldic panels and crenels.
-	var p=Vector2(edge+.575*dir,2.54)
-	grove.cone(p,-.08,.59,.45,.55,masonry.darkened(.28),10)
-	for layer in 3:
-		grove.cone(p,.105+.138*layer,.558-.036*layer,.55-.036*layer,.046,masonry,10)
-	grove.cone(p,.434,.50,.54,.095,masonry,10)
-	grove.cone(p,.528,.532,.53,.034,bronze.darkened(.33),10)
-	grove.cone(p,.562,.404,.395,.01,Color("35272a"),10)
-	for i in 10:
-		var a=(i+.5)*TAU/10.
-		var offset=Vector2.from_angle(a)
-		if offset.x*dir<-.72: continue
-		grove.box(p+offset*.451,.54,.103,.181,.15,masonry,a)
-		if i%2==0:
-			grove.box(p+offset*.503,.21,.028,.124,.21,cloth,a)
-			grove.box(p+offset*.522,.30,.022,.068,.043,bronze,a)
-	origin=Vector3(p.x,.756,p.y)
+	origin=gate.dress(site,width,soil.get_shader_parameter("cloud"))
+	soil.set_shader_parameter("threshold",site.defender*width)
+	if site.spell!="":
+		mage.station(site,origin)
+		return
+	var rim=gate.trim.to_html(false)
 	for child in gun.get_children(): child.queue_free()
 	gun.position=origin
 	# Local -Z is the bore axis. Only the barrel turns on its trunnion.
-	for spec in [[.098,.074,.58,.125,"292731"],[.105,.105,.061,-.05,swatch[1]],
-			[.09,.09,.052,.179,swatch[1]],[.096,.096,.076,.393,swatch[1]],[.069,.069,.019,.427,"171524"]]:
+	for spec in [[.098,.074,.58,.125,"292731"],[.105,.105,.061,-.05,rim],
+			[.09,.09,.052,.179,rim],[.096,.096,.076,.393,rim],[.069,.069,.019,.427,"171524"]]:
 		var node=MeshInstance3D.new()
 		var tube=CylinderMesh.new()
 		tube.radial_segments=12
@@ -279,8 +243,6 @@ func _castle(site,width:float):
 		node.rotation.x=-PI*.5
 		node.position.z=-spec[3]
 		gun.add_child(node)
-	for k in [-1.,1.]:
-		grove.box(p+Vector2(0.,k*.126),.56,.24,.082,.236,bronze.darkened(.38))
 	aim(Vector2(width*.5,3.))
 
 func aim(point:Vector2):

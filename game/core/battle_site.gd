@@ -3,6 +3,8 @@ extends RefCounted
 const Spells=preload("spells.gd")
 const FIRST=5.
 const INTERVAL=8.
+const MAGIC_INTERVAL=16.
+const WARD={"E":"M05","U":"M02"}
 const FLIGHT=.75
 const RADIUS=.68
 const LIMIT=4
@@ -13,6 +15,8 @@ var keep=""
 var defender=-1
 var level=0
 var shot={}
+var spell=""
+var cast={}
 var next_tick=0
 
 func configure(region:String,tile:String,fort:String,side:int,rank:int,tps:int):
@@ -22,10 +26,23 @@ func configure(region:String,tile:String,fort:String,side:int,rank:int,tps:int):
 	defender=side if keep!="" else -1
 	level=clampi(rank,1,5) if defender>=0 else 0
 	shot={}
+	spell=WARD.get(keep,"")
+	cast={}
 	next_tick=roundi(FIRST*tps)
 
+func support_name():
+	return ("我方" if defender==0 else "敌方")+("法师" if spell!="" else "城炮")
+
+# The wall caster takes its target snapshot at the same boundary as cards.
+# Only a successful release generates a link from the staff to the spell.
+func prepare_spell(b):
+	if spell=="" or b.tick<next_tick: return
+	next_tick=b.tick+roundi(MAGIC_INTERVAL*b.tps)
+	var plan=b.magic.wall_cast(b,defender,spell)
+	if not plan.is_empty(): cast={tick=b.tick,point=plan.point}
+
 func advance(b):
-	if defender<0: return
+	if defender<0 or spell!="": return
 	# A gun covers the most advanced enemy, not a homing spell. Moving out
 	# during flight evades it. The projectile is independent of the camera.
 	if b.tick>=next_tick:
