@@ -127,6 +127,14 @@ func place_district():
 			var pos=at(c.cell)
 			var place=Rect2(pos-Vector2(r,r*1.36),Vector2(r*2.,r*2.15))
 			score+=zone.intersection(place).get_area()
+		# Leave room for the portrait to slide around the roof at the top.
+		if camera.zoom>1.68:
+			for side in w.parties:
+				if side.out: continue
+				var pos=at(side.king_hex)
+				var lift=terrain.top(side.king).y*.78 if side.king>=0 else 14.
+				var y=maxf(pos.y-lift*camera.zoom-41.,54.+minf(0.,pos.y))
+				if zone.intersects(Rect2(Vector2(pos.x-144.,y-50.),Vector2(288.,85.))): score+=50000.
 		if score<best:
 			best=score
 			corner=anchor
@@ -329,6 +337,45 @@ func _badge(pos,caption,col,icon="",px=16):
 	_txt(pos+Vector2(11 if icon else 0,0),caption,px)
 	return box
 
+# Choose a spot relative to the map first. A clipped candidate is still a
+# valid map position. Never swap sides just because it touched the viewport.
+func _clear_king_pin(ideal:Vector2)->Vector2:
+	var result=Vector2.ZERO
+	var weight=1.
+	for delta in [Vector2.ZERO,Vector2(36,0),Vector2(-36,0),Vector2(70,0),Vector2(-70,0),Vector2(108,0),Vector2(-108,0),Vector2(108,43),Vector2(-108,43)]:
+		var center=ideal+delta-Vector2(0,7.5)
+		var clearance=6.
+		for item in pins:
+			var box:Rect2=item[0]
+			var gap=(center-box.get_center()).abs()-box.size*.5-Vector2(29,42.5)
+			clearance=minf(clearance,maxf(gap.x,gap.y))
+			if clearance<=0.: break
+		# Blend over the last few pixels of clearance so fractional city
+		# label rounding or a moving formation cannot toggle a whole offset.
+		var use=weight*smoothstep(0.,6.,clearance)
+		result+=delta*use
+		weight-=use
+		if weight<=0.: break
+	return ideal+result
+
+func _king_anchor(pos:Vector2,lift:float,near:bool,pair:float)->Vector2:
+	var ideal=pos-Vector2(0,lift+(41. if near else 14.))
+	var top=_clear_king_pin(ideal) if near and pair==0. else ideal
+	var inset=54. if near else 18.
+	var half=31. if near else 18.
+	# Ease around the roof as it reaches the header. The pin follows its
+	# owner out of view instead of popping off when the centre crosses y=0.
+	var crowded=smoothstep(0.,maxf(98.,lift),inset+18.-ideal.y)
+	if near and pair==0.:
+		var direction=1.-2.*smoothstep(size.x-560.,size.x-118.,pos.x)
+		var side=clampf((top.x-pos.x)/50.,-1.,1.)
+		direction=lerpf(direction,side,absf(side))
+		top.x=lerpf(top.x,pos.x+direction*clampf(lift*.74,70.,114.),crowded)
+	var margin=half+absf(pair)
+	top.x=clampf(top.x,margin+minf(0.,pos.x),size.x-margin+maxf(0.,pos.x-size.x))+pair
+	top.y=maxf(top.y,inset+minf(0.,pos.y))
+	return top
+
 func _king_pin(i,top,col):
 	var box=Rect2(top-Vector2(26,31),Vector2(52,63))
 	Art.plate(self,box,Color("254569"),INK,col,6,1.6)
@@ -346,7 +393,7 @@ func _king_pin(i,top,col):
 func _town_label(c,pos,col):
 	var px=16 if camera.zoom<2.35 else 18
 	var width=font.get_string_size(c.name,0,-1,px).x+79
-	var box=Rect2((pos-Vector2(width*.5,16)).round(),Vector2(width,32))
+	var box=Rect2(pos-Vector2(width*.5,16),Vector2(width,32))
 	Art.plate(self,box,Color("263345"),Color("0d1624"),Color("c29d60"),5,1.4)
 	var badge=Vector2(box.position.x+14,pos.y)
 	var mark="castle" if c.owner<0 else ("shield" if c.owner in [w.player,p.ally] else "swords")
@@ -451,24 +498,21 @@ func _draw():
 		if side.out: continue
 		var pos=at(side.king_hex)
 		if i==w.player and moving and marching_id<0: pos=_screen(Vector2(models["k%d"%i][0].position.x,models["k%d"%i][0].position.z))
-		if side.king>=0 and side.ally>=0 and w.parties[side.ally].king==side.king: pos.x+=39 if i<side.ally else -39
+		var pair=0.
+		if side.king>=0 and side.ally>=0 and w.parties[side.ally].king==side.king: pair=39. if i<side.ally else -39.
 		var col=BLUE if i==w.player else (MINT if i==p.ally else RED)
-		if not rect.has_point(pos): continue
 		var lift=14.
 		if side.king>=0: lift=maxf(lift,terrain.top(side.king).y*.78)
-		var top=pos-Vector2(0,camera.zoom*lift+(41. if near else 14.))
+		var top=_king_anchor(pos,camera.zoom*lift,near,pair)
 		if side.king<0: Marks.ring(self,pos,13.*camera.zoom,SLOPE,col,i==w.player)
+		if not rect.has_point(top): continue
 		var hit
 		if near:
-			var desired=top
-			for delta in [Vector2.ZERO,Vector2(36,0),Vector2(-36,0),Vector2(70,0),Vector2(-70,0),Vector2(95,43),Vector2(-95,43)]:
-				var q=desired+delta
-				if q.y<51 or q.x<29 or q.x>size.x-29: continue
-				var badge=Rect2(q-Vector2(29,50),Vector2(58,85))
-				if not pins.any(func(pin): return pin[0].intersects(badge)):
-					top=q
-					break
-			if pos.y>=0 and pos.y<=size.y: top.y=clampf(top.y,51.,size.y-35.)
+			var alpha=smoothstep(35.,68.,absf(top.x-pos.x))*smoothstep(-12.,10.,pos.y)
+			if alpha>0.:
+				var target=pos-Vector2(0,minf(camera.zoom*lift*.5,pos.y))
+				draw_line(top,target,Color(INK,alpha),3.,true)
+				draw_line(top,target,Color(col,alpha),1.3,true)
 			hit=_king_pin(i,top,col)
 		else:
 			draw_circle(top,12.,INK)
