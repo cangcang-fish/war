@@ -12,6 +12,7 @@ var arena_width:int:
 	get: return Arena.WIDTH if db.combat_v2 else 8
 var waves:Waves
 var magic=Spells.new()
+var site=preload("battle_site.gd").new()
 # Board.setup enables ranks for both sides. Raw simulations keep the baseline.
 var soft_ranks=false
 # Internal cut points: 0 legacy, 1 files, 2 approaches, 3 replacements.
@@ -307,6 +308,7 @@ func _init():
 		vicinity.append(around)
 
 func reset():
+	site=preload("battle_site.gd").new()
 	waves=null
 	magic.bind_battle(0,[],[],false,false)
 	soft_ranks=false
@@ -1123,6 +1125,7 @@ func step():
 		act(s)
 	during_actions=false
 	separate()
+	site.advance(self)
 	if waves: waves.resolve(self)
 	_settle()
 

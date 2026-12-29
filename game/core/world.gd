@@ -696,6 +696,14 @@ func _loadout(side:int)->Array:
 			if party.spell_slots[i]=="": party.spell_slots[i]=party.spells.pop_front()
 	return party.spell_slots
 
+func bind_battle_site(k:int,reverse:bool,region:String,tile:String):
+	if k<0:
+		b.site.configure(region,tile,"",-1,0,b.tps)
+		return
+	var c=cities[k]
+	var race=cfg.codes[c.owner if c.owner>=0 else c.local]
+	b.site.configure(region,"city",race,0 if reverse else 1,c.level,b.tps)
+
 func invade(k):
 	blocked_order=-1
 	var action=action_at(k)
@@ -730,6 +738,7 @@ func invade(k):
 	b.defensive=reverse
 	if reverse: b.setup(d,a,parties[player].hand)
 	else: b.setup(a,d,p.hand if turn==player else {})
+	bind_battle_site(k,reverse,cfg.codes[c.local],"city")
 	var stock=parties[c.owner].spells if c.owner>=0 else []
 	if reverse: b.magic.bind_battle(attack.id,stock,p.spells,false,true)
 	else: b.magic.bind_battle(attack.id,p.spells,stock,turn!=player,c.owner>=0 and c.owner!=player)

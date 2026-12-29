@@ -259,6 +259,16 @@ func collect(sim,fx,last:int,busy:bool):
 	soldiers=sim.soldiers
 	spots.clear()
 	var density=.54 if busy else 1.
+	var shot=sim.site.shot
+	if not shot.is_empty() and last<shot.due and sim.tick>=shot.due and sim.tick-shot.due<=5:
+		var point=shot.point
+		var t=shot.due*sim.dt
+		_eject(point,t,shot.start,busy)
+		for hit in shot.hits:
+			var direction=point.direction_to(hit.point)
+			if direction.is_zero_approx(): direction=Vector2(1.-2.*sim.site.defender,0.)
+			_recoil(sim.soldiers[hit.id],direction,t,1.15)
+			_spray(Vector3(hit.point.x,.105,hit.point.y),direction,t,hit.id+shot.start,Style.EMBER,1.18,density*.68,"H8",false)
 	for i in range(fx.events.size()-1,-1,-1):
 		var e=fx.events[i]
 		if e.tick<=last or sim.tick-e.tick>3: break

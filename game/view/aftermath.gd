@@ -68,6 +68,9 @@ func death(s,sim,models,detailed):
 
 func finish_frame(sim,after:float,dim:bool):
 	var clock=sim.tick*sim.dt+after
+	var shell=sim.site.shot
+	if not shell.is_empty() and last_tick<shell.due and sim.tick>=shell.due:
+		ground.impact("pit",shell.point,shell.due*sim.dt,shell.start*.73)
 	for i in range(pending.size()-1,-1,-1):
 		var item=pending[i]
 		if clock<item.due: continue

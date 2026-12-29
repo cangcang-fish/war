@@ -30,7 +30,11 @@ func build(app):
 	var round_name="训练" if game.training else "第 %d 轮"%game.w.cycle
 	ui.icon("castle",37,31,.93,ui.SUN,self)
 	ui.text(place,65,4,124,53,26 if place.length()<=4 else 20,ui.SUN,0,self,"title")
-	ui.text(round_name,187,3,93,54,17,ui.PALE,1,self)
+	if sim.site.defender>=0:
+		ui.text(round_name,178,3,115,25,15,ui.PALE,1,self)
+		ui.text("我方城炮" if sim.site.defender==0 else "敌方城炮",178,27,115,26,16,ui.SUN,1,self)
+	else:
+		ui.text(round_name,187,3,93,54,17,ui.PALE,1,self)
 	# The crown menu keeps secondary controls off the battlefield.
 	menu_btn=ui.action("战况",302,10,82,39,_menu,"plain","crown",15,self)
 	for side in 2:

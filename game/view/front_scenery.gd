@@ -188,6 +188,7 @@ func _wind(t:float):
 		_mote(LEAVES+i,Vector3(x,y,z),Vector3.ONE*(.002+.0007*(i%4)),ink,a)
 	for k in _fires.size():
 		var lamp = _fires[k]
+		if not lamp.visible: continue
 		var phase = t+k*1.77
 		lamp.light_energy = _energy[k]*(1.0+.085*sin(phase*6.7)+.045*sin(phase*12.9))
 		for j in EMBERS:
@@ -197,4 +198,4 @@ func _wind(t:float):
 			var ink = Color("fff0ac").lerp(Color("ff7022"),f)
 			ink.a = sin(PI*f)*.84
 			_mote(LEAVES+DUST+k*EMBERS+j,lamp.global_position+offset,Vector3(.008,.018,.008),ink,f*.4)
-	_air.visible_instance_count = _air.instance_count
+	_air.visible_instance_count = _air.instance_count if _fires.is_empty() or _fires[0].visible else LEAVES+DUST

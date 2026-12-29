@@ -19,12 +19,13 @@ void vertex(){
 		NORMAL=normalize(NORMAL+vec3(.64*cos(7.2*w-phase)*w,0.,0.));
 	}
 }
+uniform vec4 masonry : source_color = vec4(1.0);
 void fragment(){
 	vec3 ink=texture(paint,UV).rgb;
 	vec2 region=texture(zones,UV).rg;
 	vec2 surface=texture(mr,UV).gb;
 	if (red && region.r>.5) ink=ink.bgr*vec3(.96,.38,.59);
-	vec3 tint=ink*COLOR.rgb;
+	vec3 tint=ink*COLOR.rgb*masonry.rgb;
 	if(!FRONT_FACING) NORMAL=-NORMAL;
 	ALBEDO=tint;
 	ROUGHNESS=clamp(surface.x,.23,1.);

@@ -346,6 +346,14 @@ func deploy_pending():
 		right=left
 		left=player
 	else: b.setup(a,d,hand)
+	# Mirror the map's district paint. A captured fort changes allegiance
+	# immediately, but the surrounding country changes only with all 3 towns.
+	var cell=map_snapshot.cells[e.target]
+	var first=cell.district*3
+	var lord=cities[first].owner
+	var united=lord>=0 and cities[first+1].owner==lord and cities[first+2].owner==lord
+	var region=cfg.codes[lord] if united else map_snapshot.nodes[first].race
+	bind_battle_site(c,reverse,region,cell.kind)
 	b.magic.bind_battle(attack.id,_stock(left),_stock(right),left>=0 and left!=player,right>=0 and right!=player)
 	b.magic.bind_slots(_loadout(left),_loadout(right),open_slots(left),open_slots(right))
 

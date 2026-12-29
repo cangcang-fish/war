@@ -49,14 +49,15 @@ func _fit(sim,aspect:float,fov:float):
 	var lower=COS_PITCH+SIN_PITCH/(half*.55)
 	var head=SIN_PITCH+COS_PITCH/(half*.79)
 	var foot=SIN_PITCH-COS_PITCH/(half*.55)
-	var left=INF
-	var right=-INF
-	var top=-INF
-	var bottom=-INF
-	if sim.alive.is_empty():
-		frame_center=Vector2(field_width*.5,3.78)
-		frame_distance=11.
-		return
+	# Keep both deployment edges in frame even after the lines meet.
+	# Reserve the near corners and the tower silhouettes separately so a
+	# wider display doesn't shrink the army to fit empty space behind it.
+	var edge=.24+side*(6.05*COS_PITCH+.21*SIN_PITCH)
+	var tower=1.04+side*(2.96*COS_PITCH+.86*SIN_PITCH)
+	var left=-maxf(edge,tower)
+	var right=field_width-left
+	var top=upper*(-.43)+head*.80
+	var bottom=lower*6.05-foot*HEIGHT
 	for s in sim.alive:
 		var p:Vector2=s.pos
 		var high=.265-HEIGHT
@@ -78,7 +79,7 @@ func _fit(sim,aspect:float,fov:float):
 	var extra=maxf(0.,maxf(horizontal,NEAREST)-vertical)
 	z+=extra*half*.12/SIN_PITCH
 	frame_center=Vector2((left+right)*.5,z)
-	frame_distance=maxf(NEAREST,maxf(top-upper*z,(right-left)*.5/side-COS_PITCH*z))
+	frame_distance=1.02*maxf(NEAREST,maxf(top-upper*z,(right-left)*.5/side-COS_PITCH*z))
 
 func apply(camera:Camera3D,sim,delta:float):
 	var size=camera.get_viewport().size
@@ -88,7 +89,7 @@ func apply(camera:Camera3D,sim,delta:float):
 		extent=size
 		_fit(sim,float(size.x)/maxi(size.y,1),camera.fov)
 	var target=aim if zoom>1. else frame_center
-	var fit=clampf(frame_distance/zoom,2.18,16.)
+	var fit=maxf(frame_distance/zoom,2.18)
 	if not ready or resized or (sim.paused and delta<0.):
 		center=target
 		distance=fit

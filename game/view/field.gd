@@ -38,6 +38,7 @@ var front = false
 var watch_mode = 1
 var director = preload("front_camera.gd").new()
 var scenery = preload("front_scenery.gd").new()
+var landscape=preload("battle_landscape.gd").new()
 var atmosphere=preload("battle_atmosphere.gd").new()
 var front_fx = preload("front_effects.gd").new()
 var health_bars=preload("soldier_health.gd").new()
@@ -88,6 +89,8 @@ func _ready():
 	scenery.setup(self)
 	scenery.add_child(atmosphere)
 	atmosphere.setup(self,sun)
+	scenery.add_child(landscape)
+	landscape.setup(self)
 	stage.add_child(front_fx)
 	director.manifest = models.manifest
 	image = TextureRect.new()
@@ -174,6 +177,9 @@ func set_arena(expanded:bool):
 func set_view(sim,watch:bool,choice:int):
 	if sim:
 		set_arena(sim.db.combat_v2)
+		if not gallery:
+			landscape.dress(self,sim.site)
+			ground_layer.visible=sim.site.land==""
 		models.set_roster(sim.db)
 		preview.set_roster(sim.db)
 	front=watch

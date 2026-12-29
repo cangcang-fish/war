@@ -12,6 +12,7 @@ const QUIET_STRIDES=["H2","E2","O5"]
 var field
 var sun
 var camp=Camp.new()
+var shell=preload("siege_fx.gd").new()
 var grade=ShaderMaterial.new()
 var plume=ShaderMaterial.new()
 var pools=[]
@@ -47,6 +48,7 @@ func setup(view,light):
 	hide()
 	add_child(scatter)
 	scatter.setup(view)
+	add_child(shell)
 	add_child(camp)
 	camp.build()
 	var noise=FastNoiseLite.new()
@@ -56,6 +58,7 @@ func setup(view,light):
 	noise.seed=731
 	var cloud=ImageTexture.create_from_image(noise.get_seamless_image(192,192))
 	grade.shader=GRADE
+	grade.set_shader_parameter("horizon",Color("bc9175"))
 	grade.set_shader_parameter("cloud",cloud)
 	plume.shader=MIST
 	plume.set_shader_parameter("cloud",cloud)
@@ -84,8 +87,10 @@ func _place_beacons():
 			fire.set_instance_transform(idx,_billboard(at,size,size*1.07))
 			fire.set_instance_custom_data(idx,Color(.0,3.9+.39*cos(i),0.,4.))
 			fire.set_instance_color(idx,Color("514556",.56))
-	fire.visible_instance_count=fire.instance_count
-	lights.visible_instance_count=lights.instance_count
+	var burning=host.beacons.size() if host.fort_race=="" else host.wall_flames
+	if not host.walls: burning=0
+	fire.visible_instance_count=burning*5
+	lights.visible_instance_count=burning
 
 func _beacon_mesh():
 	var mesh=QuadMesh.new()
@@ -140,7 +145,7 @@ func _start():
 	running=true
 	show()
 	sun.rotation_degrees=Vector3(-26,-128,0)
-	sun.light_color=Color("ffcd8a")
+	sun.light_color=field.landscape.sky
 	sun.light_energy=1.74
 	field.camera.environment.ambient_light_color=Color("a6b9ee")
 	field.camera.environment.ambient_light_energy=.82
@@ -224,6 +229,13 @@ func sync(sim,fx):
 	if sim.tick!=last:
 		var busy=sim.alive.size()>180
 		var t=sim.tick*sim.dt
+		var shot=sim.site.shot
+		if not shot.is_empty():
+			if last<shot.start and sim.tick>=shot.start:
+				field.landscape.aim(shot.point)
+				_burst(field.landscape.nozzle,shot.start*sim.dt,true)
+			if last<shot.due and sim.tick>=shot.due:
+				_burst(Vector3(shot.point.x,.06,shot.point.y),shot.due*sim.dt,true)
 		_impacts(sim,fx,t,busy)
 		scatter.collect(sim,fx,last,busy)
 		last=sim.tick
@@ -245,4 +257,5 @@ func present(sim,fraction):
 	field.image.material=grade
 	plume.set_shader_parameter("seconds",seconds)
 	warmth.set_shader_parameter("seconds",seconds)
+	shell.present(field.landscape,sim.site,seconds,sim.dt)
 	host.present(sim,seconds)
