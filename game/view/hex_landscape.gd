@@ -356,9 +356,11 @@ func _stationed(w):
 		groups[idx].resize(24)
 		mat.set_shader_parameter("columns",groups[idx])
 
-func follow_unit(pos:Vector3):
+func follow_unit(pos:Vector3,rear:Vector3=pos):
 	for region in _regions:
-		region.prop_layer.material_override.set_shader_parameter("traveller",_xz(pos))
+		var mat=region.prop_layer.material_override
+		mat.set_shader_parameter("traveller",_xz(pos))
+		mat.set_shader_parameter("trail",_xz(rear-pos))
 
 func _remove_region(region):
 	region.prop_layer.hide()

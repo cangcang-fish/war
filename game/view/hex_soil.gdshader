@@ -8,6 +8,7 @@ uniform bool previous = false;
 uniform vec2 columns[24];
 uniform int column_count = 0;
 uniform vec2 traveller = vec2(-9999.0);
+uniform vec2 trail = vec2(0.0);
 varying vec3 tint;
 varying vec2 world;
 varying float meadow;
@@ -38,7 +39,8 @@ void vertex() {
 	if (VERTEX.y > .001) {
 		// Keep the centre and the front of the party legible without
 		// moving its feet or cutting a hole in the tile surface.
-		float k = clearance(world, traveller);
+		float rank = clamp(dot(world - traveller, trail) / max(0.01, dot(trail, trail)), 0., 1.);
+		float k = clearance(world, traveller + rank * trail);
 		for (int i=0; i<column_count; ++i) k=min(k,clearance(world,columns[i]));
 		VERTEX.y=mix(-.21,VERTEX.y,k);
 	}

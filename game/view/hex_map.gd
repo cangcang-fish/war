@@ -363,12 +363,17 @@ func _party_group(i,cell):
 	var rider=riders[i]
 	rider.position=terrain.center(cell)
 	rider.escorts.clear()
-	for j in mini(2,party.army.size()):
+	_add_escorts(i,cell,0,2)
+
+func _add_escorts(i,cell,start_slot,end_slot):
+	var rider=riders[i]
+	var party=w.parties[i]
+	for j in range(start_slot,mini(end_slot,party.army.size())):
 		var key="g%d.%d"%[i,j]
 		var code=party.army[j].code
 		_model(key,code,cell,Vector3.ZERO,13.,rider)
 		if models.has(key):
-			rider.escort(models[key][0],app.field.models.manifest[code].yaw,models[key][2],2*j-1)
+			rider.escort(models[key][0],app.field.models.manifest[code].yaw,models[key][2],j)
 
 func _sync_units():
 	for item in models.values():
@@ -403,6 +408,7 @@ func play_path(steps):
 	var route=PackedVector3Array()
 	for cell in steps: route.append(terrain.center(cell))
 	if not riders.has(w.player): _party_group(w.player,steps[0])
+	_add_escorts(w.player,steps[0],2,4)
 	riders[w.player].begin(route,camera.zoom)
 
 func watch_column(id,steps):
@@ -432,8 +438,13 @@ func _process(delta):
 				var unit=models[key]
 				unit[0].position=pos+unit[1]
 				if unit[2]: unit[2].advance(delta)
-		terrain.follow_unit(pos)
-		camera.focus=Vector2(pos.x,pos.z)
+		if marching_id<0:
+			var group=riders[w.player]
+			terrain.follow_unit(pos,group.rear_center)
+			camera.focus=Vector2(group.camera_target.x,group.camera_target.z)
+		else:
+			terrain.follow_unit(pos)
+			camera.focus=Vector2(pos.x,pos.z)
 		_project()
 		tick=0.
 		if anim>=march.size()-1:
@@ -648,12 +659,15 @@ func _draw():
 		var side=w.parties[i]
 		if side.out: continue
 		var pos=at(side.king_hex)
-		var riding=i==w.player and moving and marching_id<0
-		if riding:
+		if i==w.player and moving and marching_id<0:
 			var at_mount=riders[i].position
 			pos=_screen(Vector2(at_mount.x,at_mount.z))
+			# The marching HUD already shows the active group. Keep the
+			# crown, and clear the portrait and ring off the moving file.
+			Art.emblem(self,"crown",pos-Vector2(0,19.*camera.zoom+15.),1.06,GOLD)
+			continue
 		var pair=0.
-		var in_city=side.king>=0 and not riding
+		var in_city=side.king>=0
 		if in_city and side.ally>=0 and w.parties[side.ally].king==side.king: pair=39. if i<side.ally else -39.
 		var col=BLUE if i==w.player else (MINT if i==p.ally else RED)
 		var lift=maxf(14.,terrain.top(side.king).y*elevation) if in_city else 18.
