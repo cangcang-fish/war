@@ -526,7 +526,7 @@ func finish():
 # Keep a single transactional snapshot for map commands. The topology is
 # regenerated only on load, never serialized as mutable player state.
 func checkpoint():
-	return {version=4,map_version=3,round_ap=cfg.ap,layout=layout_id,profile=db.profile,map_seed=map_snapshot.map_seed,
+	return {version=4,map_version=3,round_ap=cfg.ap,step_cost=Grid.STEP_COST,layout=layout_id,profile=db.profile,map_seed=map_snapshot.map_seed,
 		seats=seats,players=parties.size(),player=player,campaign_seed=campaign_seed,cycle=cycle,ended=ended,
 		next_battle_id=next_battle_id,serial=b.serial,parties=parties,cities=cities,hex=hex,logbook=logbook,
 		sites=sites,captures=captures,lair_gate=lair_gate,dragon_ready=dragon_ready,last_report=last_report}.duplicate(true)
@@ -557,6 +557,16 @@ static func _numbers(value):
 		for key in value: value[key]=_numbers(value[key])
 	return value
 
+# Older deployments stored the unpaid last step at its former price.
+# Never change spent AP or charge the king for an independent column.
+func _migrate_step_cost(state,snapshot):
+	if state.has("step_cost") or not state.hex is Dictionary: return
+	var e=state.hex.get("pending")
+	if not e is Dictionary or e.get("army")!=-1 or e.get("cost")!=2: return
+	if not integer_between(e.get("target"),0,snapshot.cells.size()-1): return
+	var tile=snapshot.cells[e.target]
+	if tile.kind in ["forest","hill","ford"]: e.cost=tile.cost
+
 func read_candidate(path:String)->Dictionary:
 	if not FileAccess.file_exists(path): return {}
 	var content=FileAccess.get_file_as_string(path)
@@ -576,6 +586,7 @@ func read_candidate(path:String)->Dictionary:
 	if hex.is_empty() or snapshot.map_seed!=state.map_seed or snapshot.seats!=state.seats or snapshot.players!=state.players or snapshot.layout!=state.layout:
 		snapshot=Grid.generate(state.map_seed,state.seats,state.players,state.layout)
 	if not candidate._install_hex(snapshot): return {}
+	_migrate_step_cost(state,snapshot)
 	candidate.rollback(state)
 	if not Trade.consolidate(candidate) or not Validate.valid(candidate): return {}
 	# Saves before v05.42 did not store the round allowance. Preserve the

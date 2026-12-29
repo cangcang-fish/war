@@ -2,7 +2,9 @@ extends RefCounted
 # New sandbox only. All saved cell IDs are row-major odd-r indices. Both
 # projection and pathfinding use the axial coordinates, never screen pixels.
 const DIRS=[Vector2i(1,0),Vector2i(0,1),Vector2i(-1,1),Vector2i(-1,0),Vector2i(0,-1),Vector2i(1,-1)]
-const COST={"plain":1,"farm":1,"city":1,"bridge":1,"forest":2,"hill":2,"ford":2,"mountain":0,"volcano":0,"sea":0,"river":0}
+const STEP_COST=1
+const COST={"plain":STEP_COST,"farm":STEP_COST,"city":STEP_COST,"bridge":STEP_COST,
+	"forest":STEP_COST,"hill":STEP_COST,"ford":STEP_COST,"mountain":0,"volcano":0,"sea":0,"river":0}
 const SHOPS=["兵营","军械所","空港"]
 const PREFIX=["S","M","L"]
 const NAMES=[
@@ -99,7 +101,7 @@ static func generate(map_seed:int,seats:String,players:int,layout:String)->Dicti
 	rng.seed=map_seed*367+players*41+int(layout[1])
 	for id in width*height:
 		var r=int(id/width)
-		m.cells.append({id=id,q=id%width-(r>>1),r=r,kind="plain",cost=1,district=-1,city=-1})
+		m.cells.append({id=id,q=id%width-(r>>1),r=r,kind="plain",cost=STEP_COST,district=-1,city=-1})
 	if players>2: m.lair=(height>>1)*width+(width>>1)
 	var shape=[BOW if layout=="S3" else SHORES,CRESCENT if layout=="M2" else DELTA,GULF][players-2]
 	var cultures=seats
