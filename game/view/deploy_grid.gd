@@ -66,7 +66,7 @@ func _draw_grid():
 		var near_pt=Vector2(extent.x*.5,extent.y)
 		low=field.FLOOR.intersects_ray(cam.project_ray_origin(far_pt),cam.project_ray_normal(far_pt)).z
 		high=field.FLOOR.intersects_ray(cam.project_ray_origin(near_pt),cam.project_ray_normal(near_pt)).z
-	for slot in 54:
+	for slot in (48 if field.models.sized else 54):
 		var pos=field._origin(slot)
 		if pos.y>=high or pos.y+1<=low: continue
 		var a=Vector2(pos.x,maxf(pos.y,low))

@@ -88,6 +88,28 @@ var templates={}
 var uniforms={}
 var bearers={}
 var manifest={}
+var sized=false
+
+# Each model pool owns its manifest. Never rescale the GLB, a portrait
+# camera or a shared material. Cached rigs keep references to these records.
+func set_roster(db):
+	if sized==db.combat_v2: return
+	clear()
+	sized=db.combat_v2
+	for code in manifest:
+		var meta=manifest[code]
+		if not meta.has("original_scale"):
+			meta.original_scale=meta.scale
+			meta.original_height=meta.height
+		meta.scale=meta.original_scale
+		meta.height=meta.original_height
+		if not sized or not db.units.has(code): continue
+		var u=db.units[code]
+		meta.height=u.body_height
+		meta.scale=1.959*.093*u.stature/u.body_height
+	for flag in uniforms.values():
+		flag.scale=manifest[flag.body].scale
+		flag.height=manifest[flag.body].height
 var idle_count=0
 var created=0
 var missing={}
@@ -487,6 +509,12 @@ func pose(s,sim,after=0.0,live_view=false):
 		if time>=meta.seconds.Death:
 			if used.has(s.id): release(s.id)
 			return true
+	elif s.casting:
+		clip="Attack"
+		time=meta.hit*s.cast_phase
+	elif s.cast_hit>=0 and s.cast_hit>=s.attack and (sim.tick-s.cast_hit)*sim.dt<.22:
+		clip="Attack"
+		time=lerpf(meta.hit,meta.seconds.Attack,(sim.tick-s.cast_hit)*sim.dt/.22)
 	elif march:
 		time=fmod(sim.tick*sim.dt+s.id*0.13,meta.seconds.Move)
 	else:
@@ -497,11 +525,11 @@ func pose(s,sim,after=0.0,live_view=false):
 		if s.attack>=0 and elapsed+meta.hit<=meta.seconds.Attack:
 			clip="Attack"
 			time=meta.hit+elapsed
-		elif s.target>=0 and s.cooldown>=0 and s.cooldown*speed<=meta.hit and not (s.station and s.station.held):
+		elif s.target>=0 and s.cooldown>=0 and s.cooldown*speed<=meta.hit and not s.casting and not (s.station and s.station.held):
 			clip="Attack"
 			time=maxf(0.0,meta.hit-s.cooldown*speed)
 	# Only interpolate the brief swing. Never cross the hit marker early.
-	if live_view and clip=="Attack" and meta.has("pins") and used.has(s.id):
+	if live_view and clip=="Attack" and not s.casting and meta.has("pins") and used.has(s.id):
 		var item=used[s.id]
 		var left=meta.hit-time
 		if left>=0. and left<=.4: windups.append(item)

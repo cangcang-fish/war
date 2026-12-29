@@ -43,7 +43,7 @@ func render(controller):
 	var u=db.units[code]
 	portrait_page(u)
 	var note=Notes.LINES.get(u.route,["战法",u.get("role",""),u.behavior])
-	heading(u.name,"国王" if u.tier==0 else u.role,note[1])
+	heading(u.name,"国王" if u.tier==0 else u.role,("主动技 · "+u.active.name+"　优先选择"+u.active.priority) if u.has("active") else note[1])
 	if atlas.compare: compare_page(u)
 	else: unit_page(u,note)
 	footer(u)
@@ -120,7 +120,7 @@ func roster():
 		ui.text(title_text,69,2,129,56,19 if title_text.length()<5 else 18,main_color,0,b)
 		ui.label(detail,171,2,91,56,16,tint if active or air else MUTED,2,b)
 		if is_spell: b.tooltip_text=data.short+"  ·  %d 金"%data.price
-		elif king: b.tooltip_text=Notes.KINGS[id][1]
+		elif king: b.tooltip_text=data.skill if db.combat_v2 else Notes.KINGS[id][1]
 		elif neutral: b.tooltip_text=data.role+"  ·  %s   ·   %d 只   ·   %d 金"%[data.line,data.count,data.price]
 		elif air: b.tooltip_text=data.role+"\n"+data.skill_rule
 		else:
@@ -232,6 +232,14 @@ func unit_page(u,note):
 		if effect=="":
 			skill="战法"
 			effect=u.skill
+	if u.has("active"):
+		var move=u.active
+		var time={"重":6,"常":5,"龙":7,"冲":4}[move.clock]
+		var area={"扇":"扇形","线":"直线","环":"环形","圆":"圆形","链":"连锁","冲":"冲锋"}[move.shape]
+		info_line(449,move.name,"有效普攻 %d 秒 · %s %s 格 · %s"%[time,area,str(move.length),move.priority])
+		info_line(515,"技能效果",("范围伤害" if move.effect=="无" else "范围伤害并施加"+move.effect)+"，整团共用一次蓄能。",ICE)
+		info_line(590,"军团编制","满编 %d 人 · 相对体高 %.2f · 独立攻击与受伤"%[u.count,u.stature],Color("9ce3bf"))
+		return
 	info_line(449,skill,effect)
 	var behavior=Notes.KINGS[u.id][1] if king else u.behavior
 	if air:
@@ -325,7 +333,7 @@ func footer(u):
 		var small=db.world.races[i] if king else "%s阶 · %d人"%[ROMAN[int(peer.tier)],peer.count]
 		ui.label(small,84,13,step-110,30,16,tint if active else MUTED,0,b)
 		ui.text(peer.name,84,41,step-110,37,18 if family.size()==5 else 20,SUN if active else PALE,0,b)
-		b.tooltip_text=Notes.KINGS[key][1] if king else recruitment(peer)
+		b.tooltip_text=(peer.skill if db.combat_v2 else Notes.KINGS[key][1]) if king else recruitment(peer)
 		if not king and i<family.size()-1:
 			ui.text("›",x+step-24,744,24,77,32,GOLD)
 	if not king:
@@ -345,10 +353,14 @@ func spell_page(card):
 	ui.text(card.short,989,258,390,61,26,accent,2)
 	var plan=Ink.canvas(ui,792,326,593,128)
 	plan.draw.connect(Ink.spell_diagram.bind(plan,card))
-	info_line(461,"作用范围",card.scope)
+	info_line(461,"作用范围","所选远程团内距落点最近的 8 人" if db.combat_v2 and card.id=="M07" else card.scope)
 	info_line(525,"法术效果",card.detail,accent)
 	var aim="指向一名敌方地面士兵。" if card.id in ["M03","M04","M07","M10"] else "将圆心放在敌军聚集处。"
 	if card.id=="M08": aim="从起点向目标方向拖出直线。"
 	if card.id=="M07": aim="点中敌方远程团内的一名地面射手。"
+	if db.combat_v2:
+		info_line(590,"自动瞄准",Spells.AIM_TEXT[card.id],ICE)
+		footer_text("自动施法","装备后跨战保留","战前安排开战、首伤、10 秒及每 8 秒四格魔法，按最高城级解锁。","只命中敌方地面士兵。国王和空军免疫，没有目标时跳过本次施法。")
+		return
 	info_line(590,"瞄准方式",aim,ICE)
 	footer_text("魔法商店","战斗消耗品  ·  最多携带 %d 张"%Spells.CAPACITY,"国王到达紫星道路的任一端即可购买，不消耗行动力。可重复持有同名魔法。","仅作用于敌方地面士兵，国王和空军不受影响。暂停时可以施放，右键取消不消耗卡牌。")

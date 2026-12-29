@@ -34,7 +34,7 @@ var tinted = {}
 func offset_for(code: String,index: int,count: int,board=null,team:int=0) -> Vector2:
 	if board:
 		var ideal=board.rank_offset(code,index,count,team)
-		if manifest.get(code,{}).has("high") and ideal!=Vector2.INF:
+		if not board.db.combat_v2 and manifest.get(code,{}).has("high") and ideal!=Vector2.INF:
 			return Vector2(ideal.x,.685+(ideal.y-.5)*.7)
 		if ideal!=Vector2.INF: return ideal
 	var width = ceili(sqrt(count))
@@ -51,7 +51,7 @@ func pose_at(pool,id: int,code: String,point: Vector2,team: int,index: int,cover
 		var height=level(code,covered,meta.low)
 		return pool.draw_model(id,code,Vector3(point.x,height,point.y),0. if team==0 else PI,
 			idle,fmod(index*.16,meta.seconds[idle]))
-	var size_factor = 1.0 if code.begins_with("O8") else 1.18
+	var size_factor = 1.0 if pool.sized or code.begins_with("O8") else 1.18
 	return pool.draw_model(id,code,Vector3(point.x,.004,point.y),0.0 if team==0 else PI,
 		"Move",.07+fmod(index*.1,.51),size_factor)
 
@@ -88,6 +88,9 @@ func _block(point: Vector2,index: int):
 	cubes[index].position = Vector3(point.x,level(unit_code,protected_air,.07),point.y)
 
 func place(code: String,count: int,corner: Vector2,detailed: bool,board=null,team:int=0):
+	if board and sized!=board.db.combat_v2:
+		set_roster(board.db)
+		unit_code=""
 	position = Vector3(corner.x,0,corner.y)
 	show()
 	var mode=board.rank_stage if board and board.soft_ranks else -1

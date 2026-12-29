@@ -28,6 +28,57 @@ const EPS=.000001
 const PICK_RADIUS=.20
 const MAX_LINE=3.
 const INNER=.35
+const Aim=preload("spell_aim.gd")
+const TIMES=["开战","首伤","10 秒","每 8 秒"]
+const AIM_TEXT={
+	"M01":"选择预计实际伤害最高的落点。","M02":"优先未减速的移动敌人，开战看人数。",
+	"M03":"优先能击倒的高生命士兵，再找蓄力者。","M04":"从可串联最多敌人的位置起跳。",
+	"M05":"优先接近后排的敌人，否则找密集处。","M06":"优先能削去最多护甲的位置。",
+	"M07":"优先本次能压制最多输出的远程团。","M08":"沿敌兵之间的连线选择命中最多的方向。",
+	"M09":"优先最多残血敌人，再比实际伤害。","M10":"逐人扣除溢出后，选择总伤害最高的团。"}
+var locked=false
+var automatic=false
+var equipped=[[],[]]
+var unlocked=[0,0]
+var spent=[[false,false,false,false],[false,false,false,false]]
+var wounded=[-1,-1]
+
+func bind_slots(left:Array,right:Array,left_count:int,right_count:int):
+	automatic=true
+	ai=[false,false]
+	equipped=[left,right]
+	unlocked=[left_count,right_count]
+
+func lock_slots():
+	locked=true
+	equipped=equipped.duplicate(true)
+
+func arrange(source:int,dest:int,replace=false)->bool:
+	if not automatic or locked or dest<0 or dest>=unlocked[0]: return false
+	var row=equipped[0]
+	if source>=4:
+		if source-4>=hands[0].size() or (row[dest]!="" and not replace): return false
+		row[dest]=hands[0].pop_at(source-4)
+	elif source>=0 and source<unlocked[0] and source!=dest and row[source]!="":
+		var swap=row[dest]
+		row[dest]=row[source]
+		row[source]=swap
+	else: return false
+	return true
+
+func trigger(b):
+	# Both sides plan before anyone acts. An empty cast still uses its time.
+	for side in 2:
+		var due=[b.tick==0,wounded[side]==b.tick,b.tick==10*b.tps,b.tick>0 and b.tick%(8*b.tps)==0]
+		for slot in unlocked[side]:
+			if not due[slot] or spent[side][slot]: continue
+			if slot!=3: spent[side][slot]=true
+			var code:String=equipped[side][slot]
+			if code.is_empty(): continue
+			var plan=Aim.pick(self,b,side,code)
+			if plan.is_empty(): continue
+			plan.slot=slot
+			_queue(side,code,plan)
 
 # A battle owns its serial numbers. Hands refer directly to faction inventories.
 # A confirmed cast removes exactly one slot and never touches the troop hand.
@@ -41,6 +92,12 @@ var _serial=0
 var _last_resolved=0
 
 func bind_battle(id:int,left:Array,right:Array,left_ai:bool,right_ai:bool):
+	locked=false
+	automatic=false
+	equipped=[[],[]]
+	unlocked=[0,0]
+	spent=[[false,false,false,false],[false,false,false,false]]
+	wounded=[-1,-1]
 	battle_id=id
 	hands=[left,right]
 	ai=[left_ai,right_ai]
@@ -56,13 +113,16 @@ static func _inside(point:Vector2)->bool:
 static func _enemy(s,team:int)->bool:
 	return s.team!=team and s.hp>0 and not s.airborne and s.u.tier>0 and s.group.get("kind")!="king"
 
+static func _before(a,b)->bool:
+	return Aim.ordered(a,b) if a.u.has("active") else a.id<b.id
+
 static func _nearest(list:Array,point:Vector2,radius:float,exclude:Array=[]):
 	var found=null
 	var best=(radius+EPS)*(radius+EPS)
 	for s in list:
 		if s.hp<=0 or s.id in exclude: continue
 		var distance=point.distance_squared_to(s.pos)
-		if distance<best or (distance==best and (found==null or s.id<found.id)):
+		if distance<best or (distance==best and (found==null or _before(s,found))):
 			best=distance
 			found=s
 	return found
@@ -70,7 +130,7 @@ static func _nearest(list:Array,point:Vector2,radius:float,exclude:Array=[]):
 static func _closer(a,b,point:Vector2)->bool:
 	var da=point.distance_squared_to(a.pos)
 	var db=point.distance_squared_to(b.pos)
-	return a.id<b.id if da==db else da<db
+	return _before(a,b) if da==db else da<db
 
 static func _mark(plan:Dictionary,s,amount:int):
 	plan.targets.append(s.id)
@@ -79,8 +139,8 @@ static func _mark(plan:Dictionary,s,amount:int):
 
 # A click on an invalid soldier must not snap through it to a valid neighbour.
 # Only subsequent jumps search the filtered enemy pool.
-static func _point_spell(b,plan:Dictionary,card:Dictionary):
-	var first=_nearest(b.alive,plan.point,PICK_RADIUS)
+static func _point_spell(b,plan:Dictionary,card:Dictionary,selected=null):
+	var first=selected if selected!=null else _nearest(b.alive,plan.point,PICK_RADIUS)
 	if first==null or not _enemy(first,plan.team): return
 	if card.id=="M03":
 		_mark(plan,first,card.damage)
@@ -104,8 +164,8 @@ static func _point_spell(b,plan:Dictionary,card:Dictionary):
 		if card.id=="M10": _mark(plan,s,roundi(s.max_hp*.16))
 		elif plan.targets.size()<card.limit: _mark(plan,s,card.damage)
 
-static func _line_spell(b,plan:Dictionary,card:Dictionary,tip:Vector2):
-	if not _inside(tip): return
+static func _line_spell(b,plan:Dictionary,card:Dictionary,tip:Vector2,auto_line=false):
+	if not auto_line and not _inside(tip): return
 	var start:Vector2=plan.point
 	var length=minf(start.distance_to(tip),MAX_LINE)
 	if length<=EPS: return
@@ -120,7 +180,8 @@ static func _line_spell(b,plan:Dictionary,card:Dictionary,tip:Vector2):
 		candidates.append(s)
 	candidates.sort_custom(func(a,c):
 		var delta=axis.dot(a.pos-start)-axis.dot(c.pos-start)
-		return _closer(a,c,start) if delta==0. else delta<0.)
+		if delta!=0.: return delta<0.
+		return _before(a,c) if auto_line else _closer(a,c,start))
 	for i in mini(candidates.size(),card.limit): _mark(plan,candidates[i],card.damage)
 
 static func _area_spell(b,plan:Dictionary,card:Dictionary):
@@ -161,16 +222,20 @@ func preview(b,team:int,code:String,point:Vector2,tip:Vector2=Vector2.INF)->Dict
 	return plan
 
 func cast(b,team:int,slot:int,code:String,point:Vector2,tip:Vector2=Vector2.INF)->bool:
+	if automatic: return false
 	if team not in [0,1] or slot<0 or slot>=hands[team].size() or hands[team][slot]!=code: return false
 	var plan=preview(b,team,code,point,tip)
 	if plan.targets.is_empty(): return false
 	hands[team].remove_at(slot)
+	_queue(team,code,plan)
+	return true
+
+func _queue(team:int,code:String,plan:Dictionary):
 	used[team].append(code)
 	_serial+=1
 	plan.battle_id=battle_id
 	plan.serial=_serial
 	pending.append(plan)
-	return true
 
 # All regular attacks for tick T have already fired. Add to their pending
 # damage, never invoking ordinary attack procs. The first controlled action

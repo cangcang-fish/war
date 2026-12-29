@@ -174,8 +174,29 @@ func buy_spell(zone:int,code:String)->bool:
 	p.gold+=price
 	return false
 
-func valid_spells(stock)->bool:
-	if not stock is Array or stock.size()>4: return false
+func can_arrange_spells()->bool:
+	return db.combat_v2 and player>=0 and turn==player and ended<0 and attack.is_empty() and pending_city<0 and blocked_order<0 and not parties[player].out and parties[player].counter<0
+
+func arrange_spell(source:int,dest:int,replace:bool)->bool:
+	if not can_arrange_spells(): return false
+	var p=parties[player]
+	var edit=SpellBook.new()
+	# Stage the two inventories together. Failed saves leave both original
+	# arrays intact, including a card that would have been overwritten.
+	edit.bind_battle(0,p.spells.duplicate(),[],false,false)
+	edit.bind_slots(p.spell_slots.duplicate(),[],open_slots(player),0)
+	if not edit.arrange(source,dest,replace): return false
+	var hand=p.spells
+	var row=p.spell_slots
+	p.spells=edit.hands[0]
+	p.spell_slots=edit.equipped[0]
+	if save(): return true
+	p.spells=hand
+	p.spell_slots=row
+	return false
+
+func valid_spells(stock,maximum=4)->bool:
+	if not stock is Array or stock.size()>maximum: return false
 	for id in stock:
 		if not id is String or not SpellBook.CARDS.has(id): return false
 	return true
@@ -210,10 +231,11 @@ func start_regions(code:String,players:int,map_seed:int,ai_seed:int,sandbox=fals
 	if snapshot.is_empty():
 		last_map_error="分区地图未通过校验，保留了原存档"
 		return false
-	return start(layout.find(code),ai_seed,layout,snapshot,0,sandbox and players==2)
+	return start(layout.find(code),ai_seed,layout,snapshot,0,sandbox and players==2,sandbox)
 
-func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0,small_sandbox=false):
+func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0,small_sandbox=false,new_combat=false):
 	last_map_error=""
+	if db.combat_v2 and not configure(db.profile): return false
 	if not Validator.valid_seats(layout) or not integer_between(opening,0,3) or not integer_between(side,-1,3) or not integer_between(match_seed,0,1073741823):
 		last_map_error="无效的座次、先手或种子"
 		return false
@@ -252,6 +274,7 @@ func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0,small_sandbox
 	if snapshot.map_version==2 and types.is_empty():
 		last_map_error="空港与分城兵源配置无效"
 		return false
+	if new_combat and not db.enable_combat(): return false
 	install_map(snapshot)
 	duel=small_sandbox and side>=0 and snapshot.map_version==2 and snapshot.players==2
 	specialties=types
@@ -290,6 +313,7 @@ func start(side,match_seed=0,layout="HOUE",snapshot=null,opening=0,small_sandbox
 				army[j]=army[target]
 				army[target]=temp
 		parties.append({army=army,hand={},spells=[],gold=cfg.gold,ledger=ledger(),tax_base=0,tax_lands=0,taken={},repeat_count=0,king=int(cfg.start[i]),king_slot=-1,ally=-1,invited=false,ap=0,out=false,counter=-1,losses=0})
+		if db.combat_v2: parties.back().spell_slots=["","","",""]
 	for node in map_snapshot.nodes:
 		var i=int(node.id)
 		var owner=cfg.start.find(i)
@@ -656,6 +680,22 @@ func award_capture(c,codes):
 		hand[code]=int(hand.get(code,0))+1
 		note("%s 首占%s，获得%s ×1"%[cfg.races[turn],c.name,db.units[code].name])
 
+func open_slots(side:int)->int:
+	if side<0: return 0
+	var level=1
+	for c in cities:
+		if c.owner==side: level=maxi(level,int(c.level))
+	return clampi(level-1,0,4)
+
+func _loadout(side:int)->Array:
+	if side<0: return ["","","",""]
+	var party=parties[side]
+	if side!=player:
+		for i in open_slots(side):
+			if party.spells.is_empty(): break
+			if party.spell_slots[i]=="": party.spell_slots[i]=party.spells.pop_front()
+	return party.spell_slots
+
 func invade(k):
 	blocked_order=-1
 	var action=action_at(k)
@@ -693,6 +733,10 @@ func invade(k):
 	var stock=parties[c.owner].spells if c.owner>=0 else []
 	if reverse: b.magic.bind_battle(attack.id,stock,p.spells,false,true)
 	else: b.magic.bind_battle(attack.id,p.spells,stock,turn!=player,c.owner>=0 and c.owner!=player)
+	if db.combat_v2:
+		var left=c.owner if reverse else turn
+		var right=turn if reverse else c.owner
+		b.magic.bind_slots(_loadout(left),_loadout(right),open_slots(left),open_slots(right))
 	return true
 
 func retreat_from_formation():
@@ -736,6 +780,7 @@ func collect_report():
 	last_report={id=attack.id,city=attack.city,cycle=cycle,defense=attack.reverse,winner=b.winner,
 		seconds=b.tick*b.dt,losses=losses,groups=friendly,
 		spells=b.magic.used[0].duplicate(),enemy_spells=b.magic.used[1].duplicate()}
+	if b.waves: last_report.skills=b.waves.history.duplicate(true)
 
 func complete_report(retained):
 	var index={}
@@ -880,6 +925,7 @@ func save(upcoming=pending_city):
 		return false
 	var state={version=2,pending=upcoming,report=last_report,next_battle=next_battle_id,profile=db.profile,seed=campaign_seed,seats=seats,player=player,cycle=cycle,turn=turn,cities=cities,parties=parties,serial=b.serial,logbook=logbook,ended=ended}
 	state.first_seat=first_seat
+	if db.combat_v2: state.combat_revision=2
 	if duel:
 		state.duel_rules_revision=DUEL_REVISION
 		state.mode="sandbox"
@@ -1019,7 +1065,10 @@ func validate_state(state,library,snapshot):
 	if not integer_between(state.get("seed",0),0,1073741823) or not integer_between(state.get("pending",-1),-1,n-1): return false
 	var report=state.get("report",{})
 	if not integer_between(state.get("next_battle",1),1) or not valid_report(report,library,n,state.serial,small): return false
-	if not valid_spells(report.get("spells",[])) or not valid_spells(report.get("enemy_spells",[])): return false
+	var modern=state.has("combat_revision")
+	if modern and (not regional or not integer_between(state.combat_revision,2,2)): return false
+	var allowed_casts=4+floori(float(report.get("seconds",0))/8.) if modern else 4
+	if not valid_spells(report.get("spells",[]),allowed_casts) or not valid_spells(report.get("enemy_spells",[]),allowed_casts): return false
 	if not report.is_empty() and (report.cycle>state.cycle or report.id>=state.get("next_battle",1)): return false
 	for entry in state.logbook:
 		if not entry is String: return false
@@ -1069,6 +1118,11 @@ func validate_state(state,library,snapshot):
 		if not integer_between(p.king,0,n-1) or not integer_between(p.ally,-1,side_count-1) or p.ally==i or not integer_between(p.gold,0): return false
 		if not integer_between(p.counter,-1,n-1) or not integer_between(p.ap,0,int(turn_rules.ap)) or not integer_between(p.get("king_slot",-1),-1,47): return false
 		if not valid_spells(p.get("spells",[])): return false
+		if modern!=p.has("spell_slots"): return false
+		if modern:
+			if not p.spell_slots is Array or p.spell_slots.size()!=4: return false
+			for code in p.spell_slots:
+				if not code is String or (code!="" and not SpellBook.CARDS.has(code)): return false
 		if (not regional or state.ended>=0) and not p.get("spells",[]).is_empty(): return false
 		if not p.get("ai_prepared",false) is bool: return false
 		if p.has("sandbox_role") and p.ally>=0 and not p.has("pact_round"): return false
@@ -1164,7 +1218,7 @@ func validate_state(state,library,snapshot):
 			if not integer_between(g.id,1,state.serial) or seen.has(int(g.id)): return false
 			seen[int(g.id)]=true
 			var u=library[g.code]
-			if not integer_between(g.slot,-1,53) or not integer_between(g.xp,0,u.tier): return false
+			if not integer_between(g.slot,-1,47 if modern else 53) or not integer_between(g.xp,0,u.tier): return false
 			if g.has("home_guard"):
 				if not small or neutral or g.kind!="fixed" or has_bonus or g.xp!=0: return false
 				if not g.home_guard is bool or not g.home_guard: return false
@@ -1239,6 +1293,7 @@ func read_candidate(path:String)->Dictionary:
 			state.next_battle=int(state.report.id)+1
 	# A catalogue can contain the dragon even where the map cannot. Reject
 	# impossible hand, ledger, garrison and report entries before restoration.
+	if state.has("combat_revision") and not candidate.enable_combat(): return {}
 	if not Sites.supports_lair(snapshot): candidate.units.erase(DRAGON)
 	if not state.has("shop_revision"):
 		for id in candidate.units.keys():
@@ -1262,6 +1317,7 @@ func restore():
 		var snapshot=valid.snapshot
 		if not configure(profile): continue
 		if state.version==3 and not db.enable_neutrals(): continue
+		if state.has("combat_revision") and not db.enable_combat(): continue
 		install_map(snapshot)
 		duel=state.has("duel_rules_revision")
 		_restore_layout(state)

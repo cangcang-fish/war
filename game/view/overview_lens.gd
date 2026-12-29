@@ -60,6 +60,9 @@ func _fit(sim,aspect:float,fov:float):
 		var high=.265-HEIGHT
 		if s.airborne: high+=.40+.28*s.altitude
 		var margin=.18 if not s.airborne else .30
+		if s.u.has("stature"):
+			high=maxf(high,.1822*s.u.stature+.055-HEIGHT)
+			margin=maxf(margin,.14*s.u.stature)
 		var width=margin+side*(COS_PITCH*p.y+SIN_PITCH*high)
 		left=minf(left,p.x-width)
 		right=maxf(right,p.x+width)

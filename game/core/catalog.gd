@@ -8,6 +8,32 @@ var profile = ""
 var profile_name = ""
 var multiplier = 1.0
 var site_defs = []
+var combat_v2=false
+
+# Convert only after profile tuning and neutral peer scaling. Keep the old
+# roster entirely intact for legacy saves, tutorials and raw simulations.
+func enable_combat()->bool:
+	if combat_v2: return true
+	var data=read("combat_v2")
+	if not data is Dictionary or site_defs.is_empty(): return false
+	for u in units.values():
+		if not data.sizes.has(u.id) or not (data.skills.has(u.id) or data.skills.has(u.route)): return false
+	for u in units.values():
+		var size=data.sizes[u.id]
+		var ratio=float(u.count)/size[0]
+		u.count=float(size[0])
+		u.hp=maxf(1.,roundf(u.hp*ratio))
+		u.atk*=ratio
+		u.stature=size[1]
+		u.body_height=data.body_heights[u.id]
+		u.active=data.skills.get(u.id,data.skills.get(u.route))
+		var move=u.active
+		var seconds={"重":6,"常":5,"龙":7,"冲":4}[move.clock]
+		var area={"扇":"扇形","线":"直线","环":"环形","圆":"圆形","链":"连锁","冲":"冲锋"}[move.shape]
+		u.skill="%s · %d 秒，%s %s 格 · %s"%[move.name,seconds,area,str(move.length),move.priority]
+		if u.get("airborne",false): u.skill_rule=u.skill
+	combat_v2=true
+	return true
 
 func read(file):
 	var json = JSON.new()
@@ -66,6 +92,7 @@ func select(preset:String)->bool:
 		if not economy.ai.has(key) or not spec.ai[key] is float: return false
 		economy.ai[key]=spec.ai[key]
 	units=defs
+	combat_v2=false
 	site_defs=[]
 	rules=read(prefix+"battle")
 	world=economy

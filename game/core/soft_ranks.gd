@@ -16,13 +16,27 @@ static func gap(route:String)->float:
 	if route in ["O8","E8","O2","N05","N07"]: return .047
 	return .032
 
-static func offset(index:int,n:int,team:int,diameter:float,extra:float)->Vector2:
-	var width=ceili(sqrt(n))
+static func columns(n:int)->int:
+	if n==10: return 5
+	if n in [7,8]: return 4
+	if n==3: return 1
+	return ceili(sqrt(n))
+
+static func offset(index:int,n:int,team:int,diameter:float,extra:float,unit:Dictionary={})->Vector2:
+	var modern=unit.has("stature")
+	var width=columns(n) if modern else ceili(sqrt(n))
+	var forward=1. if team==0 else -1.
+	if modern and n==3:
+		var large=unit.route in ["H2","E2","O2"]
+		var fall=.30 if large else .21
+		if index==0: return Vector2(forward*fall*.5,0.)
+		return Vector2(-forward*fall*.5,(-1. if index==1 else 1.)*(.32 if large else .25))
+	if modern and n==2: return Vector2(0.,-.22 if index==0 else .22)
 	var rows=ceili(float(n)/width)
 	var depth=floori(float(index)/width)
 	var cols=mini(width,n-depth*width)
 	var pitch=minf(.84/maxi(1,width-1),maxf(.19,diameter+2.*extra))
-	var forward=1. if team==0 else -1.
+	if modern: pitch=.19 if width==5 else (.22 if width==4 else .26)
 	return Vector2(forward*((rows-1)*.5-depth),index%width-(cols-1)*.5)*pitch
 
 # Owned by one Formation. Indices never shift on casualties. Only an empty
@@ -41,12 +55,12 @@ class Line:
 	var offsets=PackedVector2Array()
 	var owners=PackedInt32Array()
 	var claims=PackedInt32Array()
-	func _init(start:int,n:int,full:int,team:int,origin:Vector2,stage:int):
+	func _init(start:int,n:int,full:int,team:int,origin:Vector2,stage:int,files:int):
 		first=start
 		initial_count=n
 		template_count=full
 		live=n
-		width=ceili(sqrt(n))
+		width=files
 		forward=1. if team==0 else -1.
 		center=origin
 		spawn_y=origin.y
@@ -419,7 +433,7 @@ func plan(b):
 		if not s.station: continue
 		# An immobilised soldier still blocks space but cannot claim a gap
 		# or start an approach while a team-mate could reach it.
-		if b.tick<s.stun_until or b.tick<s.root_until:
+		if s.casting or b.tick<s.stun_until or b.tick<s.root_until:
 			release(s,b.tick,&"spell")
 			continue
 		var line:Line=s.formation.line

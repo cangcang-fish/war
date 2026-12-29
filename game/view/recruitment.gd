@@ -256,7 +256,7 @@ func _choose(code):
 	var face=_card(u,46,67,179,detail)
 	face.mouse_default_cursor_shape=Control.CURSOR_HELP
 	var air=u.get("airborne",false)
-	var role="空军 · "+u.skill if air else u.role
+	var role="空军 · "+(u.active.name if u.has("active") else u.skill) if air else u.role
 	ui.text("%s   ·   %d 人"%[role,u.count],10,327,251,45,17,HUD.ICE,1,detail)
 	# Prefer a natural line break between the trigger and its multiplier.
 	var description=u.skill_rule if air else u.skill

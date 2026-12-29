@@ -139,7 +139,7 @@ func _candidate(s):
 func _assign(s,detail):
 	var race=s.u.id.left(1)
 	var level=3 if s.u.tier>=5 else (2 if s.u.tier>=3 else 1)
-	var skin=detail and s.u.route in FOOT and s.u.id!="O15"
+	var skin=detail and not s.u.has("stature") and s.u.route in FOOT and s.u.id!="O15"
 	if skin: models.bearers[s.id]="B_"+race
 	if flags.has(s.id): return
 	var flag=_flag(race,level,s.team)

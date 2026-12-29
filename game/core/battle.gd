@@ -6,6 +6,8 @@ enum Route { NONE,H1,H2,H3,H4,H5,H6,H7,H8,O1,O2,O3,O4,O5,O6,O7,O8,E1,E2,E3,E4,E5
 const Pool = preload("pool.gd")
 const Ranks = preload("soft_ranks.gd")
 const Spells = preload("spells.gd")
+const Waves=preload("skill_waves.gd")
+var waves:Waves
 var magic=Spells.new()
 # Board.setup enables ranks for both sides. Raw simulations keep the baseline.
 var soft_ranks=false
@@ -82,7 +84,17 @@ class Soldier:
 	var root_until:int = 0
 	var shred_until:int = 0
 	var silence_until:int = 0
+	var cracked_until:int = 0
+	var casting=false
+	var cast_phase=0.
+	var cast_hit=-100
+	var resist_until=0
 	func clear_spells():
+		cast_phase=0.
+		cast_hit=-100
+		resist_until=0
+		casting=false
+		cracked_until=0
 		frost_until=0
 		stun_until=0
 		root_until=0
@@ -292,6 +304,7 @@ func _init():
 		vicinity.append(around)
 
 func reset():
+	waves=null
 	magic.bind_battle(0,[],[],false,false)
 	soft_ranks=false
 	rank_plan=null
@@ -363,6 +376,8 @@ func _coordinated(u:Dictionary,n:int,shape:int)->bool:
 # keeps its original layout. With them on the preview and spawn agree.
 func rank_offset(code:String,index:int,count:int,team:int)->Vector2:
 	var u:Dictionary=db.units[code]
+	if u.has("stature"):
+		return Vector2(.5,.5)+Ranks.offset(index,count,team,db.rules.diameter,0.,u)
 	if u.get("airborne",false):
 		# Give wings room even with the optional ground formations off.
 		return Vector2(.5,.5)+Ranks.offset(index,count,team,.36,0.)
@@ -375,6 +390,8 @@ func spawn(team,code,center,group={}):
 	var u = db.units[code]
 	var n = group.hp.size() if group.has("hp") else int(u.count)
 	if n<=0: return
+	var first=soldiers.size()
+	if db.combat_v2 and not waves: waves=Waves.new()
 	var width = ceili(sqrt(n))
 	var rows = ceili(float(n)/width)
 	var formation=null
@@ -382,7 +399,7 @@ func spawn(team,code,center,group={}):
 		formation=Formation.new()
 		formation.shape=rank_style(u)
 		if _coordinated(u,n,formation.shape) and group.get("kind")!="king" and not group.get("removed",false):
-			formation.line=Ranks.Line.new(soldiers.size(),n,int(u.count),team,center,rank_stage)
+			formation.line=Ranks.Line.new(first,n,int(u.count),team,center,rank_stage,Ranks.columns(n) if waves else width)
 		if not rank_plan and (formation.line or (rank_stage>=2 and u.range<2. and not u.get("airborne",false))):
 			rank_plan=Ranks.new()
 	for i in n:
@@ -399,17 +416,17 @@ func spawn(team,code,center,group={}):
 		s.power=u.atk
 		prepare_seeking(s)
 		s.mobility=u.speed
-		if s.route==Route.E3: s.mobility*=1.25
+		if not waves and s.route==Route.E3: s.mobility*=1.25
 		s.group = group
 		s.hp = group.hp[i] if group.has("hp") else u.hp
 		if s.airborne:
 			s.pos=center+rank_offset(code,i,n,team)-Vector2(.5,.5)
-		elif formation and rank_stage>=1:
-			var ideal=Ranks.offset(i,n,team,db.rules.diameter,Ranks.gap(u.route))
-			if formation.line:
+		elif waves or (formation and rank_stage>=1):
+			var ideal=Ranks.offset(i,n,team,db.rules.diameter,Ranks.gap(u.route),u)
+			if formation and formation.line:
 				formation.line.offsets.append(ideal)
 				s.station=Ranks.Station.new(i)
-			elif s.melee and rank_stage>=2:
+			elif formation and s.melee and rank_stage>=2:
 				s.station=Ranks.Station.new(-1)
 			s.pos=center+ideal
 		else:
@@ -424,12 +441,16 @@ func spawn(team,code,center,group={}):
 			s.offset=s.pos-center
 			s.file_y=s.pos.y
 			if not s.airborne: s.gap=Ranks.gap(u.route)
+			if waves and n==10: s.gap=.017
+			elif waves and Ranks.columns(n)==4: s.gap=minf(s.gap,.032)
+			elif waves and Ranks.columns(n)==3: s.gap=minf(s.gap,.052)
 		s.facing = Vector2.RIGHT if team==0 else Vector2.LEFT
 		soldiers.append(s)
 		alive.append(s)
 		teams[team].append(s)
 		flight[team].enter(s)
 		if group.get("kind")!="king": counts[team]+=1
+	if waves: waves.register(self,first)
 	if not settling: update_flight(team)
 
 func update_flight(team:int):
@@ -481,8 +502,13 @@ func separate():
 				if d>=(spacing*spacing if soft_ranks else cutoff): continue
 				d = sqrt(d)
 				var push:Vector2 = diff*(0.51*(spacing-d)/d) if d>0.000001 else Vector2(0.08,0)
-				at+=push
-				t.pos-=push
+				# Committed leaders keep the announced origin or charge lane.
+				if s.casting:
+					if not t.casting: t.pos-=push*2.
+				elif t.casting: at+=push*2.
+				else:
+					at+=push
+					t.pos-=push
 		s.pos = at.clamp(Vector2(0.08,0.08),Vector2(7.92,5.92))
 
 func density(t:Soldier,ground_only:bool=false):
@@ -710,7 +736,7 @@ func effective_speed(s:Soldier,dist:float)->float:
 	if tick<s.frost_until: speed*=0.60
 	elif tick<s.slowed_until: speed*=0.70
 	elif tick<s.pollen_until: speed*=0.80
-	if aura[s.team]=="EK" and s.u.tier>0: speed*=1.06
+	if not waves and aura[s.team]=="EK" and s.u.tier>0: speed*=1.06
 	return speed
 
 func _wait_for_space(s:Soldier):
@@ -807,10 +833,15 @@ func steer(s:Soldier,b:Soldier,dist:float):
 	s.pos=next
 	if during_actions and crowd_active[s.team]: crowd_grids[s.team].moved(s,origin)
 
+func effective_armor(s:Soldier)->float:
+	var loss=18. if tick<s.shred_until else (8. if tick<s.cracked_until else 0.)
+	return maxf(0.,s.u.armor-loss)
+
 func damage(a:Soldier,b:Soldier,mult=1.0,dist=0.0,primary=true):
 	if a.melee and b.high: return 0
 	mult*=a.u.damage
 	if not tuning.is_empty(): mult*=tuning.get(a.u.id[0],1.0)
+	if waves: return maxi(1,roundi(a.power*100.*mult/(100.+effective_armor(b))))
 	var armor = b.u.armor
 	if aura[b.team]=="HK" and b.u.tier>0: armor+=4
 	if tick<b.shred_until: armor=maxf(0.,armor-18.)
@@ -916,7 +947,7 @@ func damage(a:Soldier,b:Soldier,mult=1.0,dist=0.0,primary=true):
 func hit(a,b,dist,mult,primary=false):
 	if not can_strike(a,b): return
 	b.pending+=damage(a,b,mult,dist,primary)
-	if primary and a.route==Route.EA: b.pollen_until=tick+roundi(1.5*tps)
+	if not waves and primary and a.route==Route.EA: b.pollen_until=tick+roundi(1.5*tps)
 	if on_contact.is_valid():
 		on_contact.call(tick,a.id,a.hits,a.u.route,a.pos,a.facing,b.id,b.pos,primary)
 	if not a.group.is_empty(): a.group.fought=true
@@ -930,6 +961,7 @@ func impact(a,b,dist,aim:int=-1):
 	a.last_hit_aim=aim
 	a.previous = b.id
 	hit(a,b,dist,1,true)
+	if waves: return
 	if a.rage>0:
 		a.rage-=1
 		if a.rage==0: a.rage=-1
@@ -978,6 +1010,7 @@ func impact(a,b,dist,aim:int=-1):
 func act(s:Soldier):
 	if tick<5 and alive.size()>200 and s.id%5>=tick: return
 	if s.station: s.station.held=false
+	if s.casting: return
 	if s.cooldown>0: s.cooldown-=dt
 	if s.target<0 or not can_strike(s,soldiers[s.target]) or (tick+s.id)%period==0:
 		var before=s.target
@@ -1026,6 +1059,8 @@ func step():
 	casualties=false
 	if magic.ai[0] or magic.ai[1]: magic.think(self)
 	tick+=1
+	if magic.automatic: magic.trigger(self)
+	if waves: waves.prepare(self)
 	during_actions=true
 	crowd_active.fill(false)
 	for i in range(shots.size()-1,-1,-1):
@@ -1047,7 +1082,7 @@ func step():
 			f.count+=1
 		if rank_plan: rank_plan.plan(self)
 	for s:Soldier in alive:
-		if (tick+s.id)%tps==0:
+		if not s.casting and (tick+s.id)%tps==0:
 			var waiting=s.station and s.station.held and s.station.task==Ranks.Task.NONE
 			if (s.moving or waiting) and s.pos.distance_squared_to(s.anchor)<0.01:
 				# A waiting reserve may need a different enemy, but must still
@@ -1060,12 +1095,19 @@ func step():
 		act(s)
 	during_actions=false
 	separate()
+	if waves: waves.resolve(self)
+	_settle()
+
+func _settle():
 	if not magic.pending.is_empty(): magic.resolve(self)
 	for i in range(alive.size()-1,-1,-1):
 		var s:Soldier = alive[i]
 		if s.pending==0: continue
+		var before=s.hp
 		s.hp = maxi(0,s.hp-s.pending)
-		if s.u.route=="OK" and s.rage==0 and s.hp>0 and s.hp<=s.u.hp/2: s.rage=3
+		if magic.automatic and s.hp<before and s.u.tier>0 and s.group.get("kind")!="king" and magic.wounded[s.team]<0:
+			magic.wounded[s.team]=tick+1
+		if not waves and s.u.route=="OK" and s.rage==0 and s.hp>0 and s.hp<=s.u.hp/2: s.rage=3
 		s.pending = 0
 		s.last_hit = tick
 		if s.hp==0:
@@ -1084,6 +1126,10 @@ func step():
 	settling=true
 	evaluate()
 	settling=false
+	if waves: waves.retire(self)
+	if winner>=0 and magic.automatic:
+		magic.wounded=[-1,-1]
+		for s in soldiers: s.clear_spells()
 
 func evaluate():
 	for team in 2: update_flight(team)

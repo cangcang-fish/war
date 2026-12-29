@@ -141,6 +141,9 @@ func _sync_visibility():
 		overlay.stop()
 
 func set_view(sim,watch:bool,choice:int):
+	if sim:
+		models.set_roster(sim.db)
+		preview.set_roster(sim.db)
 	front=watch
 	grid_lines.visible=overlay.visible and overlay.show_grid and not front
 	watch_mode=choice
@@ -242,6 +245,7 @@ func slot_at(point: Vector2) -> int:
 	var x = _cell_index(hit.x)
 	var z = _cell_index(hit.z)
 	if x < -1 or x >= 8 or z < 0 or z >= 6: return -1
+	if x<0 and models.sized: return -1
 	return 48+z if x < 0 else z*8+x
 
 func _cell_index(value: float) -> int:
@@ -452,6 +456,8 @@ func ox_strike(s,sim,after):
 	if show_effects: ox_wave.impact(hit.center,age,OX_RADIUS,s.id)
 
 func sync(sim,after=0.0):
+	models.set_roster(sim.db)
+	preview.set_roster(sim.db)
 	models.begin_sample(sim.alive.size())
 	ox_wave.begin_frame()
 	overlay.track(sim,show_effects)

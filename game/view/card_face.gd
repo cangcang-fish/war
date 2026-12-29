@@ -49,6 +49,7 @@ func configure(data,count,body,digits):
 		add_theme_stylebox_override(key,StyleBoxEmpty.new())
 
 static func skill_text(data):
+	if data.has("active"): return data.skill
 	if data.get("airborne",false):
 		return "%s\n%s"%[data.skill,data.skill_rule]
 	return data.skill

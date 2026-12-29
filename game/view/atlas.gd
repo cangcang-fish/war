@@ -26,6 +26,7 @@ func open(stage,hud,catalog):
 	compare=false
 	baseline=false
 	show_sites=db.enable_neutrals() and original.enable_neutrals()
+	if catalog.combat_v2: db.enable_combat()
 	if not show_sites and current.begins_with("N"): current="H11"
 	field.set_gallery(true)
 	field.models.clear()

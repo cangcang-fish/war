@@ -68,6 +68,7 @@ var grid_labels: Control
 var view_mode=0
 var front_hud
 const SpellHand=preload("view/spell_hand.gd")
+const AutoSpells=preload("view/auto_spells.gd")
 const SpellShop=preload("view/spell_shop.gd")
 var spell_hand
 var spell_zone=-1
@@ -198,7 +199,9 @@ func open_atlas():
 	return_mode=mode
 	mode="atlas"
 	var catalog=b.db if return_mode=="battle" else w.db
-	if return_mode=="menu": catalog=preload("core/catalog.gd").new(new_preset)
+	if return_mode=="menu":
+		catalog=preload("core/catalog.gd").new(new_preset)
+		if catalog.enable_neutrals(): catalog.enable_combat()
 	atlas.open(field,ui,catalog)
 
 func close_atlas():
@@ -215,6 +218,7 @@ func show_guide():
 	if mode=="map": map_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	guide=Guide.new()
 	guide.closed.connect(close_guide,CONNECT_ONE_SHOT)
+	guide.modern=mode=="menu" or (b.db.combat_v2 if mode=="battle" else w.db.combat_v2)
 	guide.open(ui,mode,campaign_players==2 if mode=="menu" else (w.duel and (mode=="map" or not training)))
 	mode="guide"
 	if guide.previous=="battle": sync_battle_grid()
@@ -292,7 +296,8 @@ func battle_ui():
 		front_hud.build(self)
 		ui.panel.move_child(battle_hand,-1)
 		switch_presentation(true)
-		spell_hand=ui.place(SpellHand.new(),0,0,1440,900)
+	if b.running or b.magic.automatic:
+		spell_hand=ui.place(AutoSpells.new() if b.magic.automatic else SpellHand.new(),0,0,1440,900)
 		spell_hand.build(self)
 	marker=Deploy.new()
 	ui.place(marker,0,0,1440,900)
@@ -411,7 +416,7 @@ func battle_footer():
 		if king_group:
 			ui.rect(171,803,132,12,INK)
 			king_meter=ui.rect(173,805,128,8,Color("63d3aa"),Color.TRANSPARENT,0)
-			ui.label("战中锁格" if b.running else "国王不能备战",171,827,152,31,15,MUTED,0)
+			ui.label("阵位锁定" if b.running or b.db.combat_v2 else "国王不能备战",171,827,152,31,15,MUTED,0)
 		else:
 			portrait.modulate=Color("777c8a")
 			king_hp.text="未参战"
@@ -552,12 +557,12 @@ func update_observation():
 	if g:
 		var u=b.db.units[g.code]
 		var advance=""
-		if g.kind=="king": advance="战中锁格" if b.running else "国王不能备战"
+		if g.kind=="king": advance="战中锁格" if b.running else ("单人军团" if b.db.combat_v2 else "国王不能备战")
 		elif g.kind=="fixed": advance="固定守军"
 		elif u.race=="中立": advance="不晋升"
 		elif u.next=="": advance="满阶"
 		else: advance="经验 %d/%d → %s"%[g.xp,u.tier+1,b.db.units[u.next].name]
-		hint.text="%s  ·  %s  %d/%d 人\n生命 %d/%d   %s\n%s"%[slot_name(observed),u.name,g.live,u.count,remaining_hp(g),u.hp*u.count,advance,u.get("skill_rule",u.skill)]
+		hint.text="%s  ·  %s  %d/%d 人\n生命 %d/%d   %s\n%s"%[slot_name(observed),u.name,g.live,u.count,remaining_hp(g),u.hp*u.count,advance,u.skill if b.db.combat_v2 else u.get("skill_rule",u.skill)]
 		hint.add_theme_font_size_override("font_size",13 if hint.text.length()>60 else 14)
 		subhint.text=""
 		hint.size.y=111 if battle_hand.full_capacity>=3 else 127
@@ -565,6 +570,7 @@ func update_observation():
 		hint.add_theme_font_size_override("font_size",16)
 		hint.size.y=91
 		hint.text="拖动军团换位\n拖牌到己方空格或备战位" if not b.running else "悬停手牌查看格位\n拖牌增援或替换普通团\n旧团继续作战，战后离队"
+		if b.db.combat_v2 and not b.running: hint.text="拖动军团换位\n左侧装配自动魔法"
 
 func observe(k):
 	if k==observed: return
@@ -576,6 +582,9 @@ func observe(k):
 func update_tag(k,g,plan):
 	var label=labels[k]
 	var tag=label.get_parent()
+	if b.db.combat_v2 and k>=48:
+		tag.hide()
+		return
 	tag.visible=not b.running and (g!=null or (k>=48 and not (b.dragging and k==hover)))
 	if not tag.visible: return
 	var at=field.cell_center(k)
@@ -2170,7 +2179,7 @@ func show_report():
 	ui.label("战斗 %.1f 秒     我方阵亡 %d 人     对手阵亡 %d 人     结算编号 %d"%[r.seconds,r.losses[0],r.losses[1],r.id],55,105,1324,55,20,ICE,0)
 	var reward=w.capture_card(r)
 	if r.get("spells",[]).size()+r.get("enemy_spells",[]).size()>0:
-		ui.label("施放魔法    我方 %d 张    对方 %d 张"%[r.spells.size(),r.enemy_spells.size()],55,149,710,31,16,HUD.MUTED,0)
+		ui.label("施放魔法    我方 %d 次    对方 %d 次"%[r.spells.size(),r.enemy_spells.size()],55,149,710,31,16,HUD.MUTED,0)
 	if reward!="":
 		ui.icon("cards",987,132,.83,GOLD)
 		ui.text("首占奖励  ·  "+w.db.units[reward].name+" ×1",1010,107,372,50,19,HUD.SUN,0)

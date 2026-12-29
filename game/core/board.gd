@@ -29,13 +29,13 @@ func make_group(code,kind="army"):
 func legal(slot,team=0):
 	if slot<0: return false
 	if team==1: return slot<48 and slot%8>=5
-	return slot<54 and (slot>=48 or slot%8<4)
+	return (slot<48 and slot%8<4) or (not db.combat_v2 and slot>=48 and slot<54)
 
 func order(team):
 	var result = []
 	for x in ([3,2,1,0] if team==0 else [5,6,7]):
 		for y in [2,3,1,4,0,5]: result.append(y*8+x)
-	if team==0:
+	if team==0 and not db.combat_v2:
 		for y in 6: result.append(48+y)
 	return result
 
@@ -77,7 +77,7 @@ func setup(left,right,cards):
 		for i in army.size():
 			var g=army[i]
 			serial = maxi(serial,int(g.id))
-			if g.kind=="king": aura[team]=g.code
+			if not db.combat_v2 and g.kind=="king": aura[team]=g.code
 			var slot=int(assigned.get(i,-1))
 			if slot<0 and i<count:
 				while claimed.has(places[cursor]): cursor+=1
@@ -139,6 +139,7 @@ func vacancies():
 
 # Build the same two-pass assignment for hover previews and actual deployment.
 func reserve_plan(extra=-1):
+	if db.combat_v2: return {}
 	var waiting=[]
 	for r in range(48,54):
 		if slots.has(r) or r==extra: waiting.append(r)
@@ -160,6 +161,7 @@ func reserve_plan(extra=-1):
 	return plan
 
 func reinforce():
+	if db.combat_v2: return
 	while true:
 		while not queues[0].is_empty():
 			var spot = -1
@@ -199,6 +201,10 @@ func begin():
 		if g.slot>=0 and g.slot<48: deploy(g)
 	reinforce()
 	evaluate()
+	if magic.automatic and winner<0:
+		magic.lock_slots()
+		magic.trigger(self)
+		if not magic.pending.is_empty(): _settle()
 	return true
 
 func rate():

@@ -111,6 +111,8 @@ func sync(field,sim,after:float=0.0):
 			if s.airborne:
 				radius=lerpf(.086,.121,s.altitude)
 				ink.a*=lerpf(.93,.53,s.altitude)
+			if s.u.has("stature"):
+				radius=.075*s.u.stature*(1.+.18*s.altitude)
 			var item=field.models.used.get(s.id) if front and field.detailed and sim.winner<0 else null
 			if item and item.walk and item.walk.walking:
 				var walk=item.walk
@@ -129,7 +131,9 @@ func sync(field,sim,after:float=0.0):
 			var corner = field._origin(slot)
 			for i in amount:
 				var pos = corner+field.preview.offset_for(group.code,i,amount,sim,group.team)
-				_foot(n,pos,.121 if flying else .084,Color.TRANSPARENT,1. if flying else 0.)
+				var radius=.121 if flying else .084
+				if sim.db.combat_v2: radius=.075*sim.db.units[group.code].stature*(1.18 if flying else 1.)
+				_foot(n,pos,radius,Color.TRANSPARENT,1. if flying else 0.)
 				n+=1
 	_contacts.visible_instance_count = n
 	# Only the non-combat deployment screen needs an independent wind clock.

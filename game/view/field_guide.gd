@@ -44,6 +44,7 @@ var stepped=false
 var previous=""
 
 var duel=false
+var modern=false
 
 func open(ui,origin,small=false):
 	duel=small
@@ -99,11 +100,16 @@ func build():
 		var tab=action("%02d      %s"%[i+1,CHAPTERS[i]],157+284*i,171,270,53,show_page.bind(i),TEAL if current else SEA,GOLD if current else PAPER)
 		tab.name="Page%d"%i
 		if current: box(171+284*i,221,242,3,GOLD)
-	text_line("小型沙盒的主城与收入" if duel and chapter==3 else TITLE[chapter],158,246,1088,54,29,PAPER)
+	var title="小型沙盒的主城与收入" if duel and chapter==3 else TITLE[chapter]
+	if modern and chapter==1: title="排好阵型，装好自动魔法"
+	text_line(title,158,246,1088,54,29,PAPER)
 	box(157,320,504,383,Color("122d40"),EDGE,9)
 	for i in 3:
 		var y=310+i*134
 		var entry=TEXT[chapter][i]
+		if modern and chapter==1:
+			if i==1: entry=["军团主动技","全团共用一条蓄能。至少一人保持有效普攻时开始计时。满能后自动选敌，预警范围固定，释放时再判断命中。"]
+			elif i==2: entry=["战前装配魔法","最高城级达到二至五级，依次解锁开战、首次受伤、10 秒、每 8 秒。战前点左边装配，魔法跨战保留，覆盖后旧牌消失。"]
 		if duel:
 			match [chapter,i]:
 				[0,1]: entry=["小图行军与攻城","每轮 4 点。行军 1 点，借道距己城三段以上或补给不通的中立城需 2 点。攻敌城 3 点，攻中立城和末城反攻 2 点。"]
@@ -123,6 +129,7 @@ func build():
 			if duel: taxes()
 			else: lair()
 	var caption=BACK[chapter] if stepped else ACTION[chapter]
+	if modern and chapter==1: caption="回到战前" if stepped else "演示自动施法"
 	if duel and chapter==3: caption="回到两城" if stepped else "再占一城"
 	action(caption,243,624,332,54,flip,TEAL,GOLD).name="TryStep"
 	box(157,729,1122,1,EDGE)
@@ -148,6 +155,16 @@ func march():
 	text_line("2 城    下回合收入 310 金" if stepped else "1 城    本轮收入 230 金",176,547,465,42,21,PAPER,1)
 
 func reserve():
+	if modern:
+		for i in 4:
+			var y=344+i*55
+			var fired=stepped and i<3
+			box(184,y,447,46,TEAL if fired else SEA,GOLD if fired else EDGE)
+			text_line(["二级城","三级城","四级城","五级城"][i],198,y,90,46,17,GOLD)
+			text_line(["开战","首次受伤","第 10 秒","每 8 秒"][i],315,y,116,46,17,ICE,1)
+			text_line(("本战已用" if fired else "距下次 6 秒") if stepped else ["冰雹","荆棘","陨石","落雷"][i],449,y,158,46,17,PAPER,1)
+		text_line("第 10 秒，落雷将在第 16 秒再次触发" if stepped else "示例    /    已拥有五级城",181,574,458,31,17,PAPER,1)
+		return
 	for x in 9:
 		var px=184+x*50
 		var tone=ICE if x<5 else (LIGHT if x==5 else PINK)
