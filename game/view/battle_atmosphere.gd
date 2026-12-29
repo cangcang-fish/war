@@ -22,6 +22,7 @@ var wake={}
 var last=-1
 var running=false
 var fire
+var lights
 var warmth=ShaderMaterial.new()
 
 func _pool(mesh,n,custom=true):
@@ -64,7 +65,14 @@ func setup(view,light):
 	host.build(field)
 	# Low firelight and rising smoke on the camp side of the boundary.
 	fire=_pool(quad,host.beacons.size()*5)
-	var lights=_pool(_beacon_mesh(),host.beacons.size(),false)
+	lights=_pool(_beacon_mesh(),host.beacons.size(),false)
+	_place_beacons()
+
+func set_arena(wide:bool):
+	host.set_arena(wide)
+	_place_beacons()
+
+func _place_beacons():
 	for i in host.beacons.size():
 		var at=host.beacons[i]
 		lights.set_instance_transform(i,Transform3D(Basis(Vector3.RIGHT,-.65),at))

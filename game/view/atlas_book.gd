@@ -236,7 +236,7 @@ func unit_page(u,note):
 		var move=u.active
 		var time={"重":6,"常":5,"龙":7,"冲":4}[move.clock]
 		var area={"扇":"扇形","线":"直线","环":"环形","圆":"圆形","链":"连锁","冲":"冲锋"}[move.shape]
-		info_line(449,move.name,"有效普攻 %d 秒 · %s %s 格 · %s"%[time,area,str(move.length),move.priority])
+		info_line(449,move.name,"有效普攻 %d 秒 · %s %s 格 · %s"%[time,area,move.extent,move.priority])
 		info_line(515,"技能效果",("范围伤害" if move.effect=="无" else "范围伤害并施加"+move.effect)+"，整团共用一次蓄能。",ICE)
 		info_line(590,"军团编制","满编 %d 人 · 相对体高 %.2f · 独立攻击与受伤"%[u.count,u.stature],Color("9ce3bf"))
 		return

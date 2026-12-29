@@ -66,28 +66,29 @@ func _draw_grid():
 		var near_pt=Vector2(extent.x*.5,extent.y)
 		low=field.FLOOR.intersects_ray(cam.project_ray_origin(far_pt),cam.project_ray_normal(far_pt)).z
 		high=field.FLOOR.intersects_ray(cam.project_ray_origin(near_pt),cam.project_ray_normal(near_pt)).z
-	for slot in (48 if field.models.sized else 54):
-		var pos=field._origin(slot)
+	var columns=field.Arena.WIDTH if field.wide else 8
+	for slot in (columns*6 if field.wide else 54):
+		var pos=Vector2(slot%columns,floori(float(slot)/columns)) if field.wide else field._origin(slot)
 		if pos.y>=high or pos.y+1<=low: continue
 		var a=Vector2(pos.x,maxf(pos.y,low))
 		var b=Vector2(pos.x,minf(pos.y+1,high))
 		var points=PackedVector2Array([field.project_ground(a),field.project_ground(a+Vector2.RIGHT),
 			field.project_ground(b+Vector2.RIGHT),field.project_ground(b)])
-		var x = slot%8 if slot < 48 else -1
+		var x=int(pos.x)
 		var wash = Color("00599e10")
 		var line = Color("bfeaff62")
 		if x < 0:
 			wash = Color("0e263f77")
 			line = Color("819ca576")
 		elif x >= 4:
-			wash = Color("160e264d") if x==4 else Color("9c352111")
+			wash = Color("160e264d") if x<(field.Arena.ENEMY if field.wide else 5) else Color("9c352111")
 			line = Color("f0e6b446")
 		draw_colored_polygon(points,wash)
 		points.append(points[0])
 		draw_polyline(points,line,1.08 if x<0 else .88,false)
 		if field.front:
 			var at=points[0].lerp(points[2],.12)
-			var title="备 %d"%(slot-47) if x<0 else char(65+x)+str(1+(slot>>3))
+			var title="备 %d"%(slot-47) if x<0 else char(65+x)+str(1+int(pos.y))
 			if at.y<74 or at.y>770: continue
 			draw_string_outline(get_theme_default_font(),at,title,0,-1,16,4,Color("061329"))
 			draw_string(get_theme_default_font(),at,title,0,-1,16,Color("e5f4ff"))

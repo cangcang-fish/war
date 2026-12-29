@@ -46,7 +46,10 @@ class FlightPose extends Walk:
 		var fired=s.attack>=0 and elapsed+meta.hit<meta.seconds.Attack
 		var winding=not s.moving and s.target>=0 and s.cooldown>=0. and s.cooldown<=meta.hit
 		looping=false
-		if fired or winding:
+		if s.casting or (s.cast_hit>=0 and s.cast_hit>=s.attack and (stamp-s.cast_hit)*dt<.22):
+			clip="Attack"+suffix
+			clip_time=meta.hit*s.cast_phase if s.casting else minf(meta.seconds[clip],meta.hit+(stamp-s.cast_hit)*dt)
+		elif fired or winding:
 			if not fired or launched!=s.attack:
 				heavy=s.u.id=="O94" and s.main_hits%3==2
 				if fired: launched=s.attack
@@ -528,8 +531,13 @@ func pose(s,sim,after=0.0,live_view=false):
 		elif s.target>=0 and s.cooldown>=0 and s.cooldown*speed<=meta.hit and not s.casting and not (s.station and s.station.held):
 			clip="Attack"
 			time=maxf(0.0,meta.hit-s.cooldown*speed)
+		elif s.station and s.station.held and sim.tick>=s.stun_until:
+			# A blocked rank braces with the opening frames of its guard.
+			# Never reach the weapon release or play a phantom impact.
+			clip="Attack"
+			time=meta.hit*(.15+.075*sin(sim.tick*sim.dt*4.6+s.id*2.4))
 	# Only interpolate the brief swing. Never cross the hit marker early.
-	if live_view and clip=="Attack" and not s.casting and meta.has("pins") and used.has(s.id):
+	if live_view and clip=="Attack" and not s.casting and not (s.station and s.station.held) and meta.has("pins") and used.has(s.id):
 		var item=used[s.id]
 		var left=meta.hit-time
 		if left>=0. and left<=.4: windups.append(item)

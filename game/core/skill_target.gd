@@ -74,7 +74,7 @@ static func clearance(b,who,point:Vector2,axis:Vector2,maximum:float)->float:
 	var length=maximum
 	for i in 2:
 		if absf(axis[i])<EPS: continue
-		var bound=(7.92 if i==0 else 5.92) if axis[i]>0. else .08
+		var bound=(b.arena_width-.08 if i==0 else 5.92) if axis[i]>0. else .08
 		length=minf(length,(bound-point[i])/axis[i])
 	for t in b.alive:
 		if t==who or t.airborne or t.hp<=0: continue
@@ -104,7 +104,7 @@ static func _lane(b,a,who,target):
 			a.length=reach
 			return
 	a.shape="扇"
-	a.length=.48
+	a.length=.48*who.u.active.span
 	a.width=80.
 
 static func eligible(b,who,t,a)->bool:

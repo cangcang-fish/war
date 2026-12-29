@@ -6,6 +6,7 @@ const HEIGHT=.10
 const NEAREST=3.05
 const SIN_PITCH=sin(deg_to_rad(PITCH))
 const COS_PITCH=cos(deg_to_rad(PITCH))
+var field_width=8.
 var center=Vector2(4,3)
 var distance=11.
 var zoom=1.
@@ -32,11 +33,12 @@ func wheel(factor:float,point:Vector2):
 	elif zoom>previous:
 		var origin=aim if previous>1. else center
 		var ratio=maxf(frame_distance/zoom,2.18)/maxf(frame_distance/previous,2.18)
-		aim=origin.lerp(point,1.-ratio).clamp(Vector2.ZERO,Vector2(8,6))
+		aim=origin.lerp(point,1.-ratio).clamp(Vector2.ZERO,Vector2(field_width,6))
 	elif zoom<previous:
 		aim=aim.lerp(frame_center,1.-(zoom-1.)/(previous-1.))
 
 func _fit(sim,aspect:float,fov:float):
+	field_width=sim.arena_width
 	# Fit each rank at its own depth. For a point (x, y, z), camera
 	# depth is distance + cos(pitch)*(center.y-z) - sin(pitch)*(y-HEIGHT).
 	# Solve the four frustum inequalities with space above for the clock
@@ -52,7 +54,7 @@ func _fit(sim,aspect:float,fov:float):
 	var top=-INF
 	var bottom=-INF
 	if sim.alive.is_empty():
-		frame_center=Vector2(4.,3.78)
+		frame_center=Vector2(field_width*.5,3.78)
 		frame_distance=11.
 		return
 	for s in sim.alive:

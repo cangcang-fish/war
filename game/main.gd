@@ -393,11 +393,12 @@ func sync_battle_grid():
 func battle_slots():
 	grid_labels=ui.place(Control.new(),0,0,1440,900)
 	grid_labels.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	for col in 8:
+	var red=Board.Arena.ENEMY if b.db.combat_v2 else 5
+	for col in b.arena_width:
 		var p=field.project_ground(Vector2(col+.5,0))
-		var color=ICE if col<4 else (MUTED if col==4 else PINK)
+		var color=ICE if col<4 else (MUTED if col<red else PINK)
 		var tag=ui.art("tag",p.x-25,p.y-33,50,21,INK,grid_labels)
-		ui.text("过渡" if col==4 else char(65+col),0,0,50,21,13,color,1,tag)
+		ui.text("交战区" if col==5 and b.db.combat_v2 else ("过渡" if col==4 and not b.db.combat_v2 else char(65+col)),0,0,50,21,13,color,1,tag)
 	for row in 6:
 		var p=field.project_ground(Vector2(0,row+.5))
 		ui.icon("diamond",p.x,p.y,.95,Color("71b0cc"),grid_labels)
@@ -551,7 +552,7 @@ func remaining_hp(group):
 	return total
 
 func slot_name(k):
-	return "备 %d"%(k-47) if k>=48 else char(65+k%8)+str(1+(k>>3))
+	return "备 %d"%(k-47) if k>=48 else char(65+Board.Arena.column(k,b.db.combat_v2))+str(1+(k>>3))
 
 func update_observation():
 	if field.front and observed<0: return
@@ -718,7 +719,7 @@ func formation_hint(state):
 		if state=="stale": caption="目标已变化"
 		elif hover<0: caption="松手取消"
 		elif b.legal(hover): caption="国王不能备战"
-		elif hover%8==4: caption="过渡列不可放置"
+		elif not b.db.combat_v2 and hover%8==4: caption="过渡列不可放置"
 		else: caption="敌区不可放置"
 		prompt="松手返回"+route
 	else: caption=route+"  已选中"
@@ -756,7 +757,7 @@ func update_drag_hint():
 	var action=""
 	match state:
 		"invalid":
-			if not b.legal(hover): action="过渡列不可部署" if hover%8==4 else "不能在敌区部署"
+			if not b.legal(hover): action="过渡列不可部署" if not b.db.combat_v2 and hover%8==4 else "不能在敌区部署"
 			elif hover>=48: action="备战位已占用"
 			elif g.kind=="king": action="国王位置锁定"
 			else: action="布阵时请先移开原军团"

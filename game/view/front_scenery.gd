@@ -13,6 +13,7 @@ var _fill = DirectionalLight3D.new()
 var _fires: Array[OmniLight3D] = []
 var _energy = PackedFloat32Array()
 var _time = 0.0
+var wide=false
 
 func setup(field):
 	_fill.rotation_degrees = Vector3(-20,155,0)
@@ -168,10 +169,10 @@ func _wind(t:float):
 		var f = fposmod(i*.618+t*(.19+.019*(i%4)),1.0)
 		var drift = f*.54+.095*sin(a+t*2.9)
 		var y = (1.0-f)*(.78+.13*sin(a))+.035
-		var x = -1.75+drift if i%2 else 8.18+drift
+		var x = (-.75 if wide else -1.75)+drift if i%2 else (11.18 if wide else 8.18)+drift
 		var z = fposmod(i*1.69,6.1)+.08*sin(a*2+t*4)
 		if i%3==0:
-			x = fposmod(i*1.86,9.0)-1.05+drift
+			x = fposmod(i*1.86,11. if wide else 9.)-(.05 if wide else 1.05)+drift
 			z = -.45+f*.41
 		var ink = Color("ffc458") if i%2 else Color("d88830")
 		ink.a = sin(PI*f)*.82
@@ -179,7 +180,7 @@ func _wind(t:float):
 	for i in DUST:
 		var a = i*2.399963
 		var f = fposmod(i*.639+t*(.21+.014*(i%5)),1.0)
-		var x = fposmod(i*3.371,10.0)-1.5+f*.56
+		var x = fposmod(i*3.371,12. if wide else 10.)-(.5 if wide else 1.5)+f*.56
 		var z = fposmod(i*1.417,6.1)+.13*sin(a+t)
 		var y = .03+.1*f+.082*(1+sin(a+t*.65))
 		var ink = Color("f4ce91")
@@ -195,5 +196,5 @@ func _wind(t:float):
 			var offset = Vector3(dx,.45*f-.13,.06*cos(j*1.77+f*8.0))
 			var ink = Color("fff0ac").lerp(Color("ff7022"),f)
 			ink.a = sin(PI*f)*.84
-			_mote(LEAVES+DUST+k*EMBERS+j,lamp.position+offset,Vector3(.008,.018,.008),ink,f*.4)
+			_mote(LEAVES+DUST+k*EMBERS+j,lamp.global_position+offset,Vector3(.008,.018,.008),ink,f*.4)
 	_air.visible_instance_count = _air.instance_count

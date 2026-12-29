@@ -76,6 +76,11 @@ class Station:
 	var held=false
 	var blocked_tick=-100
 	var relief_target=-1
+	var opening=-1
+	var opening_until=-1
+	var scan_after=-1
+	var approach_side=0.
+	var side_until=-1
 	var approach_dir=Vector2.ZERO
 	var start_distance=INF
 	var task=Task.NONE
@@ -113,6 +118,7 @@ class Bid:
 		return slot<b.slot
 
 var _diameter:float
+var _edge=7.92
 var _xs:Array[float]=[]
 var _ys:Array[float]=[]
 var _stopped:Array[float]=[]
@@ -167,7 +173,7 @@ func _distance(b,s)->float:
 	return s.pos.distance_to(t.pos)
 
 func _inside(p:Vector2)->bool:
-	return p.x>=.08 and p.x<=7.92 and p.y>=.08 and p.y<=5.92
+	return p.x>=.08 and p.x<=_edge and p.y>=.08 and p.y<=5.92
 
 func _spacing(s,t)->float:
 	# Vector2 uses single precision. Equal-pitch seats remain legal even
@@ -217,7 +223,7 @@ func open_enemy(b,s,preferred:int)->int:
 	# foes that have already stepped, then compare live positions by ID.
 	var extent=Vector2.ONE*(radius+.08)
 	var lo:int=b.cell((origin-extent).max(Vector2.ZERO))
-	var hi:int=b.cell((origin+extent).min(Vector2(8.,6.)))
+	var hi:int=b.cell((origin+extent).min(Vector2(b.arena_width,6.)))
 	var columns:int=hi%b.STRIDE-lo%b.STRIDE+1
 	for row in range(lo,hi+1,b.STRIDE):
 		for x in columns:
@@ -232,6 +238,105 @@ func open_enemy(b,s,preferred:int)->int:
 				best=d
 				result=t.id
 	return result
+
+# Retain the preferred target while in reach. A melee unit in contact
+# should never wait behind a friendly just to pursue a distant priority.
+func contact(b,s)->int:
+	var reach:float=s.reach+EPS
+	var best=reach*reach
+	if s.target>=0 and b.can_strike(s,b.soldiers[s.target]) and s.pos.distance_squared_to(b.soldiers[s.target].pos)<=best:
+		return s.target
+	var pick=-1
+	# The grid describes the start of this step. Include one movement step
+	# on either side, but test the actual live positions for the attack.
+	var extent=Vector2.ONE*(reach+.08)
+	var lo:int=b.cell((s.pos-extent).max(Vector2.ZERO))
+	var hi:int=b.cell((s.pos+extent).min(Vector2(b.arena_width,6.)))
+	var columns:int=hi%b.STRIDE-lo%b.STRIDE+1
+	for row in range(lo,hi+1,b.STRIDE):
+		for x in columns:
+			for t in b.grid[row+x]:
+				if not b.can_strike(s,t): continue
+				var d=s.pos.distance_squared_to(t.pos)
+				if d>best or (d==best and pick>=0 and t.id>=pick): continue
+				pick=t.id
+				best=d
+	return pick
+
+# A blocked file probes nearby exposed enemies on a staggered schedule.
+# The aim point is only a steering hint. Actual landing points still have
+# to win the shared APPROACH auction, and never confer extra reach.
+func find_opening(b,s)->int:
+	var job:Station=s.station
+	if b.tick<job.opening_until and job.opening>=0:
+		var old=b.soldiers[job.opening]
+		if b.can_strike(s,old) and s.pos.distance_squared_to(old.pos)<2.56: return old.id
+	if b.tick<job.scan_after: return -1
+	job.scan_after=b.tick+6+s.id%4
+	job.opening=-1
+	var radius:float=s.reach-.008
+	if radius<_diameter: return -1
+	var best=1.25
+	var extent=Vector2.ONE*(best+radius+.08)
+	var lo:int=b.cell((s.pos-extent).max(Vector2.ZERO))
+	var hi:int=b.cell((s.pos+extent).min(Vector2(b.arena_width,6.)))
+	var columns:int=hi%b.STRIDE-lo%b.STRIDE+1
+	for row in range(lo,hi+1,b.STRIDE):
+		for x in columns:
+			for t in b.grid[row+x]:
+				if not b.can_strike(s,t): continue
+				var d=s.pos.distance_squared_to(t.pos)
+				if d>(best+radius)*(best+radius): continue
+				var radial:Vector2=t.pos.direction_to(s.pos)*radius
+				for turn in [0.,-.94,.94]:
+					var p:Vector2=t.pos+radial.rotated(turn)
+					var cost=s.pos.distance_to(p)+absf(turn)*.045
+					if cost>=best or not _vacant(b,s,p) or not _unclaimed(b,s,p): continue
+					var offset:Vector2=p-s.pos
+					if not step_clear(b,s,s.pos+offset.limit_length(.15)): cost+=.28
+					if cost>=best: continue
+					best=cost
+					job.opening=t.id
+					var side=s.facing.cross(offset)
+					if absf(side)>.05:
+						job.approach_side=signf(side)
+						job.side_until=b.tick+9
+	if job.opening>=0: job.opening_until=b.tick+9
+	return job.opening
+
+# Slide out of a queue along a consistent shoulder. Check the live step
+# first and prefer a direction that also has room to continue. Keep the
+# collision radius and other soldiers' reserved contact points intact.
+func sidestep(b,s,stride:float)->Vector2:
+	var job:Station=s.station
+	job.blocked_tick=b.tick
+	if job.task!=Task.NONE: release(s,b.tick,&"blocked")
+	if stride<=EPS: return s.pos
+	var side=job.approach_side
+	if b.tick>=job.side_until or side==0.:
+		var local=0.
+		for bucket in b.vicinity[b.cell(s.pos)]:
+			for t in bucket:
+				if s==t or s.airborne!=t.airborne: continue
+				var delta:Vector2=t.pos-s.pos
+				if delta.dot(s.facing)<-.08: continue
+				local+=s.facing.cross(delta)
+		side=-signf(local) if absf(local)>.015 else (1. if s.id%2==0 else -1.)
+	var fallback=s.pos
+	for angle in [.68,1.12,PI*.5,1.93,-.68,-1.12,-PI*.5,-1.93]:
+		var dir:Vector2=s.facing.rotated(angle*side)
+		var p:Vector2=s.pos+dir*stride
+		if not step_clear(b,s,p,true): continue
+		if fallback==s.pos: fallback=p
+		if not step_clear(b,s,s.pos+dir*maxf(stride,.12),true): continue
+		fallback=p
+		break
+	if fallback!=s.pos:
+		var chosen=signf(s.facing.cross(fallback-s.pos))
+		if b.tick>=job.side_until or chosen!=job.approach_side:
+			job.approach_side=chosen
+			job.side_until=b.tick+10
+	return fallback
 
 func _path_clear(b,s,p:Vector2,dist:float)->bool:
 	var step=minf(b.effective_speed(s,dist)*b.dt,dist-s.reach)
@@ -421,6 +526,7 @@ func _approach(b):
 
 func plan(b):
 	_diameter=b.db.rules.diameter
+	_edge=b.arena_width-.08
 	if _reserved.is_empty():
 		for i in b.grid.size(): _reserved.append([])
 	for k in _touched: _reserved[k].clear()

@@ -3,7 +3,7 @@ extends Control
 const Art=preload("regalia.gd")
 var enemy=Vector2.INF
 const GROUND=Plane(Vector3.UP,0)
-const EXTENT=Vector2(8,6)
+var extent=Vector2(8,6)
 const SIDES=[Color("80dafa"),Color("ff9679")]
 const CORNERS=Color("ffe5a7")
 var _dots=[PackedVector2Array(),PackedVector2Array()]
@@ -14,8 +14,9 @@ func _init():
 	size=Vector2(230,149)
 
 func sync(field,sim):
+	extent.x=sim.arena_width
 	var inner=Rect2(Vector2(6,6),size-Vector2(12,12))
-	var scale_xz=inner.size/EXTENT
+	var scale_xz=inner.size/extent
 	for dots in _dots: dots.clear()
 	enemy=Vector2.INF
 	for s in sim.alive:
@@ -35,7 +36,7 @@ func sync(field,sim):
 			var ground=GROUND.intersects_ray(camera.project_ray_origin(px),camera.project_ray_normal(px))
 			if ground!=null: hull.append(Vector2(ground.x,ground.z))
 		if hull.size()==4:
-			var border=PackedVector2Array([Vector2.ZERO,Vector2(8,0),EXTENT,Vector2(0,6)])
+			var border=PackedVector2Array([Vector2.ZERO,Vector2(extent.x,0),extent,Vector2(0,6)])
 			var pieces=Geometry2D.intersect_polygons(hull,border)
 			if not pieces.is_empty():
 				for p in pieces[0]: _footprint.append(inner.position+p*scale_xz)
@@ -44,8 +45,8 @@ func sync(field,sim):
 func _draw():
 	Art.plate(self,Rect2(Vector2.ONE,size-Vector2.ONE*2),Color("0b172bf7"),Color("0a1324f5"),Color("cea45d"),7,1.6)
 	var r=Rect2(Vector2(6,6),size-Vector2(12,12))
-	for x in 9:
-		var start=r.position+Vector2(r.size.x*x/8.0,0)
+	for x in int(extent.x)+1:
+		var start=r.position+Vector2(r.size.x*x/extent.x,0)
 		draw_line(start,start+Vector2(0,r.size.y),Color("91b4d82f"),1)
 	for z in 7:
 		var start=r.position+Vector2(0,r.size.y*z/6.0)
@@ -55,7 +56,7 @@ func _draw():
 	for team in 2:
 		for p in _dots[team]: draw_circle(p,radius,SIDES[team],true,-1,true)
 	if enemy!=Vector2.INF:
-		var p=r.position+enemy*r.size/EXTENT
+		var p=r.position+enemy*r.size/extent
 		draw_circle(p,5.,Color("311424"))
 		draw_circle(p,3.,Art.SUN)
 	if _footprint.size()<3: return

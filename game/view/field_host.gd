@@ -10,6 +10,8 @@ const LIMIT=24
 var timers=[]
 var materials={}
 var beacons=[]
+var mounts=[]
+var posts=[]
 var tents=Node3D.new()
 var carriers={}
 var lowering={}
@@ -49,12 +51,16 @@ func _place(key,side,at,turn):
 	var parent=tents if key.begins_with("C") else self
 	parent.add_child(node)
 	node.transform=Transform3D(Basis(Vector3.UP,turn),at)
+	var shift=3.*side if parent==tents else 1.5
+	posts.append([node,at.x,shift])
 	var points=PINS[key]
 	for name in points:
 		var mount=node.transform*points[name]
-		if name.begins_with("fire"): beacons.append(mount)
+		if name.begins_with("fire"):
+			beacons.append(mount)
+			mounts.append([mount.x,shift])
 		if name=="banner" and key in ["W05","W06","C06"]:
-			battlements.append({point=mount,team=side,flag=null})
+			battlements.append({point=mount,team=side,flag=null,x=mount.x,shift=shift})
 	return node
 
 func build(view):
@@ -84,6 +90,13 @@ func build(view):
 		for unit in [["C06",.405,.285],["C02",.49,1.017],["C03",.663,1.975],
 				["C04",.665,3.035],["C01",.554,4.01],["C05",.63,5.]]:
 			_place(unit[0],team,Vector3(edge-face*unit[1],.0,unit[2]),face*1.05)
+
+func set_arena(wide:bool):
+	reset()
+	for item in posts: item[0].position.x=item[1]+(item[2] if wide else 0.)
+	for b in battlements: b.point.x=b.x+(b.shift if wide else 0.)
+	for i in beacons.size():
+		beacons[i].x=mounts[i][0]+(mounts[i][1] if wide else 0.)
 
 func _flag(race,level,team):
 	var code="F_"+race+str(level)
