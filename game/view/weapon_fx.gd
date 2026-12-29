@@ -78,7 +78,7 @@ func sync(board):
 				if not victim.airborne and victim.hp>0 and field.models.used.has(victim.id):
 					e.at=field.models.socket(victim)+field.world(e.point-field.models.displayed(victim),0.)
 		if code=="H11":
-			if age<.11: _lamp(e.at,HONEY,.85*(1.-age/.11))
+			if age<.11: _lamp(e.at,HONEY,.64*(1.-age/.11))
 			continue
 		if age<.21:
 			var power=2.55*(1.-age/.21)
@@ -186,15 +186,10 @@ func _crystal(p,d,r,a):
 func _ice_hit(p,t,seed_id,a,split):
 	var f=clampf(t/.34,0.,1.)
 	var rise=smoothstep(.0,.21,f)*(1.-smoothstep(.52,1.,f))
-	_glow(p,23.*k,Color("55bbff"),a*(1.-f))
 	if rise<.02: return
 	for j in (3 if split and not host.busy else 2):
 		var d=Vector2.UP.rotated((j-.72)*.8+sin(seed_id)*.29)
 		_crystal(p+d*(4.+f*12.)*k,d,(6.+j*3.)*k*rise,a)
-	for i in (3 if host.busy else 7):
-		var d=Vector2.from_angle(i*2.4+seed_id)
-		var x=p+d*k*sqrt(f)*(10.+i*3.)
-		draw_line(x,x+d*3.*k,Color(ICE,a*rise),k,true)
 
 func _smoke(p,axis,f,a):
 	for i in (3 if host.busy else 6):
@@ -240,19 +235,10 @@ func _round(shot,goal,f,a):
 func _impact_round(e,p,t,a):
 	var f=clampf(t/.4,0.,1.)
 	_smoke(p,Vector2.UP,f,a)
-	_glow(p,42.*k,FIRE,a*(1.-f))
-	_glow(p,16.*k,HONEY,a*(1.-smoothstep(.04,.32,f)))
-	for q in e.extra_at: _glow(host._px(q),14.*k,FIRE,a*(1.-f))
-
-func _sword_hit(age,p,a):
-	var t=age/.12
-	if t>=1.: return
-	var power=(1.-t)*a
-	_glow(p,10.*k,HONEY,.83*power)
+	_glow(p,31.*k,FIRE,a*.54*(1.-f))
 
 func _hit(e,age,p,a):
 	if e.weapon=="H11":
-		_sword_hit(age,p,a)
 		return
 	if e.weapon=="H84":
 		_impact_round(e,p,age,a)
@@ -265,29 +251,19 @@ func _hit(e,age,p,a):
 			_ice_hit(end,age,e.target,a*.74,false)
 		return
 	if e.weapon=="O15":
-		var pulse=maxf(1.-age/.14,.8*(1.-absf(age-.159)/.059))
+		var pulse=1.-smoothstep(.0,.146,age)
 		if pulse<=0.: return
-		var seed_id=e.actor+(17 if age>.123 else 1)
-		_bolt(host._px(e.source),p,seed_id,pulse*a,true)
-		for end in e.extra_at:
-			var q=host._px(end)
-			_bolt(p,q,seed_id+3,pulse*a*.8,false)
-			_glow(q,13.*k,STORM,a*pulse)
-		_glow(p,23.*k,ICE,pulse*a)
+		var start=host._px(e.source)
+		_bolt(p.move_toward(start,16.*k),p,e.actor,pulse*a,false)
+		for end in e.extra_at: _bolt(p,host._px(end),e.actor+3,pulse*a*.8,false)
 	elif e.weapon=="U84":
-		var victim=sim.soldiers[e.target]
-		var center=field.models.socket(victim) if victim.hp>0 and field.models.used.has(victim.id) else e.at
-		var caster=sim.soldiers[e.actor]
-		var lamp=field.models.socket(caster,true) if caster.hp>0 and field.models.used.has(caster.id) else e.source
+		var center=e.at
+		var lamp=e.source
 		_threads(host._px(lamp),host._px(center),age,1.,a*(1.-smoothstep(.20,.39,age)),e.actor)
 		_coil(e,center,age,a)
 		return
 	elif e.has("ground"):
 		_glow(host._px(e.ground),23.*k,FIRE,a*.68)
-	var color=HONEY if e.weapon=="O84" else ICE
-	var f=age/.24
-	if f>=1.: return
-	_glow(p,13*k,color,a*(1.-f))
 
 func _draw():
 	if not sim or not field.show_effects or not host.visible: return
@@ -353,7 +329,7 @@ func _draw():
 			_glow(front,15.*k,ICE,.72*a)
 			_crystal(front,d,10.*k,a)
 		elif shot.code=="O15":
-			_bolt(p,front,id+floori(tick*.5),a*.86,false)
+			_bolt(front.move_toward(p,21.*k),front,id+floori(tick*.5),a*.86,false)
 			_glow(front,9.*k,ICE,a)
 		else: _threads(p,q,(tick-shot.due)*sim.dt,f,a,id)
 	for e in contacts:

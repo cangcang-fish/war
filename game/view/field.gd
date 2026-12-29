@@ -40,6 +40,7 @@ var director = preload("front_camera.gd").new()
 var scenery = preload("front_scenery.gd").new()
 var atmosphere=preload("battle_atmosphere.gd").new()
 var front_fx = preload("front_effects.gd").new()
+var health_bars=preload("soldier_health.gd").new()
 var battle_fx=preload("overview_fx.gd").new()
 var aftermath=preload("aftermath.gd").new()
 var road_surface:Texture2D
@@ -118,6 +119,8 @@ func _ready():
 	add_child(image)
 	battle_fx.field=self
 	add_child(battle_fx)
+	health_bars.field=self
+	add_child(health_bars)
 	overlay = preload("deploy_grid.gd").new()
 	overlay.field = self
 	add_child(overlay)
@@ -133,6 +136,7 @@ func _sync_visibility():
 	front_fx.visible = overlay.visible
 	grid_lines.visible = overlay.visible and overlay.show_grid and not front
 	if not overlay.visible:
+		health_bars.clear()
 		atmosphere.stop()
 		battle_fx.reset()
 		front_fx.clear()
@@ -205,6 +209,7 @@ func follow(sim,delta):
 	if not front or gallery or sim.winner>=0: return
 	if watch_mode==0: lens.apply(camera,sim,delta)
 	elif not sim.paused: director.update(camera,sim,watch_mode,delta)
+	health_bars.present(sim,battle_fx.fraction)
 	if battle_fx.visible and not sim.paused: battle_fx.redraw()
 	if overlay.show_grid or not overlay.arcs.is_empty(): overlay.queue_redraw()
 
@@ -433,17 +438,6 @@ func ramparts():
 func world(p,h):
 	return Vector3(p.x,h,p.y)
 
-func show_vitals(s,tracked):
-	var height=.28 if s.group.get("kind")=="king" else .22
-	if s.airborne: height=models.flight_height(s)+.15
-	var fraction=clampf(s.hp/s.max_hp,0.,1.)
-	var color=BLUE if s.team==0 else RED
-	if fraction<.25: color=Color("ffc05a")
-	if tracked: color=GOLD
-	var loc=world(s.pos,height)
-	box("units",loc,Vector3(.165,.015,.033),Color("132433"))
-	box("units",loc+Vector3((fraction-1.)*.074,.009,0),Vector3(.148*fraction,.013,.019),color)
-
 func flight(shot,sim):
 	var caster=sim.soldiers[shot.a]
 	var target=sim.soldiers[shot.b].pos
@@ -487,6 +481,7 @@ func ox_strike(s,sim,after):
 	if show_effects: ox_wave.impact(hit.center,age,OX_RADIUS,s.id)
 
 func sync(sim,after=0.0):
+	if health_bars.sample_tick>=0 and (gallery or not sim.running or sim.winner>=0): health_bars.clear()
 	models.set_roster(sim.db)
 	preview.set_roster(sim.db)
 	models.begin_sample(sim.alive.size())
@@ -529,7 +524,6 @@ func sync(sim,after=0.0):
 		if s.hp<=0 and not gallery: aftermath.death(s,sim,models,detailed)
 		var c = BLUE if s.team==0 else RED
 		var tracked=highlight>=0 and s.group.get("id")==highlight
-		if not front and s.hp>0 and tracked: show_vitals(s,true)
 		if not front and not sim.running and s.hp>0 and s.group.has("id") and not banners.has(s.group.id):
 			banners[s.group.id]=true
 			var anchor=world(s.pos,.215)
@@ -566,6 +560,7 @@ func sync(sim,after=0.0):
 		box("units",world(s.pos+s.facing*.077,y+.02),Vector3(0.06,0.065,0.04),Color("ffdf8b"),atan2(s.facing.x,s.facing.y))
 	if not gallery: aftermath.finish_frame(sim,after,overlay.show_grid or sim.dragging)
 	scenery.sync(self,sim,after)
+	if sim.running and not gallery and sim.winner<0: health_bars.sample(sim)
 	if overview_fx:
 		battle_fx.sync(sim,after)
 		atmosphere.sync(sim,battle_fx)

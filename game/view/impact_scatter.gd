@@ -1,13 +1,12 @@
 extends Node3D
 
 # Read-only consumer of the same contact snapshots as the weapon/skill layers.
-# Two circular buffers, no nodes or tweens per hit. One draw per material.
+# Three circular buffers, no nodes or tweens per hit. One draw per material.
 const ScatterShader=preload("impact_scatter.gdshader")
 const Skills=preload("skill_bursts.gd")
 const Elements=preload("element_fx.gd")
-const Arrows=preload("arrow_volley.gd")
-enum {STEEL, AXE, WOOD, EMBER, FROST, VOLT, BLOOD, LEAF, SOUL}
-# Hot streak, facet, number of streaks, number of flakes, speed.
+const Style=preload("strike_style.gd")
+const Contact=preload("contact_glint.gdshader")
 const SURFACES=[
 	[Color("ffb841"),Color("bc8961"),10,4,1.38],
 	[Color("ff9228"),Color("b47643"),24,8,1.89],
@@ -17,12 +16,17 @@ const SURFACES=[
 	[Color("aa9aff"),Color("869beb"),13,3,2.08],
 	[Color("ee3151"),Color("961637"),6,6,1.34],
 	[Color("83d949"),Color("679f38"),5,5,1.26],
-	[Color("42ebca"),Color("3ba9af"),7,4,1.46]]
-const CARDS={"M01":EMBER,"M02":FROST,"M03":VOLT,"M04":VOLT,"M05":LEAF,
-	"M06":EMBER,"M07":VOLT,"M08":EMBER,"M09":BLOOD,"M10":SOUL}
+	[Color("42ebca"),Color("3ba9af"),8,4,1.46],
+	[Color("ffad51"),Color("976249"),7,9,1.72],
+	[Color("fbd9a2"),Color("c4a789"),5,7,1.53],
+	[Color("79e8ff"),Color("3fbbf9"),6,8,1.55]]
+const CARDS={"M01":Style.EMBER,"M02":Style.FROST,"M03":Style.VOLT,"M04":Style.VOLT,"M05":Style.LEAF,
+	"M06":Style.EMBER,"M07":Style.VOLT,"M08":Style.EMBER,"M09":Style.BLOOD,"M10":Style.SOUL}
 var batches=[]
 var spots={}
+var impulses={}
 var models
+var field
 
 class Batch:
 	var mesh=MultiMesh.new()
@@ -43,19 +47,22 @@ class Batch:
 		end_time=-1.
 		mesh.visible_instance_count=0
 
-func setup(roster):
-	models=roster
-	for solid in [false,true]:
+func setup(view):
+	field=view
+	models=view.models
+	for index in 3:
+		var solid=index==1
 		var batch=Batch.new()
 		batches.append(batch)
-		batch.surface.shader=ScatterShader
-		batch.surface.set_shader_parameter("solid",solid)
+		batch.surface.shader=Contact if index==2 else ScatterShader
+		if index!=2: batch.surface.set_shader_parameter("solid",solid)
+		else: batch.surface.render_priority=1
 		var mm=batch.mesh
 		mm.transform_format=MultiMesh.TRANSFORM_3D
 		mm.use_colors=true
 		mm.use_custom_data=true
 		mm.mesh=_flake() if solid else QuadMesh.new()
-		mm.instance_count=768 if solid else 1536
+		mm.instance_count=[1536,768,512][index]
 		batch.reset()
 		var node=MultiMeshInstance3D.new()
 		node.multimesh=mm
@@ -77,10 +84,34 @@ func _flake():
 	return tool.commit()
 
 func clear():
+	impulses.clear()
+	if models: models.return_to_pose()
 	for batch in batches: batch.reset()
 	spots.clear()
 
+func _recoil(victim,axis:Vector2,t:float,force:float):
+	if victim.hp<=0 or victim.airborne or axis.length_squared()<.0001: return
+	var id=victim.id
+	var old=impulses.get(id)
+	# Several simultaneous blows should read as one reaction, never stack.
+	if old and absf(t-old.start)<.085 and old.force>=force: return
+	var tilt=Vector3(axis.y,0.,-axis.x).normalized()
+	var size=maxf(1.,victim.u.get("stature",1.))
+	impulses[id]={start=t,axis=tilt,force=force,angle=minf(.164,force*.087/size)}
+
 func present(seconds:float,distance:float):
+	if not impulses.is_empty():
+		models.return_to_pose()
+		for id in impulses.keys():
+			var hit=impulses[id]
+			var age=seconds-hit.start
+			if age>=.228:
+				impulses.erase(id)
+				continue
+			if age<0.: continue
+			var bend=smoothstep(0.,.045,age)*(1.-smoothstep(.05,.166,age))
+			var recover=.16*sin(PI*clampf((age-.145)/.083,0.,1.))
+			models.absorb(id,hit.axis,hit.angle*(bend-recover))
 	for batch in batches:
 		if batch.end_time<0.: continue
 		if seconds>=batch.end_time:
@@ -89,62 +120,74 @@ func present(seconds:float,distance:float):
 		batch.surface.set_shader_parameter("seconds",seconds)
 		batch.surface.set_shader_parameter("pixel_scale",clampf(distance/7.8,.78,1.65))
 
-func _kind(route:String,skill:bool)->int:
-	if route in Skills.CRYSTAL: return FROST
-	if route in ["O8","H8"]: return AXE
-	if not skill and route in Arrows.ROUTES: return WOOD
-	if route in ["N11","HA","O9","N08"]: return EMBER
-	if route in ["O1","N10"]: return VOLT
-	if route=="U8" and not skill: return SOUL
-	if skill:
-		var c=Skills.PALETTE.get(route,Skills.GOLD)
-		if c==Skills.BLOOD: return BLOOD
-		if c==Skills.MOON: return SOUL
-		if c==Skills.FIRE: return EMBER
-		if c==Skills.STORM: return VOLT
-		if c==Skills.FROST: return FROST
-		if route in ["E5","E8","H5","N03"]: return LEAF
-	return STEEL
-
-func _spray(at:Vector3,axis:Vector2,t:float,seed_id:int,kind:int,strength:float,density:float):
-	# Nearby impacts still get their own contact, but share the detail budget.
-	var tile=Vector2i(floori(at.x*3.5),floori(at.z*3.5))
-	var n=spots.get(tile,0)
-	spots[tile]=n+1
+# Project only at emission, for local budgeting. Movement stays in world space.
+func _spray(at:Vector3,axis:Vector2,t:float,seed_id:int,kind:int,strength:float,density:float,skill=false,card=false):
+	var p=field.camera.unproject_position(at)*field.image.size/Vector2(field.stage.size)
+	var cell=Vector2i(floori(p.x/91.),floori(p.y/68.))
+	var load_count:int=spots.get(cell,0)
+	spots[cell]=load_count+1
 	var profile=SURFACES[kind]
-	var amount=density*strength/(1.+n*.84)
-	var heading=axis.angle()
+	var heavy=strength>=1.2 or kind==Style.AXE or skill
+	var amount=density*strength/(1.+load_count*(.71 if heavy else 1.15))
+	var heading=axis.angle() if axis.length_squared()>.0001 else seed_id*2.4
 	var salt=seed_id*1.317+t*31.7
-	# The shader builds vertices in world space. Use the diagonal for gravity,
-	# glow lifetime and streak length without a material switch per surface.
-	var gravity=.44 if kind==EMBER else (1.18 if kind in [WOOD,BLOOD] else 1.)
-	var lifetime=.62 if kind in [WOOD,VOLT] else (1.37 if kind==EMBER else 1.)
-	var stretch=1.49 if kind in [AXE,VOLT] else (.58 if kind in [WOOD,BLOOD] else 1.)
-	var contact=Transform3D(Basis.from_scale(Vector3(gravity,lifetime,stretch)),at)
+	var dir=Vector3(cos(heading),0.,sin(heading))
+	if not card:
+		var diameter=(.054 if heavy else .034)*strength
+		var time=.135 if heavy else .088
+		var glow=1./(1.+load_count*.48)
+		if kind==Style.WOOD:
+			diameter*=.69
+			glow*=.7
+		var core=Transform3D(Basis.from_scale(Vector3(diameter,time,1.)),at)
+		batches[2].emit(core,t,dir,Color(profile[0],glow))
+	# Keep pinpoints for all hits, drop secondary fragments first.
+	if load_count>=(6 if heavy else 4): return
+	var gravity=.42 if kind==Style.EMBER else (1.24 if kind in [Style.WOOD,Style.STONE,Style.BLOOD] else 1.)
+	var lifetime=.63 if kind in [Style.WOOD,Style.VOLT] else (1.34 if kind==Style.EMBER else 1.)
+	var streak=1.45 if kind in [Style.AXE,Style.VOLT] else (.52 if kind in [Style.WOOD,Style.BLOOD,Style.TIDE] else 1.)
+	var aspect=1.0
+	match kind:
+		Style.WOOD: aspect=1.96
+		Style.BONE: aspect=1.48
+		Style.FROST: aspect=1.31
+		Style.STONE: aspect=.54
+		Style.TIDE,Style.BLOOD: aspect=.66
+	var value=sqrt(strength)
 	for pool in 2:
+		# The mesh is transformed in the shader. The three positive diagonal
+		# entries carry gravity, lifetime and a streak/fragment aspect ratio.
+		var props=Vector3(gravity,lifetime,streak) if pool==0 else Vector3(gravity,1.,aspect)
+		var contact=Transform3D(Basis.from_scale(props),at)
 		var count=maxi(1,roundi(profile[pool+2]*amount))
 		var tone:Color=profile[pool]
 		for i in count:
 			var j=i+pool*19
 			var r=_noise(salt+j*7.39)
 			var u=_noise(salt+j*3.67+.421)
-			# Broad sheet in the direction of travel, a smaller reflected
-			# spray from the face of the shield, and a few low skimming chips.
-			var angle=heading+(u-.5)*(1.72 if kind==WOOD else 2.52)
-			if j%4==1: angle+=PI
-			var speed=profile[4]*(.47+r*.73)*sqrt(strength)
-			if pool==1: speed*=.74
-			var up=_noise(salt+j*11.21+2.)*1.59-.24
-			if kind==EMBER: up+=.33
-			if kind==WOOD: up*=.68
-			var v=Vector3(cos(angle)*speed,up*sqrt(strength),sin(angle)*speed)
-			var size=clampf((.52+.47*u)*sqrt(strength),.28,1.)
-			if pool==0 and kind==WOOD: size*=.65
-			if kind==FROST and pool==1: size=minf(1.,size*1.28)
-			var tint=tone.lerp(Color("ffdf79") if kind in [STEEL,AXE,EMBER] else Color.WHITE,.38*r if pool==0 else .14*r)
-			if pool==1 and j%3==0: tint=tone.darkened(.45)
-			# A denser secondary shower follows the initial cutting edge.
-			var lag=.036+.035*u if kind in [AXE,EMBER] and j%3==0 else .014*u
+			# Fast cutting sheet, reflected jet, then a low shower of chips.
+			var reflected=j%4==1
+			var skim=j%5==3
+			var aperture=.89 if kind in [Style.WOOD,Style.BONE,Style.VOLT] else (2.72 if kind in [Style.STONE,Style.EMBER,Style.TIDE] else 1.72)
+			var angle=heading+(u-.5)*aperture
+			if reflected: angle+=PI+.45*sin(salt)
+			if skim: angle+=.57 if r>.5 else -.57
+			var speed=profile[4]*(.44+.79*r)*value
+			if pool==1: speed*=.71
+			var up=_noise(salt+j*11.21+2.)*1.48-.18
+			if kind==Style.EMBER: up+=.46
+			if kind in [Style.WOOD,Style.STONE]: up*=.72
+			if reflected: up+=.34
+			if skim: up=-.18-.45*u
+			var v=Vector3(cos(angle)*speed,up*value,sin(angle)*speed)
+			var size=clampf((.52+.46*u)*value,.28,1.)
+			if pool==0 and kind in [Style.WOOD,Style.BLOOD]: size*=.65
+			if pool==1 and kind in [Style.FROST,Style.STONE]: size=minf(1.,size*1.28)
+			var hot=Color("ffdf79") if kind in [Style.STEEL,Style.AXE,Style.EMBER,Style.STONE] else Color("c9f8ff")
+			var tint=tone.lerp(hot,.43*r if pool==0 else .11*r)
+			if pool==1 and j%3==0: tint=tone.darkened(.48)
+			var lag=.011*u if pool==0 else .018+.023*u
+			if heavy and j%3==2: lag+=.032+.027*r
 			batches[pool].emit(contact,t+lag,v,Color(tint,size))
 
 func _noise(x:float)->float:
@@ -157,9 +200,12 @@ func collect(sim,fx,last:int,busy:bool):
 	for i in range(fx.events.size()-1,-1,-1):
 		var e=fx.events[i]
 		if e.tick<=last or sim.tick-e.tick>3: break
-		var kind=_kind(e.route,false)
-		var strength=1.23 if e.route in ["H2","E2"] and e.sequence==1 else 1.
+		var unit=sim.soldiers[e.actor].u
+		var kind=Style.STYLES[e.route][0]
+		var strength=Style.weight(unit)
 		var seed_id=e.sequence*23+e.actor
+		if Style.heavy(unit.route) or Style.tier(unit)>=4:
+			_recoil(sim.soldiers[e.target],e.dir,e.tick*sim.dt,strength)
 		_spray(e.at,e.dir,e.tick*sim.dt,seed_id,kind,strength,density)
 		for j in e.extra_at.size():
 			_spray(e.extra_at[j],e.point.direction_to(e.extra[j]),e.tick*sim.dt,seed_id+j+1,kind,.84,density*.64)
@@ -168,13 +214,16 @@ func collect(sim,fx,last:int,busy:bool):
 			var e=sim.waves.releases[i]
 			if e.tick<=last or sim.tick-e.tick>3: break
 			var unit=sim.soldiers[e.leader].u
-			var kind=_kind(unit.route,true)
+			var kind=Style.STYLES[unit.route][1]
 			for j in e.positions.size():
 				var base=e.positions[j]
 				var prev=e.positions[j-1] if j>0 and e.shape=="链" else e.source
 				var h=Skills.contact_height(models,sim.soldiers[e.ids[j]],e.heights[j])
 				var t=e.tick*sim.dt+Skills.hit_delay(unit.route,e.shape,j)
-				_spray(Vector3(base.x,h,base.y),prev.direction_to(base),t,e.leader*53+j,kind,unit.active.visual,density*.9)
+				var axis=prev.direction_to(base)
+				if axis.is_zero_approx(): axis=e.axis
+				_recoil(sim.soldiers[e.ids[j]],axis,t,unit.active.visual)
+				_spray(Vector3(base.x,h,base.y),axis,t,e.leader*53+j,kind,unit.active.visual,density*(.96 if j==0 else .66),true)
 	for i in range(sim.magic.events.size()-1,-1,-1):
 		var e=sim.magic.events[i]
 		if e.tick<=last or sim.tick-e.tick>3: break
@@ -186,7 +235,7 @@ func collect(sim,fx,last:int,busy:bool):
 			var dir=prev.direction_to(base)
 			if dir.is_zero_approx(): dir=Vector2.from_angle(j*2.4+e.tick)
 			var t=e.tick*sim.dt+Elements.impact_delay(e,j)*Elements.DURATION
-			_spray(Vector3(base.x,h,base.y),dir,t,e.tick+j,CARDS[e.code],1.18,density)
+			_spray(Vector3(base.x,h,base.y),dir,t,e.tick+j,CARDS[e.code],1.18,density,false,true)
 	for batch in batches:
 		if batch.mesh.visible_instance_count!=batch.used:
 			batch.mesh.visible_instance_count=batch.used

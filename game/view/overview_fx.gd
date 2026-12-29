@@ -1,6 +1,7 @@
 extends Control
 
 # Only value snapshots enter this renderer. The simulation owns every target.
+const Style=preload("strike_style.gd")
 const WARM=Color("ffae3f")
 const AXE=Color("ff681b")
 const ICE=Color("41cdff")
@@ -115,12 +116,10 @@ func sync(board,after):
 					if sk:
 						e.space=sk.global_transform
 						e.space.origin+=field.world(e.origin-a.pos,0)
-			elif e.route=="O1" and a.u.id!="O15":
-				e.origin=field.world(e.origin,.16).lerp(e.at,.055)
 		if e.has("ground"):
 			var age=(sim.tick-e.tick)*sim.dt+after
 			var key=(e.point*2.4).floor()
-			if age>=.045 and not waves.has(key):
+			if age>=.098 and not waves.has(key):
 				field.ox_wave.impact(e.ground,age,field.OX_RADIUS,e.actor,false)
 				waves[key]=true
 	weapons.sync(board)
@@ -170,13 +169,6 @@ func _px(p):
 func _glow(p,r,c,gain):
 	draw_texture_rect(halo,Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2),false,Color(c,clampf(gain,0,1)))
 
-func _spark(p,c,t,scale,gain):
-	if t>=1.: return
-	var k=scale*unit_px
-	var f=(1.-t)*gain
-	_glow(p,12.*k,c,f*.79)
-	_glow(p,3.*k,c.lerp(HOT,.37),f)
-
 func _beam(a,b,c,width,gain):
 	if a.distance_squared_to(b)<.1: return
 	draw_line(a,b,Color(c,.09*gain),width*4,true)
@@ -193,7 +185,7 @@ func _bolt(a,b,seed_id,gain,scale):
 		var drift=sin(j*j*1.73+seed_id*3.19)*4.1+sin(j*.52)*2.25
 		var k=p+side*drift*scale
 		path.append(k)
-		if j%8==3:
+		if j%8==3 and n>14:
 			var mid=k+side*drift*1.55
 			draw_polyline([k,mid,mid+(b-a).normalized()*6+side*drift],Color(VOLT,gain*.7),1.2,true)
 	path.append(b)
@@ -231,7 +223,10 @@ func _trace(actor,item,stamp,phase,gain):
 	var path=rig.paths[item.code]
 	if path.is_empty(): return
 	var route=actor.u.route
-	var heavy=route=="O8"
+	var heavy=Style.heavy(route)
+	var weight=Style.weight(actor.u)
+	var elite=Style.tier(actor.u)>=4
+	var edge:Color=Style.STYLES[route][3]
 	var space=stamp.get("space",sk.global_transform)
 	var end=clampi(roundi(phase*rig.SAMPLES),1,rig.SAMPLES)
 	var head=_px(space*path[end]) if stamp.is_empty() else _px(stamp.at)
@@ -247,9 +242,13 @@ func _trace(actor,item,stamp,phase,gain):
 		if bone<0: return
 		if not stamp.has("grip"): stamp.grip=space*sk.get_bone_global_pose(bone).origin
 		var start=_px(stamp.grip)
-		var tip=head
-		_beam(start.lerp(tip,.13),tip,HOT,1.1*unit_px,gain)
-		_glow(tip,5*unit_px,WARM,gain)
+		var d=start.direction_to(head)
+		var length=minf(start.distance_to(head),unit_px*weight*24.)
+		_beam(head-d*length,head,edge,1.1*unit_px*weight,gain)
+		if elite:
+			for side in [-1.,1.]:
+				draw_line(head-d*length+d.orthogonal()*3.*side*unit_px,head,Color(edge,.66*gain),unit_px,true)
+		if stamp.is_empty(): _glow(head,5*unit_px,edge,gain)
 		return
 	if heavy and phase<.55:
 		_glow(head,9*unit_px,WARM,gain)
@@ -277,9 +276,9 @@ func _trace(actor,item,stamp,phase,gain):
 	if steel:
 		gain*=.62
 	elif route=="H1": handle.y-=minf(distance*.32,16.*unit_px)
-	if item.code=="O84": gain*=.66
-	var color=AXE if heavy else (Color("ffd382") if steel else WARM)
-	var width=(8. if heavy else (2.55 if steel else 3.4))*maxf(unit_px,5./field.lens.distance)
+	if item.code=="O84": gain*=.89
+	var color=edge
+	var width=(6.8 if heavy else (3.1 if steel else 3.6))*weight*maxf(unit_px,5./field.lens.distance)
 	var line=PackedVector2Array()
 	var rim=PackedVector2Array()
 	var outer=PackedColorArray()
@@ -296,16 +295,21 @@ func _trace(actor,item,stamp,phase,gain):
 		rim.append(p+side)
 		outer.append(Color(color,.14*alpha))
 		core.append(Color(color,.77*alpha))
-		light.append(Color(HOT,alpha))
+		light.append(Color(color.lerp(HOT,.58),alpha))
 	draw_polyline_colors(line,outer,width*2.1,true)
 	draw_polyline_colors(line,core,width*.68,true)
 	draw_polyline_colors(rim,light,maxf(1.,width*.17),true)
+	if elite or Style.STYLES[route][2]=="twin":
+		# A chased metal bevel on the same swing, no second strike.
+		var bevel=PackedVector2Array()
+		for j in line.size(): bevel.append(line[j]+(line[j]-rim[j])*(1.45 if route in ["E3","O3"] else .76))
+		draw_polyline_colors(bevel,core,maxf(1.,width*.16),true)
 	if heavy:
-		draw_polyline_colors(line,light,width*.12,true)
+		draw_polyline_colors(line,light,maxf(1.,width*.12),true)
 		for j in range(6,24,3):
 			var glint=line[j]+(line[j]-rim[j])*(1.+sin(j*7.63)*.85)
 			draw_line(glint,glint+(line[j+1]-line[j])*.53,Color(HOT,gain*.94),1.4,true)
-	_glow(head,9*unit_px,color,gain)
+	if stamp.is_empty(): _glow(head,9*unit_px,color,gain)
 
 func _gain(p,category,limit):
 	var sector=Vector3i(floori(p.x/102.),floori(p.y/70.),category)
@@ -324,7 +328,7 @@ func _air_missile(key,shot):
 	var p=_px(here)
 	var gain=_gain(p,1,2 if busy else 4)
 	if gain<=0: return
-	var tint=AIR_TINT.get(route,VOLT if route=="O1" else (ICE if route in THROWN or route=="U2" else AXE))
+	var tint=Style.STYLES[route][3]
 	var back=maxf(0.,f-.075/(sim.dt*shot.duration))
 	var q=_px(shot.source.lerp(end,back)+Vector3.UP*lift*sin(PI*back))
 	var axis=(p-q).normalized()
@@ -372,7 +376,7 @@ func _air_missile(key,shot):
 
 func _air_impact(e,p,age,gain):
 	var tint=AIR_TINT[e.route]
-	var t=(age+fraction*sim.dt)/.15
+	var t=age/.15
 	if t>=1.: return
 	if e.route=="EA":
 		for i in 5:
@@ -384,9 +388,70 @@ func _air_impact(e,p,age,gain):
 		for hit in e.extra_at:
 			var q=_px(hit)
 			_bolt(p,q,e.actor,gain*(1.-t),.84*unit_px)
-			_spark(q,tint,t,.66,gain)
-	var strong=e.route=="HA" or (e.route=="O9" and e.sequence%3==0)
-	_spark(p,tint,t,1.19 if strong else .71,gain)
+
+# Units without a weapon track (horns, talons, roots, shield rims) use
+# the actual recorded contact, never a guessed bone or nearest soldier.
+func _natural(e,actor,gain:float,age:float):
+	var style=Style.STYLES[e.route]
+	var p=_px(e.at)
+	var from=_px(field.world(e.origin,e.at.y))
+	var d=from.direction_to(p)
+	if d.is_zero_approx(): return
+	var n=d.orthogonal()
+	var k=unit_px*Style.weight(actor.u)
+	var a=gain*(1.-smoothstep(.018,.155,age))
+	var c:Color=style[3]
+	var form=style[2]
+	var step=smoothstep(0.,.14,age)
+	match form:
+		"claw","fang","pincer","dagger":
+			for j in [-1.,1.]:
+				var gap=(7.-step*5.) if form!="claw" else 4.
+				var q=p+n*j*k*gap
+				var tip=q+d*k*(3.+step*6.)
+				var back=q-d*minf(13.*k,p.distance_to(from))
+				draw_polyline([back,q+n*j*k*2.,tip],Color(c,a*.8),k*2.3,true)
+				draw_line(q,tip,Color(c.lerp(HOT,.5),a),k,true)
+		"horn","shield","hammer":
+			var q=p+d*step*4.*k
+			draw_arc(q-d*k*8.,9.*k,d.angle()-.95,d.angle()+.95,10,Color(c,a),k*2.6,true)
+			draw_line(q-d*k*11.,q,Color(c,a),k*1.3,true)
+		_:
+			var back=p-d*minf(18.*k,p.distance_to(from))
+			draw_polyline([back,back.lerp(p,.6)-n*k*4.,p],Color(c,a),1.85*k,true)
+
+func _draw_contacts():
+	for i in range(events.size()-1,-1,-1):
+		var e=events[i]
+		var age=(sim.tick-e.tick+fraction)*sim.dt+elapsed
+		if age>.30: break
+		var p=_px(e.at)
+		var route=e.route
+		var actor=sim.soldiers[e.actor]
+		var heavy=Style.heavy(route) or Style.tier(actor.u)>=4
+		var gain=_gain(p,3 if heavy else 4,2 if heavy or not busy else 1)
+		if gain==0: continue
+		if actor.melee and age<.16:
+			var item=field.models.used.get(e.actor)
+			var duration=.094 if route in LANCE else (.153 if heavy else .119)
+			var fade=1.-smoothstep(.012,duration,age)
+			var sampled=field.front_fx.paths.get(item.code) if item else null
+			if item and field.detailed and field.front_fx.WEAPONS.has(route) and (sampled==null or not sampled.is_empty()):
+				if fade>0.: _trace(actor,item,e,1.,gain*fade)
+			else: _natural(e,actor,gain,age)
+		if e.has("weapon") or route in arrows.ROUTES: continue
+		if AIR_TINT.has(route):
+			_air_impact(e,p,age,gain)
+		elif route=="O1":
+			# The spark terminates at the victim; a return stroke to the
+			# caster would read as an extra link on every basic attack.
+			for target in e.extra_at:
+				if age<.09: _bolt(p,_px(target),e.target,gain*(1.-age/.09),unit_px*.68)
+		elif route=="U2" and not e.extra.is_empty() and not sim.soldiers[e.target].airborne:
+			_frost(e.point,age/.28,gain)
+		elif not sim.waves and route=="N11" and e.sequence%3==0:
+			var origin=_px(field.world(e.origin,.22))
+			for target in [e.at]+e.extra_at: _beam(origin,_px(target),AXE,4.*unit_px,gain*(1.-age/.3))
 
 func _draw():
 	if not sim or not visible or not field.show_effects: return
@@ -401,83 +466,41 @@ func _draw():
 		var gain=_gain(p,1,2 if busy else 4)
 		if gain<=0: continue
 		var route=sim.soldiers[key.x].u.route
-		var color=ICE if route in THROWN or route=="U2" else (VOLT if route=="O1" else AXE)
+		var color=Style.STYLES[route][3]
+		var power=Style.weight(sim.soldiers[key.x].u)
 		var remaining=(57. if route in THROWN else 25.)*unit_px
 		var end=p
 		for i in range(tail.size()-2,-1,-1):
 			var q=end.move_toward(_px(tail[i]),remaining)
 			var light=gain if i==tail.size()-2 else gain*.42
-			if route in THROWN and q.distance_squared_to(end)>1:
-				var axis=(end-q).normalized().orthogonal()*unit_px
-				draw_polygon([q,end+axis,end-axis],[Color(ICE,.04),Color(ICE,light),Color(ICE,light)])
-				draw_line(q.lerp(end,.29),end,Color("9cdeff",light*.82),1.1,true)
-			else: _beam(q,end,color,1.1*unit_px,light)
+			if q.distance_squared_to(end)>.05:
+				var width=unit_px*power
+				draw_line(q,end,Color(color,.21*light),3.1*width,true)
+				draw_line(q,end,Color(color,light*.82),maxf(.94,width*1.06),true)
 			remaining-=end.distance_to(q)
 			if remaining<1.: break
 			end=q
-		_glow(p,10*unit_px,color,gain)
-		if route in THROWN:
-			var d=(p-_px(tail[-2])).normalized()
-			if d!=Vector2.ZERO:
-				var back=p-d*8*unit_px
-				draw_colored_polygon([p+d*3,back+d.orthogonal()*2,back-d.orthogonal()*2],Color("c6faff",gain))
-		else: draw_circle(p,2.2*unit_px,Color(color,gain),true,-1,true)
-	for i in range(events.size()-1,-1,-1):
-		var e=events[i]
-		var age=(sim.tick-e.tick)*sim.dt+elapsed
-		if age>.30 or (age>.15 and e.route not in ["U2","N11"]): continue
-		var p=_px(e.at)
-		var route=e.route
-		if e.has("weapon"):
-			if e.weapon in ["O84","H11"] and age<.125 and field.detailed:
-				var actor=sim.soldiers[e.actor]
-				var item=field.models.used.get(e.actor)
-				var gain=_gain(p,3,2)
-				if item and gain>0.: _trace(actor,item,e,1.,gain*maxf(0.,1.-(age+fraction*sim.dt)/.125))
-			continue
-		if route in arrows.ROUTES:
-			continue
-		var heavy=route=="O8"
-		var magic=route in ["O1","U2","N11"]
-		var high=heavy or magic or route in ["H2","E2","H8"]
-		var gain=_gain(p,2 if magic else (3 if high else 4),2 if high or not busy else 1)
-		if gain==0: continue
-		var a=sim.soldiers[e.actor]
-		if AIR_TINT.has(route):
-			_air_impact(e,p,age,gain)
-		elif route=="O1":
-			if age<.12: _bolt(_px(e.origin),p,e.actor,gain*(1.-age/.12),unit_px)
-			_spark(p,VOLT,age/.14,1.1,gain)
-			for target in e.extra_at:
-				var end=_px(target)
-				if age<.08: _bolt(p,end,e.target,gain*(1.-age/.08),unit_px*.68)
-				_spark(end,VOLT,age/.11,.75,gain)
-		elif route=="U2":
-			_spark(p,ICE,age/.16,1.,gain)
-			if not e.extra.is_empty():
-				if not sim.soldiers[e.target].airborne: _frost(e.point,age/.28,gain)
-				for target in e.extra_at: _spark(_px(target),ICE,age/.2,.88,gain)
-		elif route=="N11" and e.sequence%3==0:
-			var origin=_px(field.world(e.origin,.22))
-			for target in [e.at]+e.extra_at:
-				var end=_px(target)
-				_beam(origin,end,AXE,4*unit_px,gain*(1.-age/.3))
-				_spark(end,AXE,age/.27,1.5,gain)
-		else:
-			var item=field.models.used.get(e.actor)
-			var duration=.096 if route in LANCE else .125
-			if item and a.melee and age<duration: _trace(a,item,e,1.,gain*(1.-age/duration))
-			var mounted=route in ["H2","E2"] and e.sequence==1
-			var power=1.68 if heavy else (1.36 if mounted or route=="H8" else .86)
-			_spark(p,ICE if route in THROWN else (AXE if heavy else WARM),age/.15,power,gain)
-			for target in e.extra_at: _spark(_px(target),WARM,age/.11,.61,gain)
+		if tail.size()>1:
+			var d=_px(tail[-2]).direction_to(p)
+			if not d.is_zero_approx():
+				Style.moving_head(self,p,d,route,unit_px*power,(sim.tick-key.z+fraction)*sim.dt,gain)
+	_draw_contacts()
 	if not field.detailed or elapsed>0: return
 	for a in sim.alive:
-		if not a.melee or a.moving or a.cooldown<0 or a.cooldown>.4: continue
+		if not a.melee or a.casting or a.moving or a.cooldown<0 or a.cooldown>.4: continue
 		if a.target<0 or sim.soldiers[a.target].high: continue
 		var item=field.models.used.get(a.id)
 		if not item or item.player.current_animation!="Attack": continue
 		var phase=1.+(item.player.current_animation_position-item.meta.hit)/field.front_fx.ARC_SECONDS
-		if phase<(.36 if a.u.route=="O8" else .69) or phase>=1.: continue
+		if phase>=1.: continue
+		if Style.heavy(a.u.route) and phase>.03 and phase<.59 and item.has("release_pin"):
+			var fallback=field.world(a.pos,.23)
+			var tip=field.models.pin_position(item,"release_pin",fallback)
+			if tip!=fallback and _gain(_px(tip),6,1)>0:
+				var base=field.models.pin_position(item,"blade_base_pin",tip)
+				var flash=sin(PI*(phase-.03)/.56)
+				var light=_px(base.lerp(tip,phase*1.65))
+				_glow(light,7.*unit_px,Style.STYLES[a.u.route][3],flash*.86)
+		if phase<(.36 if Style.heavy(a.u.route) else .69): continue
 		var gain=_gain(_px(field.world(a.pos,.15)),5,2 if not busy else 1)
 		if gain>0: _trace(a,item,{},phase,gain*phase)
