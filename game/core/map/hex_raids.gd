@@ -232,6 +232,11 @@ static func _garrison(w,c,pack:bool)->float:
 	if w.duel and w.cfg.start[c.owner]==c.id: needed+=w.db.units[guards[1]].price
 	return maxf(0.,needed-w.power(c.fixed))
 
+# JSON unit tiers can be floats (e.g. 2.0). Array membership treats them
+# differently from integers. Use the same integral range at muster and load.
+static func _pack_tier(unit)->bool:
+	return Validator.number(unit.get("tier"),1,4)
+
 # Try every possible head of the formation. Greedily spending the entire
 # allowance on one high-tier troop could otherwise reject a legal sortie.
 static func _muster(w,c,pack:bool,victim:int)->Array:
@@ -248,7 +253,7 @@ static func _muster(w,c,pack:bool,victim:int)->Array:
 	var choices=[]
 	for g in pool:
 		var u=w.db.units[g.code]
-		if (first and u.tier>=4) or (pack and u.tier==5): continue
+		if (first and u.tier>=4) or (pack and not _pack_tier(u)): continue
 		if g.hp.is_empty() or g.kind=="king": continue
 		var strength=Legion.strength(g,w.db)
 		if strength>0 and strength<=budget: choices.append([strength,g])
@@ -589,7 +594,7 @@ static func valid(w)->bool:
 			if a.detached.size()<a.troops.size() or a.detached.size()>n+3: return false
 			var removed=a.detached.duplicate()
 			for code in removed:
-				if not code is String or not w.db.units.has(code) or w.db.units[code].tier not in [1,2,3,4]: return false
+				if not code is String or not w.db.units.has(code) or not _pack_tier(w.db.units[code]): return false
 			for g in a.troops:
 				if not g is Dictionary or g.get("code") not in removed: return false
 				removed.erase(g.code)
