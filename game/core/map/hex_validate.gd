@@ -51,7 +51,7 @@ static func _party(w,p,side:int,seen:Dictionary)->bool:
 	if not w.integer_between(p.get("king_hex"),0,m.cells.size()-1): return false
 	var tile=m.cells[p.king_hex]
 	if tile.cost<=0 or p.get("king")!=tile.city or not w.integer_between(p.get("king_slot"),-1,47): return false
-	if not w.integer_between(p.get("counter"),-1,m.nodes.size()-1) or not w.integer_between(p.get("ap"),0,4): return false
+	if not w.integer_between(p.get("counter"),-1,m.nodes.size()-1) or not w.integer_between(p.get("ap"),0,w.cfg.ap): return false
 	if p.get("raid_tax") not in [0,80] or not w.integer_between(p.get("gold"),0): return false
 	if not w.integer_between(p.get("tax_lands"),0,m.nodes.size()*80) or p.get("tax_base") not in [0,150]: return false
 	if not w.integer_between(p.get("losses"),0,5) or not w.integer_between(p.get("repeat_count"),0,4): return false

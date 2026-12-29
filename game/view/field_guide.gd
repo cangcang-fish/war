@@ -45,6 +45,7 @@ var previous=""
 
 var duel=false
 var modern=false
+var hex_ap=0
 
 func open(ui,origin,small=false):
 	duel=small
@@ -116,6 +117,8 @@ func build():
 				[0,1]: entry=["小图行军与攻城","每轮 4 点。行军 1 点，借道距己城三段以上或补给不通的中立城需 2 点。攻敌城 3 点，攻中立城和末城反攻 2 点。"]
 				[2,2]: entry=["晋升保留生命比例","交战存活每战最多得 1 经验。各阶需 2、3、4、5 经验。晋升按原生命比例换算，低于一半补到一半。全灭不复活。"]
 				[3,1]: entry=["主城防守与税收","原主守出生城多一团二阶固定兵。每轮有城领 150 金，前两城各加 80 金，第 3～6 城各加 60 金，之后各加 40 金。"]
+		if hex_ap>0 and chapter==0 and i==1:
+			entry=["行军与攻城","每轮 %d 点。平原、农田、桥和城门花 1 点，森林、丘陵和浅滩花 2 点。进入敌城或中立城即攻城，只扣路费。"%hex_ap]
 		text_line("0%d"%(i+1),705,y,44,38,20,GOLD)
 		text_line(entry[0],751,y,525,38,21,GOLD)
 		var desc=text_line(entry[1],752,y+40,520,88,18,PAPER)
@@ -148,11 +151,14 @@ func city(x,y,title,ours,king):
 	text_line(title,x-60,y-25,120,56,19,PAPER,1)
 
 func march():
-	text_line("新战役    /    攻中立城示例",184,341,433,36,17,LIGHT)
+	var route="行军示例    /    两格平原，再进城" if hex_ap>0 else "新战役    /    攻中立城示例"
+	text_line(route,184,341,433,36,17,LIGHT)
 	box(304,463,214,4,ICE if stepped else GOLD)
 	city(276,465,"主城",true,not stepped)
 	city(540,465,"邻城",stepped,stepped)
-	text_line("已占领" if stepped else "2 点",343,414,131,40,18,ICE if stepped else GOLD,1)
+	var cost="已占领" if stepped else "2 点"
+	if hex_ap>0: cost="余 %d 点"%(hex_ap-3) if stepped else "消耗 3 点"
+	text_line(cost,343,414,131,40,18,ICE if stepped else GOLD,1)
 	text_line("2 城    下回合收入 310 金" if stepped else "1 城    本轮收入 230 金",176,547,465,42,21,PAPER,1)
 
 func reserve():

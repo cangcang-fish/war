@@ -252,7 +252,7 @@ func _lineup():
 		_txt(u.name,x+131,916,20,WHITE)
 		_txt("%d 人"%u.count,x+131,945,18,edge)
 	if not is_instance_valid(app.menu_message) or app.menu_message.text=="":
-		_txt("每轮 4 点   ·   每格 1～2 点   ·   扎营 1 点",220,705,17,WHITE)
+		_txt("每轮 %d 点   ·   每格 1～2 点   ·   扎营 1 点"%app.Campaign.ROUND_AP,220,705,17,WHITE)
 
 func _draw():
 	if not current: return

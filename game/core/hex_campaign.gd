@@ -1,5 +1,6 @@
 extends "campaign.gd"
 
+const ROUND_AP=8
 const Grid=preload("map/hex_grid.gd")
 const Raids=preload("map/hex_raids.gd")
 const Trade=preload("map/hex_trade.gd")
@@ -18,10 +19,10 @@ func _install_hex(snapshot):
 	set_seats(snapshot.seats)
 	duel=snapshot.players==2
 	regional_guards=true
-	economy={gold=300,base=150,ap=4,per_city=80,upgrade=[0,240,400,640,960]}
+	economy={gold=300,base=150,ap=ROUND_AP,per_city=80,upgrade=[0,240,400,640,960]}
 	cfg.start=snapshot.starts.duplicate()
 	cfg.gold=300
-	cfg.ap=4
+	cfg.ap=economy.ap
 	cfg.income=80
 	cfg.upgrade=economy.upgrade.duplicate()
 	cfg.cities=[]
@@ -61,7 +62,7 @@ func start_sandbox(code:String,players:int,map_seed:int,ai_seed:int):
 		var k=cfg.start[i]
 		parties.append({army=army,hand={},spells=[],spell_slots=["","","",""],gold=300,ledger=ledger(),
 			tax_base=0,tax_lands=0,taken={},repeat_count=0,king=k,king_hex=map_snapshot.nodes[k].cell,
-			king_slot=-1,ally=-1,invited=false,ap=4,out=false,counter=-1,losses=0,raid_tax=0,camped=false})
+			king_slot=-1,ally=-1,invited=false,ap=cfg.ap,out=false,counter=-1,losses=0,raid_tax=0,camped=false})
 	SandboxAI.deal(parties,player,campaign_seed)
 	for n in map_snapshot.nodes:
 		var owned=n.district<players and (n.district!=player or n.id==cfg.start[player])
@@ -517,7 +518,7 @@ func finish():
 # Keep a single transactional snapshot for map commands. The topology is
 # regenerated only on load, never serialized as mutable player state.
 func checkpoint():
-	return {version=4,map_version=3,layout=layout_id,profile=db.profile,map_seed=map_snapshot.map_seed,
+	return {version=4,map_version=3,round_ap=cfg.ap,layout=layout_id,profile=db.profile,map_seed=map_snapshot.map_seed,
 		seats=seats,players=parties.size(),player=player,campaign_seed=campaign_seed,cycle=cycle,ended=ended,
 		next_battle_id=next_battle_id,serial=b.serial,parties=parties,cities=cities,hex=hex,logbook=logbook,
 		sites=sites,captures=captures,lair_gate=lair_gate,dragon_ready=dragon_ready,last_report=last_report}.duplicate(true)
@@ -569,6 +570,16 @@ func read_candidate(path:String)->Dictionary:
 	if not candidate._install_hex(snapshot): return {}
 	candidate.rollback(state)
 	if not Trade.consolidate(candidate) or not Validate.valid(candidate): return {}
+	# Saves before v05.42 did not store the round allowance. Preserve the
+	# points already spent, without reopening a turn or renewing a camp.
+	var previous=state.get("round_ap",4)
+	if previous not in [4,ROUND_AP]: return {}
+	if previous!=ROUND_AP:
+		for party in state.parties:
+			if party.ap>previous: return {}
+			if party.out or party.counter>=0 or state.ended>=0 or state.hex.phase=="end": continue
+			party.ap+=ROUND_AP-previous
+		state.round_ap=ROUND_AP
 	return {state=state,snapshot=snapshot,profile=state.profile,digest=content.sha256_text()}
 
 func restore():

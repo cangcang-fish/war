@@ -228,6 +228,7 @@ func show_guide():
 	guide=Guide.new()
 	guide.closed.connect(close_guide,CONNECT_ONE_SHOT)
 	guide.modern=mode=="menu" or (b.db.combat_v2 if mode=="battle" else w.db.combat_v2)
+	if mode=="menu" or (mode=="battle" and (training or not w.hex.is_empty())): guide.hex_ap=Campaign.ROUND_AP
 	guide.open(ui,mode,campaign_players==2 if mode=="menu" else (w.duel and (mode=="map" or not training)))
 	mode="guide"
 	if guide.previous=="battle": sync_battle_grid()
@@ -2401,7 +2402,7 @@ func hex_ui():
 		purchase=""
 		purchase_cost=0
 	var warning=w.last_save_error if w.last_save_error!="" else notice_text
-	if p.counter>=0: warning="末城反攻  ·  自动返回"+w.cities[p.counter].name+"，每轮最多 4 点"
+	if p.counter>=0: warning="末城反攻  ·  自动返回%s，每轮最多 %d 点"%[w.cities[p.counter].name,w.cfg.ap]
 	if warning!="":
 		var note=ui.art("tag",303,92,633,42,GOLD)
 		ui.label(warning,7,0,619,42,16,HUD.PALE,1,note)
@@ -2606,7 +2607,7 @@ func hex_dispatch():
 func hex_manual():
 	var box=side_frame("行军图例","",false)
 	var entries=[
-		["出发","点击王冠或按 K 选王，绿色外圈内本轮可达，悬停查看路线总消耗。"],
+		["出发","每轮 %d 点行动力。点王冠或按 K 选王，绿圈内本轮可达。悬停查看路线总消耗。"%w.cfg.ap],
 		["地形","平原、农田、桥和城门各 1 点。森林、丘陵、浅滩各 2 点。山脉、火山和深水不可走。"],
 		["接敌","点击目的地确认。进城只付路费，交叉双剑表示要战斗，跨轮行军不会自动开战。"],
 		["补给","野外扎营花 1 点和金币。驻城补兵只花金币。驻己城可购买手牌，布阵时使用。"],
