@@ -27,7 +27,7 @@ float patch_noise(vec2 p) {
 }
 
 float clearance(vec2 pos, vec2 group) {
-	vec2 v=(pos-group-vec2(0.,5.5))*vec2(1.,.79);
+	vec2 v=(pos-group-vec2(0.,4.))*vec2(.74,.74);
 	return smoothstep(11.,17.,length(v));
 }
 

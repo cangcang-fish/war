@@ -1,5 +1,6 @@
 extends Control
 
+const Mount=preload("royal_mount.gd")
 const Terrain=preload("hex_landscape.gd")
 const Art=preload("regalia.gd")
 const Marks=preload("map_camera_marks.gd")
@@ -41,6 +42,7 @@ var start=Vector2.ZERO
 var clock=0.
 var tick=0.
 var models={}
+var riders={}
 var font
 var p
 var march=[]
@@ -56,6 +58,13 @@ func _ready():
 	viewport.msaa_3d=Viewport.MSAA_2X
 	add_child(viewport)
 	viewport.add_child(terrain)
+	# Lift the camera-facing side of the mounted pair under the map sun.
+	var fill=DirectionalLight3D.new()
+	fill.light_cull_mask=Mount.RIDER_LAYER
+	fill.light_energy=.58
+	fill.light_color=Color("e2edff")
+	fill.basis=Basis.looking_at(Vector3(-.58,-.38,-1.))
+	viewport.add_child(fill)
 	lens.projection=Camera3D.PROJECTION_ORTHOGONAL
 	set_tilt(DEFAULT_TILT)
 	lens.near=5
@@ -327,12 +336,12 @@ func toggle_detail():
 	camera.detail=not camera.get("detail",true)
 	_project()
 
-func _model(key,code,cell,off,height):
+func _model(key,code,cell,off,height,parent=viewport):
 	var library=app.field.models
 	if not library.prepare(code): return
 	var meta=library.manifest[code]
 	var model=library.templates[code].instantiate()
-	viewport.add_child(model)
+	parent.add_child(model)
 	model.scale=Vector3.ONE*height/maxf(.4,meta.height)
 	model.rotation_degrees.y=meta.yaw-59.
 	model.position=terrain.center(cell)+off
@@ -344,17 +353,39 @@ func _model(key,code,cell,off,height):
 			animator.seek(.17,true)
 	models[key]=[model,off,animator]
 
+func _party_group(i,cell):
+	var party=w.parties[i]
+	if not riders.has(i):
+		var mount=Mount.new()
+		viewport.add_child(mount)
+		mount.equip(w.cfg.codes[i]+"K",i*.51)
+		riders[i]=mount
+	var rider=riders[i]
+	rider.position=terrain.center(cell)
+	rider.escorts.clear()
+	for j in mini(2,party.army.size()):
+		var key="g%d.%d"%[i,j]
+		var code=party.army[j].code
+		_model(key,code,cell,Vector3.ZERO,13.,rider)
+		if models.has(key):
+			rider.escort(models[key][0],app.field.models.manifest[code].yaw,models[key][2],2*j-1)
+
 func _sync_units():
 	for item in models.values():
 		item[0].visible=false
 		item[0].queue_free()
 	models.clear()
+	# Reuse the same mounted skeleton on UI refresh and on arrival so
+	# the final heading and the blend to Idle survive the HUD change.
 	for i in w.parties.size():
 		var party=w.parties[i]
-		if party.out or party.king>=0: continue
-		_model("k%d"%i,w.cfg.codes[i]+"K",party.king_hex,Vector3.ZERO,21.)
-		for j in mini(2,party.army.size()):
-			_model("g%d.%d"%[i,j],party.army[j].code,party.king_hex,Vector3(-9+18*j,0,5),13.)
+		if party.out or party.king>=0:
+			if riders.has(i):
+				riders[i].hide()
+				riders[i].queue_free()
+				riders.erase(i)
+			continue
+		_party_group(i,party.king_hex)
 	for a in w.hex.armies:
 		if not a.troops.is_empty():
 			var code=a.troops[0].code
@@ -369,9 +400,10 @@ func play_path(steps):
 	anim=0.
 	moving=steps.size()>1 and camera.get("motion",true)
 	if not moving: return
-	var key="k%d"%w.player
-	if not models.has(key): _model(key,w.cfg.codes[w.player]+"K",steps[0],Vector3.ZERO,21.)
-	moving=models.has(key)
+	var route=PackedVector3Array()
+	for cell in steps: route.append(terrain.center(cell))
+	if not riders.has(w.player): _party_group(w.player,steps[0])
+	riders[w.player].begin(route,camera.zoom)
 
 func watch_column(id,steps):
 	marching_id=id
@@ -385,21 +417,25 @@ func _process(delta):
 	tick+=delta
 	clock+=delta
 	if moving:
-		anim=minf(march.size()-1,anim+delta*4.6)
-		var i=mini(int(anim),march.size()-2)
-		var a=terrain.center(march[i])
-		var dest=terrain.center(march[i+1])
-		var pos=a.lerp(dest,anim-i)
+		var pos:Vector3
+		if marching_id<0:
+			var rider=riders[w.player]
+			anim=rider.ride(delta,anim>=march.size()-1)
+			pos=rider.position
+		else:
+			anim=minf(march.size()-1,anim+delta*4.6)
+			var i=mini(int(anim),march.size()-2)
+			pos=terrain.center(march[i]).lerp(terrain.center(march[i+1]),anim-i)
+			for j in 3:
+				var key="a%d.%d"%[marching_id,j]
+				if not models.has(key): continue
+				var unit=models[key]
+				unit[0].position=pos+unit[1]
+				if unit[2]: unit[2].advance(delta)
 		terrain.follow_unit(pos)
-		var team=["k%d"%w.player,"g%d.0"%w.player,"g%d.1"%w.player]
-		if marching_id>=0: team=["a%d.0"%marching_id,"a%d.1"%marching_id,"a%d.2"%marching_id]
-		for key in team:
-			if not models.has(key): continue
-			var unit=models[key]
-			unit[0].position=pos+unit[1]
-			if unit[2]: unit[2].advance(delta)
 		camera.focus=Vector2(pos.x,pos.z)
 		_project()
+		tick=0.
 		if anim>=march.size()-1:
 			moving=false
 			if marching_id<0: app.hex_arrived()
@@ -407,10 +443,17 @@ func _process(delta):
 				marching_id=-1
 				app.hex_after_watch()
 		return
-	if tick<.055 or not camera.get("motion",true): return
-	tick=0.
+	if not camera.get("motion",true):
+		tick=0.
+		return
+	if tick<.055: return
 	var span=size/Vector2(1.,slope)/camera.zoom
-	terrain.idle(clock,Rect2(camera.focus-span*.5,span).grow(90.))
+	var visible_area=Rect2(camera.focus-span*.5,span).grow(90.)
+	for rider in riders.values():
+		if visible_area.has_point(Vector2(rider.position.x,rider.position.z)):
+			rider.player.advance(tick)
+	tick=0.
+	terrain.idle(clock,visible_area)
 	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 
 func _txt(pos,caption,px,tint=HUD.PALE):
@@ -605,14 +648,17 @@ func _draw():
 		var side=w.parties[i]
 		if side.out: continue
 		var pos=at(side.king_hex)
-		if i==w.player and moving and marching_id<0: pos=_screen(Vector2(models["k%d"%i][0].position.x,models["k%d"%i][0].position.z))
+		var riding=i==w.player and moving and marching_id<0
+		if riding:
+			var at_mount=riders[i].position
+			pos=_screen(Vector2(at_mount.x,at_mount.z))
 		var pair=0.
-		if side.king>=0 and side.ally>=0 and w.parties[side.ally].king==side.king: pair=39. if i<side.ally else -39.
+		var in_city=side.king>=0 and not riding
+		if in_city and side.ally>=0 and w.parties[side.ally].king==side.king: pair=39. if i<side.ally else -39.
 		var col=BLUE if i==w.player else (MINT if i==p.ally else RED)
-		var lift=14.
-		if side.king>=0: lift=maxf(lift,terrain.top(side.king).y*elevation)
+		var lift=maxf(14.,terrain.top(side.king).y*elevation) if in_city else 18.
 		var top=_king_anchor(pos,camera.zoom*lift,near,pair)
-		if side.king<0: Marks.ring(self,pos,13.*camera.zoom,slope,col,i==w.player)
+		if not in_city: Marks.ring(self,pos,17.5*camera.zoom,slope,col,i==w.player)
 		if not rect.has_point(top): continue
 		var hit
 		if near:

@@ -248,6 +248,13 @@ func _basin():
 		match c.kind:
 			"mountain":
 				var relief=_relief(_xz(p))
+				# At 42 degrees a tall summit can hide a mounted party on
+				# the far edge of the ridge. Only lower the exposed crests.
+				for id in HexGrid.neighbors(_map,c.id):
+					var rear=_map.cells[id]
+					if rear.r<c.r and rear.cost>0:
+						relief=minf(relief,.58)
+						break
 				scenery.peak(_xz(p),23.,(29.+scenery.r()*10.)*relief,scenery.r()<.36)
 				for j in 5:
 					var k=_xz(p)+scenery.dir(j*1.257+.65)*(14.+scenery.r()*4.)
