@@ -22,6 +22,9 @@ var cube = BoxMesh.new()
 var mat = StandardMaterial3D.new()
 var camera = Camera3D.new()
 var road = Node3D.new()
+const Arena=preload("../core/arena_layout.gd")
+var wide=false
+var ground_layer:MultiMeshInstance3D
 const HUD_SIZE = Vector2(1440,900)
 const CROP = Vector2(0,-90)
 const FLOOR = Plane(Vector3.UP,0)
@@ -72,7 +75,7 @@ func _ready():
 	env.ambient_light_color = Color("b5c5ed")
 	env.ambient_light_energy = 0.76
 	camera.environment = env
-	build("ground",12000)
+	ground_layer=build("ground",12000)
 	grid_lines = build("grid",32)
 	build("units",2048)
 	stage.add_child(road)
@@ -140,8 +143,33 @@ func _sync_visibility():
 		preview.hide()
 		overlay.stop()
 
+func set_arena(expanded:bool):
+	if wide==expanded: return
+	wide=expanded
+	# The stone slab includes the old reserve strip. Stretch only the
+	# ground artwork, never the units, markers or projectile transforms.
+	var ratio=Arena.WIDTH/9. if wide else 1.
+	for layer in [road,ground_layer]:
+		layer.scale.x=ratio
+		layer.position.x=Arena.WIDTH*.5-3.5*ratio if wide else 0.
+	scenery.wide=wide
+	atmosphere.set_arena(wide)
+	var first=0 if wide else -1
+	var last=Arena.WIDTH if wide else 8
+	var red=Arena.ENEMY if wide else 5
+	batches.grid.visible_instance_count=0
+	for x in range(first,last+1):
+		var ink=Color("423f3d")
+		if x in [first,0,4]: ink=Color("316579")
+		if x in [red,last]: ink=Color("8f4e3f")
+		box("grid",Vector3(x,-.003,3),Vector3(.018 if x in [first,0,4,red,last] else .009,.004,6),ink)
+	for y in 7:
+		box("grid",Vector3((first+last)*.5,-.003,y),Vector3(last-first,.004,.009),Color("494847"))
+	overlay.queue_redraw()
+
 func set_view(sim,watch:bool,choice:int):
 	if sim:
+		set_arena(sim.db.combat_v2)
 		models.set_roster(sim.db)
 		preview.set_roster(sim.db)
 	front=watch
@@ -155,7 +183,12 @@ func set_view(sim,watch:bool,choice:int):
 		lens.apply(camera,sim,0.)
 	else:
 		camera.rotation_degrees=Vector3(-40,0,0)
-		camera.position=Vector3(3.5 if not front else 4.,0,3)+camera.basis.z*(11.85 if not front else 10.85)
+		if wide and not front:
+			# Leave the left 182 HUD pixels clear for the four spell slots.
+			camera.rotation_degrees.x=-46.
+			camera.position=Vector3(4.62,0,3)+camera.basis.z*15.92
+		else:
+			camera.position=Vector3(3.5 if not front else 4.,0,3)+camera.basis.z*(11.85 if not front else 10.85)
 		front_fx.clear()
 	_layout()
 
@@ -223,7 +256,7 @@ func project_ground(point: Vector2) -> Vector2:
 	return image.position-overlay.position + pixel * image.size / Vector2(stage.size)
 
 func _origin(slot: int) -> Vector2:
-	return Vector2(-1,slot-48) if slot>=48 else Vector2(slot%8,slot>>3)
+	return Arena.origin(slot,wide)
 
 func cell_center(slot: int) -> Vector2:
 	return project_ground(_origin(slot)+Vector2(.5,.5))
@@ -244,9 +277,7 @@ func slot_at(point: Vector2) -> int:
 	# left. Snap only that numerical noise before applying half-open bounds.
 	var x = _cell_index(hit.x)
 	var z = _cell_index(hit.z)
-	if x < -1 or x >= 8 or z < 0 or z >= 6: return -1
-	if x<0 and models.sized: return -1
-	return 48+z if x < 0 else z*8+x
+	return Arena.pick(x,z,wide)
 
 func _cell_index(value: float) -> int:
 	var edge = roundi(value)

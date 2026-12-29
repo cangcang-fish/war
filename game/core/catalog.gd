@@ -16,6 +16,12 @@ func enable_combat()->bool:
 	if combat_v2: return true
 	var data=read("combat_v2")
 	if not data is Dictionary or site_defs.is_empty(): return false
+	for key in ["tier_range","tier_visual"]:
+		if not data.get(key) is Array or data[key].size()!=5: return false
+		for i in 5:
+			var value=data[key][i]
+			if not value is float or not is_finite(value) or value<1. or value>2.: return false
+			if i>0 and value<=data[key][i-1]: return false
 	for u in units.values():
 		if not data.sizes.has(u.id) or not (data.skills.has(u.id) or data.skills.has(u.route)): return false
 	for u in units.values():
@@ -26,11 +32,21 @@ func enable_combat()->bool:
 		u.atk*=ratio
 		u.stature=size[1]
 		u.body_height=data.body_heights[u.id]
-		u.active=data.skills.get(u.id,data.skills.get(u.route))
+		# Route templates are shared. Scale a private copy exactly once,
+		# including on save restore. Kings have no tier progression.
+		u.active=data.skills.get(u.id,data.skills.get(u.route)).duplicate()
 		var move=u.active
+		var tier=clampi(int(u.tier)-1,0,4)
+		move.span=data.tier_range[tier]
+		move.visual=data.tier_visual[tier] if u.tier>0 else 1.42
+		move.length*=move.span
+		# Fan width is an angle. Changing the radius already scales its arc.
+		if move.shape in ["线","冲"]: move.width*=move.span
 		var seconds={"重":6,"常":5,"龙":7,"冲":4}[move.clock]
 		var area={"扇":"扇形","线":"直线","环":"环形","圆":"圆形","链":"连锁","冲":"冲锋"}[move.shape]
-		u.skill="%s · %d 秒，%s %s 格 · %s"%[move.name,seconds,area,str(move.length),move.priority]
+		move.extent=String.num(move.length,3)
+		if move.shape in ["线","冲"]: move.extent+="×"+String.num(move.width,3)
+		u.skill="%s · %d 秒，%s %s 格 · %s"%[move.name,seconds,area,move.extent,move.priority]
 		if u.get("airborne",false): u.skill_rule=u.skill
 	combat_v2=true
 	return true

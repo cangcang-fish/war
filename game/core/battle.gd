@@ -7,6 +7,9 @@ const Pool = preload("pool.gd")
 const Ranks = preload("soft_ranks.gd")
 const Spells = preload("spells.gd")
 const Waves=preload("skill_waves.gd")
+const Arena=preload("arena_layout.gd")
+var arena_width:int:
+	get: return Arena.WIDTH if db.combat_v2 else 8
 var waves:Waves
 var magic=Spells.new()
 # Board.setup enables ranks for both sides. Raw simulations keep the baseline.
@@ -206,10 +209,10 @@ class Flight:
 # grid this must reflect movements earlier in the SAME step. It is built on
 # demand for large formations, then maintained until separation starts.
 class CrowdGrid:
-	const WIDTH=17
+	const WIDTH=22
 	const HEIGHT=14
 	const PITCH=.64
-	const AROUND=[-18,-17,-16,-1,0,1,16,17,18]
+	const AROUND=[-WIDTH-1,-WIDTH,-WIDTH+1,-1,0,1,WIDTH-1,WIDTH,WIDTH+1]
 	var cells:Array[Array]=[]
 	var nearby:Array[Array]=[]
 	var touched:Array[int]=[]
@@ -262,8 +265,8 @@ class Shot:
 		aim = 0
 
 const CELL = 0.32
-const STRIDE = 32
-const OFFSETS = [-33,-32,-31,-1,0,1,31,32,33]
+const STRIDE = 40
+const OFFSETS = [-STRIDE-1,-STRIDE,-STRIDE+1,-1,0,1,STRIDE-1,STRIDE,STRIDE+1]
 var grid:Array[Array] = []
 var vicinity:Array[Array] = []
 var occupied: Array[int] = []
@@ -294,7 +297,7 @@ static func _team()->Array[Soldier]:
 	return []
 
 func _init():
-	for i in 32*26: grid.append(_team())
+	for i in STRIDE*26: grid.append(_team())
 	# Buckets keep their identity on clear. Cache the nine references in the
 	# same order as OFFSETS so near-ties resolve exactly as before.
 	for i in grid.size():
@@ -331,20 +334,21 @@ func reset():
 
 func demo(repeat=1):
 	reset()
+	var enemy_edge=Arena.ENEMY if db.combat_v2 else 5
 	for team in 2:
 		var ids = db.rules.left if team==0 else db.rules.right
 		if repeat==5 and team==1:
 			for i in 18:
-				spawn(1,("O31" if i%2 else "O51") if i<16 else "U31",Vector2(5.5+floori(i/6.0),i%6+0.5))
+				spawn(1,("O31" if i%2 else "O51") if i<16 else "U31",Vector2(enemy_edge+.5+floori(i/6.0),i%6+0.5))
 			continue
 		for j in repeat:
 			for i in ids.size():
 				var k = j*ids.size()+i
-				var x = 3-floori(k/6.0) if team==0 else 5+floori(k/6.0)
+				var x = 3-floori(k/6.0) if team==0 else enemy_edge+floori(k/6.0)
 				spawn(team,ids[i],Vector2(x+0.5,k%6+0.5+(1 if repeat==1 else 0)))
 
 func available(point:Vector2,airborne:bool=false):
-	if point.x<0.08 or point.x>7.92 or point.y<0.08 or point.y>5.92: return false
+	if point.x<0.08 or point.x>arena_width-.08 or point.y<0.08 or point.y>5.92: return false
 	var key=cell(point)
 	var limit:float=db.rules.diameter*db.rules.diameter
 	for off in OFFSETS:
@@ -488,6 +492,7 @@ func rebuild():
 
 func separate():
 	var diameter:float = db.rules.diameter
+	var corner=Vector2(arena_width-.08,5.92)
 	var cutoff:float = diameter*diameter
 	for s:Soldier in alive:
 		var at:Vector2=s.pos
@@ -509,7 +514,7 @@ func separate():
 				else:
 					at+=push
 					t.pos-=push
-		s.pos = at.clamp(Vector2(0.08,0.08),Vector2(7.92,5.92))
+		s.pos = at.clamp(Vector2(0.08,0.08),corner)
 
 func density(t:Soldier,ground_only:bool=false):
 	if ground_only and flight[t.team].protected_air:
@@ -785,8 +790,13 @@ func steer(s:Soldier,b:Soldier,dist:float):
 				if close_in or (t.station and t.station.held):
 					var margin:float=db.rules.diameter+s.gap+t.gap+.055
 					if delta.length_squared()<margin*margin and delta.dot(dir)>.03 and absf(dir.cross(delta))<margin*.77:
-						_wait_for_space(s)
-						return
+						if not waves:
+							_wait_for_space(s)
+							return
+						# Keep the front's marching pace. Only divert once a
+						# stopped file actually blocks the next legal step.
+						if not t.moving: close_in=true
+						continue
 				elif t.moving and dir.dot(t.facing)>.75:
 					continue
 			if delta.length_squared()>0.067 or delta.dot(dir)<0.03: continue
@@ -828,8 +838,13 @@ func steer(s:Soldier,b:Soldier,dist:float):
 			flow*=1.-strength*(.67 if f.shape==Style.PIKE else .5)
 	var next=s.pos+dir.rotated(flow)*minf(limit,speed*dt)
 	if (planned or close_in) and not rank_plan.step_clear(self,s,next,not planned):
-		_wait_for_space(s)
-		return
+		if waves and s.station:
+			next=rank_plan.sidestep(self,s,speed*dt)
+			s.moving=next!=origin
+			if not s.moving: _wait_for_space(s)
+		else:
+			_wait_for_space(s)
+			return
 	s.pos=next
 	if during_actions and crowd_active[s.team]: crowd_grids[s.team].moved(s,origin)
 
@@ -1018,6 +1033,19 @@ func act(s:Soldier):
 		if s.station and before!=s.target:
 			s.station.retargeted=tick
 			if s.station.task==Ranks.Task.APPROACH: rank_plan.release(s,tick,&"retarget")
+	if waves and s.station and s.melee and not s.airborne:
+		var contact=rank_plan.contact(self,s)
+		if contact>=0:
+			s.station.opening=-1
+			s.station.side_until=-1
+			s.station.blocked_tick=-100
+		elif tick-s.station.blocked_tick<=period and s.station.task==Ranks.Task.NONE and tick>=s.root_until and tick>=s.stun_until:
+			contact=rank_plan.find_opening(self,s)
+		if contact>=0 and s.target!=contact:
+			if s.route==Route.U3 or s.route==Route.N02 or s.route==Route.N10: s.aim+=1
+			s.target=contact
+			s.station.retargeted=tick
+			rank_plan.release(s,tick,&"contact")
 	if s.target<0:
 		s.moving=false
 		return

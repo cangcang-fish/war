@@ -5,7 +5,10 @@ const WINDOWS={"冲":[4.,.40,1.6],"常":[5.,.50,2.],"重":[6.,.70,2.6],"龙":[7.
 # State is battle-local; even a replacement in the same board cell gets
 # a new clock. Never put references to soldiers in the campaign group.
 var squads=[]
-var markers=[]
+# Short-lived, read-only presentation samples. Each snapshot only holds
+# values and encounter-local IDs, never pooled soldiers or damage callbacks.
+var windups=[]
+var releases=[]
 var pending=[]
 var history={}
 var moves=[]
@@ -64,6 +67,17 @@ func _strike(b,squad,who):
 	var a=squad.area
 	who.cast_hit=b.tick
 	var hits=Target.victims(b,who,a)
+	var positions=PackedVector2Array()
+	var ids=PackedInt32Array()
+	var heights=PackedFloat32Array()
+	for t in hits:
+		positions.append(t.pos)
+		ids.append(t.id)
+		heights.append(t.altitude)
+	var origin:Vector2=who.pos
+	if a.shape=="冲" and not a.get("stopped",false): origin=a.source+a.axis*a.travel
+	releases.append({tick=b.tick,leader=who.id,source=origin,altitude=who.altitude,axis=a.axis,
+		start=a.source,point=a.point,shape=a.shape,positions=positions,ids=ids,heights=heights})
 	var dps=0.
 	for s in squad.members:
 		if s.hp>0: dps+=s.power*s.u.damage/s.interval
@@ -81,7 +95,9 @@ func _strike(b,squad,who):
 	squad.charge=0
 
 func prepare(b):
-	markers.clear()
+	windups.clear()
+	while not releases.is_empty() and b.tick-releases[0].tick>b.tps:
+		releases.pop_front()
 	for squad in squads:
 		if squad.area.is_empty():
 			if squad.charge<squad.need:
@@ -104,7 +120,7 @@ func prepare(b):
 		if b.tick>=a.due and (a.shape!="冲" or _rush(b,who,a)):
 			_strike(b,squad,who)
 		else:
-			markers.append(a)
+			windups.append(a)
 	# Every ready squad observes the same positions, even on simultaneous charges.
 	for pair in moves: pair[0].pos=pair[1]
 	moves.clear()
@@ -142,6 +158,6 @@ func retire(b):
 	for i in range(squads.size()-1,-1,-1):
 		var squad=squads[i]
 		if b.winner<0 and squad.members.any(func(s): return s.hp>0): continue
-		if not squad.area.is_empty(): markers.erase(squad.area)
+		if not squad.area.is_empty(): windups.erase(squad.area)
 		_cancel(b,squad)
 		squads.remove_at(i)

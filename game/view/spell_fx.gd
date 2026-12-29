@@ -16,6 +16,7 @@ const TINT={
 const Elements=preload("element_fx.gd")
 const STATUS={"M02":"frost_until","M03":"stun_until","M05":"root_until","M06":"shred_until","M07":"silence_until"}
 var elements=Elements.new()
+var skills=preload("skill_bursts.gd").new()
 var game
 var field
 var preview={}
@@ -31,6 +32,7 @@ func bind_game(app):
 	field=app.field
 	add_child(elements)
 	elements.setup(field)
+	skills.setup(self,Elements.noise_tile)
 	queue_redraw()
 
 func aim(sample:Dictionary,origin:Vector2):
@@ -46,11 +48,13 @@ func _process(_delta):
 	if not game or not is_visible_in_tree(): return
 	var b=game.b
 	var show_battle=game.mode=="battle" and b.running and not field.gallery
-	var live=show_battle and (not preview.is_empty() or (b.waves and not b.waves.markers.is_empty()) or
-		(field.show_effects and not b.magic.events.is_empty() and b.tick-b.magic.events.back().tick<=100))
+	var has_skills=b.waves and (not b.waves.windups.is_empty() or not b.waves.releases.is_empty())
+	var has_spells=not b.magic.events.is_empty() and b.tick-b.magic.events.back().tick<=100
+	var live=show_battle and (not preview.is_empty() or (field.show_effects and (has_skills or has_spells)))
 	if active or live:
 		var extra=game.after if b.winner>=0 else clampf(game.accumulator,0.,b.dt)
 		elements.present(b,show_battle and field.show_effects,extra)
+		skills.present(self,b,extra,show_battle and field.show_effects)
 		queue_redraw()
 	active=live
 
@@ -58,10 +62,9 @@ func _draw():
 	if not game or game.mode!="battle" or field.gallery: return
 	var b=game.b
 	if not b.running: return
-	if b.waves and b.winner<0:
-		for area in b.waves.markers: _warning(area,b.tick)
 	if field.show_effects:
 		var extra=game.after if b.winner>=0 else clampf(game.accumulator,0.,b.dt)
+		if b.waves: skills.paint(self,b,extra)
 		var latest=b.magic.events.size()-1
 		marked.clear()
 		for i in range(latest,-1,-1):
@@ -71,35 +74,8 @@ func _draw():
 		for i in b.magic.events.size():
 			var e=b.magic.events[i]
 			var t=((b.tick-e.tick)*b.dt+extra)/Elements.DURATION
-			if e.has("slot") and t>=0. and b.tick-e.tick<4:
-				var col=Color(TINT[e.code],.65)
-				if e.code=="M08": _zone_line(e,col)
-				elif e.code in ["M07","M10"]: _outline(b,e,col)
-				else: _ring(e.point,maxf(.13,Spells.CARDS[e.code].radius if e.code!="M04" else .16),col,.65,false)
 			if t>=0. and t<1.: _impact(e,t,latest-i)
 	if not preview.is_empty() and b.winner<0: _target(b,preview)
-
-func _warning(a,tick):
-	var c=Color("75dcff") if a.team==0 else Color("ff8961")
-	var phase=clampf(float(tick-a.start)/maxi(1,a.due-a.start),0.,1.)
-	var p:Vector2=a.base
-	var axis:Vector2=a.axis
-	var outline=PackedVector2Array()
-	if a.shape in ["线","冲"]:
-		var side=axis.orthogonal()*a.width*.5
-		var end=p+axis*a.length
-		for v in [p-side,p+side,end+side,end-side]: outline.append(_screen(v))
-	else:
-		var sector=a.shape=="扇"
-		if sector: outline.append(_screen(p))
-		var arc=deg_to_rad(a.width) if sector else TAU
-		var r:float=.20 if a.shape=="链" else a.length
-		for i in (33 if sector else 32):
-			outline.append(_screen(p+axis.rotated(arc*(i/32.-.5))*r))
-	draw_colored_polygon(outline,Color(c,.05+.1*phase))
-	outline.append(outline[0])
-	draw_polyline(outline,Color(c,.55+.42*phase),1.4+phase,true)
-	draw_arc(_screen(p),6.,-PI/2.,-PI/2.+TAU*phase,20,c,2.,true)
 
 func _screen(v:Vector2)->Vector2:
 	return field.project_ground(v)

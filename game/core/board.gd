@@ -28,12 +28,12 @@ func make_group(code,kind="army"):
 
 func legal(slot,team=0):
 	if slot<0: return false
-	if team==1: return slot<48 and slot%8>=5
+	if team==1: return slot<48 and slot%8>=(4 if db.combat_v2 else 5)
 	return (slot<48 and slot%8<4) or (not db.combat_v2 and slot>=48 and slot<54)
 
 func order(team):
 	var result = []
-	for x in ([3,2,1,0] if team==0 else [5,6,7]):
+	for x in ([3,2,1,0] if team==0 else ([4,5,6,7] if db.combat_v2 else [5,6,7])):
 		for y in [2,3,1,4,0,5]: result.append(y*8+x)
 	if team==0 and not db.combat_v2:
 		for y in 6: result.append(48+y)
@@ -126,7 +126,7 @@ func drop(code,k,expected):
 func deploy(g):
 	if g.entered: return
 	g.entered = true
-	var center = Vector2(g.slot%8+0.5,(int(g.slot)>>3)+0.5)
+	var center=Arena.origin(int(g.slot),db.combat_v2)+Vector2(.5,.5)
 	spawn(g.team,g.code,center,g)
 	if tick>0 or g.late: flashes.append([center,tick])
 

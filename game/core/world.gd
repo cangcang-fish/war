@@ -636,7 +636,7 @@ func ai_attack_cards(reverse=false):
 	# the queue, but cards can only fill genuinely free deployment slots.
 	var p=parties[turn]
 	var held=cards(p)
-	var free=maxi(0,(17 if reverse else 23)-p.army.size())
+	var free=maxi(0,(17 if reverse and not db.combat_v2 else 23)-p.army.size())
 	if p.counter>=0: return mini(free,held)
 	if duel: return mini(free,maxi(0,held-reserve_count(turn)))
 	return mini(free,mini(held,maxi(int(p.army.is_empty()),int(held-reserve_count(turn)))))
@@ -662,7 +662,7 @@ func deploy_ai(side,army,kind,limit,skip=0):
 func relief_count(side:int,k:int,occupied:int)->int:
 	var key=k==stronghold(side)
 	var pool=cards(parties[side])-(0 if key else protected_cards(side))
-	return mini(maxi(0,18-occupied),mini(pool,2 if key else ordinary_reserve(side)))
+	return mini(maxi(0,(24 if db.combat_v2 else 18)-occupied),mini(pool,2 if key else ordinary_reserve(side)))
 
 func first_capture_available(c):
 	return regional_guards and c.owner<0 and c.id%12!=0 and not captures.has(str(c.id))
@@ -716,7 +716,7 @@ func invade(k):
 	if c.owner>=0 and parties[c.owner].king==k: d.push_front(king(c.owner))
 	if turn!=player: deploy_ai(turn,a,"army",a.size()+ai_attack_cards(reverse),protected_cards(turn))
 	if c.owner>=0 and c.owner!=player:
-		var limit=18
+		var limit=24 if db.combat_v2 else 18
 		var skip=0
 		if duel:
 			limit=d.size()+relief_count(c.owner,k,d.size())
