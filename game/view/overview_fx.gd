@@ -170,22 +170,12 @@ func _px(p):
 func _glow(p,r,c,gain):
 	draw_texture_rect(halo,Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2),false,Color(c,clampf(gain,0,1)))
 
-func _spark(p,c,t,seed_id,scale,gain):
-	if t>=1: return
+func _spark(p,c,t,scale,gain):
+	if t>=1.: return
 	var k=scale*unit_px
 	var f=(1.-t)*gain
-	_glow(p,15*k,c,f*.82)
-	_glow(p,4.4*k,Color.WHITE,f)
-	for i in (13 if scale>1.25 else 6):
-		var axis=Vector2.RIGHT.rotated(2.4*i+seed_id*.91)
-		var r=k*(5+(seed_id+13*i)%10)
-		var tip=p+axis*r*(.65+t*.95)+Vector2.DOWN*t*t*5
-		var side=axis.orthogonal()*maxf(.6,.9*k)*(1.-.65*t)
-		var base=tip-axis*r*.58
-		draw_colored_polygon([tip,base+side,base-side],Color(c.lerp(Color.WHITE,.49),f))
-		draw_line(base,p+axis*r*t,Color(c,f),.9,true)
-		if i%2==0: draw_line(tip+axis*2,tip+axis*(3.+k*1.7),Color(HOT,f*.87),1.1,true)
-	if t<.45: draw_circle(p,2.15*k,Color(Color.WHITE,gain),true,-1,true)
+	_glow(p,12.*k,c,f*.79)
+	_glow(p,3.*k,c.lerp(HOT,.37),f)
 
 func _beam(a,b,c,width,gain):
 	if a.distance_squared_to(b)<.1: return
@@ -394,9 +384,9 @@ func _air_impact(e,p,age,gain):
 		for hit in e.extra_at:
 			var q=_px(hit)
 			_bolt(p,q,e.actor,gain*(1.-t),.84*unit_px)
-			_spark(q,tint,t,e.target,.66,gain)
+			_spark(q,tint,t,.66,gain)
 	var strong=e.route=="HA" or (e.route=="O9" and e.sequence%3==0)
-	_spark(p,tint,t,e.actor,1.19 if strong else .71,gain)
+	_spark(p,tint,t,1.19 if strong else .71,gain)
 
 func _draw():
 	if not sim or not visible or not field.show_effects: return
@@ -446,15 +436,6 @@ func _draw():
 				if item and gain>0.: _trace(actor,item,e,1.,gain*maxf(0.,1.-(age+fraction*sim.dt)/.125))
 			continue
 		if route in arrows.ROUTES:
-			# A few dim flecks at the recorded contact, with no white core.
-			var t=(age+fraction*sim.dt)/.09
-			if t<1. and _gain(p,6,1)>0:
-				var tone=field.models.ELEMENTS.get(sim.soldiers[e.actor].u.id,Color("75c2c7"))
-				var size=unit_px*(1.32 if route=="E1" else 1.)
-				for j in 3:
-					var d=Vector2.RIGHT.rotated(e.actor+TAU*j/3.)*size
-					var start=p+d*(1.+4.*sqrt(t))
-					draw_line(start,start+d*2.5,Color(tone,.58*(1.-t)),1.,true)
 			continue
 		var heavy=route=="O8"
 		var magic=route in ["O1","U2","N11"]
@@ -466,30 +447,30 @@ func _draw():
 			_air_impact(e,p,age,gain)
 		elif route=="O1":
 			if age<.12: _bolt(_px(e.origin),p,e.actor,gain*(1.-age/.12),unit_px)
-			_spark(p,VOLT,age/.14,e.target,1.1,gain)
+			_spark(p,VOLT,age/.14,1.1,gain)
 			for target in e.extra_at:
 				var end=_px(target)
 				if age<.08: _bolt(p,end,e.target,gain*(1.-age/.08),unit_px*.68)
-				_spark(end,VOLT,age/.11,e.actor,.75,gain)
+				_spark(end,VOLT,age/.11,.75,gain)
 		elif route=="U2":
-			_spark(p,ICE,age/.16,e.target,1.,gain)
+			_spark(p,ICE,age/.16,1.,gain)
 			if not e.extra.is_empty():
 				if not sim.soldiers[e.target].airborne: _frost(e.point,age/.28,gain)
-				for target in e.extra_at: _spark(_px(target),ICE,age/.2,e.actor,.88,gain)
+				for target in e.extra_at: _spark(_px(target),ICE,age/.2,.88,gain)
 		elif route=="N11" and e.sequence%3==0:
 			var origin=_px(field.world(e.origin,.22))
 			for target in [e.at]+e.extra_at:
 				var end=_px(target)
 				_beam(origin,end,AXE,4*unit_px,gain*(1.-age/.3))
-				_spark(end,AXE,age/.27,e.actor,1.5,gain)
+				_spark(end,AXE,age/.27,1.5,gain)
 		else:
 			var item=field.models.used.get(e.actor)
 			var duration=.096 if route in LANCE else .125
 			if item and a.melee and age<duration: _trace(a,item,e,1.,gain*(1.-age/duration))
 			var mounted=route in ["H2","E2"] and e.sequence==1
 			var power=1.68 if heavy else (1.36 if mounted or route=="H8" else .86)
-			_spark(p,ICE if route in THROWN else (AXE if heavy else WARM),age/.15,e.target,power,gain)
-			for target in e.extra_at: _spark(_px(target),WARM,age/.11,e.actor,.61,gain)
+			_spark(p,ICE if route in THROWN else (AXE if heavy else WARM),age/.15,power,gain)
+			for target in e.extra_at: _spark(_px(target),WARM,age/.11,.61,gain)
 	if not field.detailed or elapsed>0: return
 	for a in sim.alive:
 		if not a.melee or a.moving or a.cooldown<0 or a.cooldown>.4: continue

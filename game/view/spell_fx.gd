@@ -274,6 +274,8 @@ func _laser(points,c,w,a):
 	_line(points,Color(WHITE,a),maxf(.8,w*.45))
 
 func _ice(p:Vector2,k:float,angle:float,c:Color,a:float):
+	# At the first and last sample the crystal collapses to a point.
+	if k<.5 or a<.015: return
 	var d=Vector2.UP.rotated(angle)*k
 	var n=d.orthogonal()*.36
 	var tip=p+d
@@ -285,6 +287,7 @@ func _ice(p:Vector2,k:float,angle:float,c:Color,a:float):
 	draw_line(tip,base,Color(WHITE,a),1.,true)
 
 func _bramble(p:Vector2,k:float,c:Color,a:float):
+	if k<.05 or a<.015: return
 	for s in [-1,1]:
 		var d=Vector2(s,1)*k
 		var path=[p+Vector2(4,2)*d,p+Vector2(13,-9)*d,p+Vector2(9,-25)*d,p+Vector2(2,-13)*d]
@@ -326,18 +329,7 @@ func _impact(e,t:float,order:int):
 	var a=(1.-smoothstep(.47,.92,t))/(1.+order*.56)
 	if a<.035: return
 	for i in e.positions.size():
-		var delay=.15
-		match e.code:
-			"M01": delay=.24
-			"M02": delay=.22+fmod(i*.133,.258)
-			"M03": delay=.13
-			"M04": delay=.083*i
-			"M05": delay=.24+.017*i
-			"M06": delay=.21
-			"M07": delay=.31
-			"M08": delay=.44*e.point.distance_to(e.positions[i])/maxf(.01,e.point.distance_to(e.tip))
-			"M09": delay=.39
-			"M10": delay=.06+.018*(i%6)
+		var delay=Elements.impact_delay(e,i)
 		var gain=a*smoothstep(delay,delay+.075,t)*(1.-smoothstep(delay+.1,delay+.34,t))
 		if gain<.02: continue
 		var m=_scale(e.positions[i])
@@ -346,4 +338,4 @@ func _impact(e,t:float,order:int):
 		if e.code=="M09" or e.code=="M07" or e.code=="M05":
 			_glow(chest,(15. if e.damage[i]==200 else 9.)*m,c,gain*.55)
 		else:
-			_star(chest,(12. if e.code=="M01" and e.damage[i]==140 else 5.)*m,c,gain*.82)
+			_glow(chest,(14. if e.code=="M01" and e.damage[i]==140 else 7.)*m,c,gain*.65)

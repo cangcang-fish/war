@@ -566,3 +566,19 @@ func judgment(e,p,k,t,a):
 		strip(bowl,3.8*k,gold,a)
 		_glow(pan,20.*k,jade,a)
 	gleam(center+Vector2.UP*15.*k,13.*k,gold,a)
+
+# Fraction of DURATION shared by the contact glow and the 3D ejecta.
+static func impact_delay(e,i:int)->float:
+	var delay=.15
+	match e.code:
+		"M01": delay=.24
+		"M02": delay=.22+fmod(i*.133,.258)
+		"M03": delay=.13
+		"M04": delay=.083*i
+		"M05": delay=.24+.017*i
+		"M06": delay=.21
+		"M07": delay=.31
+		"M08": delay=.44*e.point.distance_to(e.positions[i])/maxf(.01,e.point.distance_to(e.tip))
+		"M09": delay=.39
+		"M10": delay=.06+.018*(i%6)
+	return delay

@@ -243,27 +243,16 @@ func _impact_round(e,p,t,a):
 	_glow(p,42.*k,FIRE,a*(1.-f))
 	_glow(p,16.*k,HONEY,a*(1.-smoothstep(.04,.32,f)))
 	for q in e.extra_at: _glow(host._px(q),14.*k,FIRE,a*(1.-f))
-	for j in (7 if host.busy else 15):
-		var d=Vector2.from_angle(j*2.4+e.actor)
-		var x=p+d*(12.+j%7*5.)*k*sqrt(f)+Vector2.DOWN*(37.*f*f-33.*f)*k
-		if j%3==0: draw_circle(x,2.5*k*(1.-f),Color("503536",a))
-		else: draw_line(x,x-d*k*6.,Color(HONEY if j%2 else FIRE,a*(1.-f)),1.4*k,true)
 
-func _sword_hit(e,age,p,a):
+func _sword_hit(age,p,a):
 	var t=age/.12
 	if t>=1.: return
 	var power=(1.-t)*a
 	_glow(p,10.*k,HONEY,.83*power)
-	var incoming=host._px(field.world(e.origin,.12)).direction_to(p)
-	if incoming.is_zero_approx(): incoming=Vector2.RIGHT
-	for j in (3 if host.busy else 5):
-		var d=incoming.rotated((j-2.)*.78+.28*sin(e.actor+j*11.))
-		var end=p+k*(d*(2.+sqrt(t)*(7.+4.*sin(j*4.2+e.target)))+Vector2.DOWN*(t*t*9.-t*12.))
-		draw_line(end-d*k*(1.7+2.*power),end,Color(HONEY if j%2 else Color("fff1c6"),power),1.15*k,true)
 
 func _hit(e,age,p,a):
 	if e.weapon=="H11":
-		_sword_hit(e,age,p,a)
+		_sword_hit(age,p,a)
 		return
 	if e.weapon=="H84":
 		_impact_round(e,p,age,a)
@@ -298,11 +287,6 @@ func _hit(e,age,p,a):
 	var color=HONEY if e.weapon=="O84" else ICE
 	var f=age/.24
 	if f>=1.: return
-	for j in (5 if host.busy else 10):
-		var dir=Vector2.from_angle(j*2.4+e.actor)
-		var v=dir*(9+j%5*4)*k
-		var tip=p+v*sqrt(f)+Vector2.DOWN*(f*f*13.-f*11.)*k
-		draw_line(tip,tip-v*.26,Color(color,a*(1.-f)),1.25*k,true)
 	_glow(p,13*k,color,a*(1.-f))
 
 func _draw():

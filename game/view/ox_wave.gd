@@ -63,6 +63,10 @@ func impact(center: Vector3, age: float, radius: float, seed_id: int,flash_core=
 	var r := 0.12 + 0.84 * (1.0 - pow(1.0 - t, 3.3))
 	var fade := 1.0 - smoothstep(0.44, 1.0, t)
 	var edge := GOLD.lerp(OCHRE, smoothstep(0.15, 0.68, t)).lerp(SOIL, 1.0 - fade)
+	if not flash_core:
+		# In overview the bright sparks are at the blade. Break up the ground
+		# crest so it reads as rolling dirt instead of a dotted targeting ring.
+		edge = edge.lerp(SOIL, 0.58)
 	# Short tangents merge into broken crests. The bright lip sits above
 	# a wider burnt-orange band so both survive the small battle camera.
 	for i in 36:
@@ -73,13 +77,14 @@ func impact(center: Vector3, age: float, radius: float, seed_id: int,flash_core=
 			var length := r * 0.183 * minf(1.0, fade * (1.1 + k * 0.035))
 			if not flash_core:
 				w*=.52
-				length*=.55+.024*k
-			var tip := arc.x * (r - k * 0.0008) + Vector3.UP * 0.026
+				length*=.28+.016*k
+			var drift := 1.0 if flash_core else 0.82 + 0.013 * k
+			var tip := arc.x * (r * drift - k * 0.0008) + Vector3.UP * 0.026
 			_piece(tip - arc.x * w * 0.36, arc, Vector3(w, 0.023, length), edge.lerp(SOIL, 0.52))
-			if i % 7 != 1:
+			if i % 7 != 1 and (flash_core or k < 7):
 				_piece(tip + Vector3.UP * 0.016, arc, Vector3(w * 0.51, 0.017, length * 0.97), edge.lerp(HOT, 0.38 * fade if k < 9 else 0.0))
 		if i % 12 < (7 if flash_core else 3) and age > 0.036 and k < 8 + 15 * fade:
-			var inner := r * (0.58 + 0.24 * t)
+			var inner := r * (0.58 + 0.24 * t) * (1.0 if flash_core else 0.72 + 0.021 * k)
 			_piece(arc.x * inner + Vector3.UP * 0.024, arc, Vector3(0.036 * fade, 0.019, inner * 0.18 * fade), edge.lerp(OCHRE, 0.35 * fade))
 	# A very short white-hot cross, then a fan of tapered sparks.
 	if flash_core and age < 0.14:

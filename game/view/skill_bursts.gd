@@ -75,11 +75,17 @@ func _project(p:Vector2,h:float)->Vector2:
 	var pixel=f.camera.unproject_position(Vector3(p.x,h,p.y))
 	return f.image.position-f.overlay.position+pixel*f.image.size/Vector2(f.stage.size)
 
+static func hit_delay(route:String,shape:String,index:int)->float:
+	return .032*index if shape=="链" else (.013*index if route in ARROWS else 0.)
+
 func _height(s,altitude:float)->float:
+	return contact_height(canvas.field.models,s,altitude)
+
+static func contact_height(models,s,altitude:float)->float:
 	if s.airborne:
-		var meta=canvas.field.models.manifest[s.u.id]
+		var meta=models.manifest[s.u.id]
 		return lerpf(meta.low,meta.high,altitude)
-	return .1822*s.u.stature*(.77 if s.u.id=="N11" else .58)
+	return .1822*s.u.get("stature",1.)*(.77 if s.u.id=="N11" else .58)
 
 func _scale(p:Vector2)->float:
 	return clampf(canvas._screen(p).distance_to(canvas._screen(p+Vector2(.2,0.)))/36.,.70,1.55)
@@ -270,7 +276,7 @@ func _burst(b,e,age:float):
 					_trail(source.lerp(tip,.28+.72*t)+offset,tip+offset,c,k*.64,a*.72)
 		elif route in BLAST:
 			canvas._glow(aim,46.*k,FIRE,.87*a)
-			_sparks(aim,FIRE,k*1.5,t,seed,16)
+			if count==0: _sparks(aim,FIRE,k,t,seed,7)
 		elif chain and count==0:
 			canvas._glow(source,16.*k,c,a)
 		if count==0 and not caster.melee and not chain and route not in BLAST:
@@ -278,7 +284,7 @@ func _burst(b,e,age:float):
 	for i in count:
 		var s=b.soldiers[e.ids[i]]
 		var p=_project(e.positions[i],_height(s,e.heights[i]))
-		var delay=.032*i if chain else (.013*i if route in ARROWS else 0.)
+		var delay=hit_delay(route,e.shape,i)
 		var u=(age-delay)/duration
 		if u<0.: break
 		var opacity=1.-smoothstep(.08,.56,u)
@@ -300,7 +306,6 @@ func _burst(b,e,age:float):
 			elif route in ["E5","E8","H5"] and u<.85:
 				canvas._bramble(p,k*.72*sin(PI*u),c,1.-smoothstep(.36,.85,u))
 			elif route=="N10": _bolt(aim+Vector2.UP*35.*k,p,c,k,age,seed+i)
-			_sparks(p,c,k,u,seed+i,5+2*tier if rich else 3)
 		# No impact, even a minor one, is fabricated outside the hit list.
 		if opacity>.02:
-			canvas._star(p,(6. if rich else 3.6)*k,c,opacity)
+			canvas._glow(p,(9. if rich else 6.)*k,c,opacity*.65)

@@ -7,7 +7,7 @@ var host=preload("field_host.gd").new()
 const GRADE=preload("dusk_grade.gdshader")
 const STEPS=192
 const HITS=128
-const CHIPS=280
+var scatter=preload("impact_scatter.gd").new()
 const QUIET_STRIDES=["H2","E2","O5"]
 var field
 var sun
@@ -15,8 +15,8 @@ var camp=Camp.new()
 var grade=ShaderMaterial.new()
 var plume=ShaderMaterial.new()
 var pools=[]
-var cursor=[0,0,0]
-var used=[0,0,0]
+var cursor=[0,0]
+var used=[0,0]
 var recent={}
 var wake={}
 var last=-1
@@ -45,6 +45,8 @@ func setup(view,light):
 	field=view
 	sun=light
 	hide()
+	add_child(scatter)
+	scatter.setup(view.models)
 	add_child(camp)
 	camp.build()
 	var noise=FastNoiseLite.new()
@@ -60,7 +62,7 @@ func setup(view,light):
 	plume.render_priority=-1
 	var quad=QuadMesh.new()
 	quad.material=plume
-	for n in [STEPS,HITS,CHIPS]: pools.append(_pool(quad,n))
+	for n in [STEPS,HITS]: pools.append(_pool(quad,n))
 	field.scenery.add_child(host)
 	host.build(field)
 	# Low firelight and rising smoke on the camp side of the boundary.
@@ -124,10 +126,11 @@ func stop():
 	field.scenery._fill.light_energy=.69
 	field.scenery._fill.rotation_degrees=Vector3(-20,155,0)
 	field.scenery._fill.light_color=Color("ffc685")
-	for i in 3:
+	for i in pools.size():
 		pools[i].visible_instance_count=0
 		cursor[i]=0
 		used[i]=0
+	scatter.clear()
 	host.reset()
 	last=-1
 	recent.clear()
@@ -172,19 +175,13 @@ func _stride(sim,s,t,busy):
 	var drift=-s.facing.x*.075+kick*.04
 	_puff(0,at,size,size*.42,t,.36+.06*kick,drift,0.,Color("e6b57d",.20))
 
-func _burst(p,t,hot,busy,seed_id):
+func _burst(p,t,hot):
 	var d=1.5 if hot else 1.
 	for side in [-1,1]:
 		var offset=Vector3(side*.041,.02,0)
-		_puff(1,p+offset,.45*d,.33*d,t,.55*d,side*.18*d,1.,Color("eab780",.48))
+		_puff(1,p+offset,.34*d,.23*d,t,.37*d,side*.18*d,1.,Color("eab780",.26))
 	if hot:
 		_puff(1,p,.63,.66,t,1.28,.13,2.,Color("66514b",.64))
-	for j in (4 if busy else (13 if hot else 7)):
-		var r=sin(j*8.04+seed_id*31.)
-		var l=.012+.01*absf(r)
-		var at=p+Vector3(.026*r,.012,.078*sin(j*17.3+seed_id))
-		var ink=Color("ffb94f" if j%3 else "7e553b",.91)
-		_puff(2,at,l,l*(2.3 if j%3 else 1.),t,.26+.11*absf(r),r*d*.235,3.,ink)
 
 func _impacts(sim,fx,t,busy):
 	# Merge simultaneous contacts along the front. Only actual strikes
@@ -199,7 +196,7 @@ func _impacts(sim,fx,t,busy):
 		var cell=Vector3i(floori(e.point.x*3.),floori(e.point.y*3.),int(gun))
 		if recent.get(cell,-1.)>t: continue
 		recent[cell]=t+(.15 if busy else .095)
-		_burst(Vector3(e.point.x,.013,e.point.y),e.tick*sim.dt,gun or e.route=="O8",busy,e.actor)
+		_burst(Vector3(e.point.x,.013,e.point.y),e.tick*sim.dt,gun or e.route=="O8")
 	for shot in sim.shots:
 		if shot.fired<=last: continue
 		var s=sim.soldiers[shot.a]
@@ -228,17 +225,19 @@ func sync(sim,fx):
 		var busy=sim.alive.size()>180
 		var t=sim.tick*sim.dt
 		_impacts(sim,fx,t,busy)
+		scatter.collect(sim,fx,last,busy)
 		last=sim.tick
 		wake.clear()
 		for s in sim.alive:
 			if s.hp<=0 or s.airborne: continue
 			if s.moving: _stride(sim,s,t,busy)
-		for i in 3: pools[i].visible_instance_count=used[i]
+		for i in pools.size(): pools[i].visible_instance_count=used[i]
 	present(sim,fx.fraction)
 
 func present(sim,fraction):
 	if not running: return
 	var seconds=(sim.tick+fraction)*sim.dt
+	scatter.present(seconds,field.lens.distance)
 	grade.set_shader_parameter("seconds",seconds)
 	grade.set_shader_parameter("offset",field.lens.center*.12)
 	grade.set_shader_parameter("density",field.lens.distance*.14)

@@ -23,9 +23,6 @@ void vertex(){
 		if(kind>3.5){
 			drift=vec3(.66*a+.09*sin(8.*a+seed),1.16*a,0.);
 			growth=.3+1.08*a;
-		}else if(kind>2.5){
-			drift=vec3(h*a,.19*a+1.05*a*(1.-a),.07*sin(seed*10.)*a);
-			growth=1.-.53*a;
 		}else if(kind>1.5){
 			drift=vec3(h*(1.-(1.-a)*(1.-a))+.24*a,.29*a+.065*sin(3.14*a),0.);
 			growth=.27+1.15*sqrt(a);
@@ -42,16 +39,11 @@ void vertex(){
 void fragment(){
 	vec2 p=UV-.5;
 	float a=age;
-	if(kind>2.5 && kind<3.5){
-		ALBEDO=COLOR.rgb;
-		ALPHA=COLOR.a*(1.-a*a)*(1.-smoothstep(.23,.5,length(p)));
-	}else{
-		vec2 sample_pos=UV*.37+vec2(seed+.05*a,seed*.72+a*.19);
-		float n=texture(cloud,sample_pos).r*.69+texture(cloud,sample_pos*2.83-vec2(0.,a*.22)).r*.31;
-		float d=length(p)*2.+.56*(.5-n);
-		float cover=(1.-smoothstep(.07,1.,d))*(.28+1.1*n);
-		float life=smoothstep(0.,kind>3.5?.22:.08,a)*(1.-smoothstep(.15,1.,a));
-		ALBEDO=COLOR.rgb*(.78+.42*n-.21*p.y);
-		ALPHA=COLOR.a*cover*life;
-	}
+	vec2 sample_pos=UV*.37+vec2(seed+.05*a,seed*.72+a*.19);
+	float n=texture(cloud,sample_pos).r*.69+texture(cloud,sample_pos*2.83-vec2(0.,a*.22)).r*.31;
+	float d=length(p)*2.+.56*(.5-n);
+	float cover=(1.-smoothstep(.07,1.,d))*(.28+1.1*n);
+	float life=smoothstep(0.,kind>3.5?.22:.08,a)*(1.-smoothstep(.15,1.,a));
+	ALBEDO=COLOR.rgb*(.78+.42*n-.21*p.y);
+	ALPHA=COLOR.a*cover*life;
 }
