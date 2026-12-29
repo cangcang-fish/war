@@ -822,7 +822,6 @@ func _input(event):
 			KEY_HOME: map_view.overview()
 			KEY_K: locate_king()
 			KEY_J: hex_rival()
-			KEY_V: hex_costs()
 			KEY_F1,KEY_L: hex_panel(8)
 			KEY_ESCAPE:
 				map_view.plan(false)
@@ -2342,6 +2341,8 @@ func hex_ui():
 	for i in 3:
 		if w.cities[3*district+i].owner==w.player: count+=1
 	var banner=ui.art("tag",22,91,233,42,GOLD)
+	map_view.district_tag=banner
+	map_view.place_district()
 	ui.icon("shield",25,21,.71,ICE,banner)
 	ui.label(w.cities[3*district].name+"辖区    %d / 3"%count,45,1,177,40,16,HUD.SUN,1,banner)
 	if menu_open: map_menu(p)
@@ -2355,11 +2356,10 @@ func hex_ui():
 	else:
 		tab=-1
 		if map_view.planning:
-			var bar=ui.art("tag",974,90,444,45,GOLD)
+			var bar=ui.art("tag",1140,90,278,45,GOLD)
 			ui.label("可达   ·   余 %d 点"%p.ap,12,1,159,43,16,Color("8ff5c8"),1,bar)
 			ui.icon("swords",187,22,.68,PINK,bar)
 			ui.label("交战",202,1,56,43,16,HUD.PALE,1,bar)
-			ui.action("全部耗点  V",270,4,166,37,hex_costs,"on" if map_camera.get("costs",false) else "plain","ap",15,bar)
 		else:
 			for a in w.hex.armies:
 				if a.victim==w.player and not a.returning:
@@ -2409,10 +2409,10 @@ func hex_panel(index):
 	if index==6: camp_ids=[]
 	map_ui()
 
-func hex_trade(page):
+func hex_trade(page,focus_card=""):
 	var k=w.parties[w.player].king
 	if not w.can_manage(k): k=-1
-	HexTradeUI.new().open(self,k,page)
+	HexTradeUI.new().open(self,k,page,focus_card)
 
 func hex_rival():
 	var n=w.parties.size()
@@ -2424,12 +2424,6 @@ func hex_rival():
 		close_panel()
 		map_view.center_cell(w.parties[i].king_hex)
 		return
-
-func hex_costs():
-	map_view.plan(true)
-	if map_view.camera.zoom<=1.7: map_view.center_cell(w.parties[w.player].king_hex)
-	map_camera.costs=not map_camera.get("costs",false)
-	close_panel()
 
 func hex_click(k):
 	if k<0:
@@ -2584,7 +2578,7 @@ func hex_dispatch():
 func hex_manual():
 	var box=side_frame("行军图例","",false)
 	var entries=[
-		["出发","点击王冠或按 K 选王，绿色外圈内本轮可达。按 V 展开全部耗点。"],
+		["出发","点击王冠或按 K 选王，绿色外圈内本轮可达，悬停查看路线总消耗。"],
 		["地形","平原、农田、桥和城门各 1 点。森林、丘陵、浅滩各 2 点。山脉、火山和深水不可走。"],
 		["接敌","点击目的地确认。进城只付路费，交叉双剑表示要战斗，跨轮行军不会自动开战。"],
 		["补给","野外扎营花 1 点和金币。驻城补兵只花金币。驻己城可招募和编入随军。"],

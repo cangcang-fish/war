@@ -35,13 +35,16 @@ var ghost
 var preview
 var hover_id=-1
 
-func open(game,city:int,section:String):
+func open(game,city:int,section:String,focus_card:String=""):
 	app=game
 	w=app.w
 	ui=app.ui
 	k=city
 	app.mode="hex_trade"
 	ui.place(self,0,0,1440,900)
+	if section=="army" and focus_card!="":
+		chosen=focus_card
+		shop=1 if focus_card in Trade.PRICES else 0
 	_tab(section)
 
 func _back():
@@ -117,11 +120,10 @@ func _image(key,x,y,width,height,parent):
 	ui.place(face,x,y,width,height,parent)
 
 func _promotion(code,x,y,width,count,marked):
-	var u=w.db.units[code]
 	var tile=ui.button("",x,y,width,width*1.4,Callable(),Color("102338"),HUD.PALE,16,self)
 	tile.mouse_default_cursor_shape=CURSOR_POINTING_HAND
-	tile.tooltip_text="%s → %s\n%s"%[w.db.units[Trade.previous(w,code)].name,u.name,u.skill]
-	_image("T%d"%u.tier,0,0,width,width*1.4,tile)
+	tile.tooltip_text=Trade.title(code)+"  ·  可用于任意符合条件的军团"
+	_image(code,0,0,width,width*1.4,tile)
 	if count>0:
 		var badge=ui.rect(width-33,3,30,24,HUD.INK,HUD.GOLD,2,tile)
 		_txt("×%d"%count,0,0,30,24,13,HUD.PALE,1,badge)
@@ -203,11 +205,10 @@ func _shop():
 	# stays visible even in a fully upgraded city. No scrolling or page swap.
 	var c=w.cities[k]
 	var p=_player()
-	var classes=[[],[],[]]
+	var classes=[[],Trade.promotion_stock(c.level),[]]
 	for code in w.shop_codes(k):
-		classes[0 if Trade.previous(w,code)=="" else 1].append(code)
+		if Trade.previous(w,code)=="": classes[0].append(code)
 	for offer in c.magic_stock: classes[2].append(offer.code)
-	classes[1].sort()
 	if chosen not in classes[shop]:
 		shop=0 if not classes[0].is_empty() else 2
 		chosen=classes[shop].front()
@@ -216,16 +217,17 @@ func _shop():
 	_section(82,413,1276,"⬆  晋升",HUD.GOLD)
 	ui.rect(955,128,1,248,EDGE,Color.TRANSPARENT,0,self)
 	if classes[1].is_empty():
-		_txt("升城后可购买本城兵种的晋升卡",100,517,1240,48,19,HUD.MUTED)
+		_txt("升至二级城池后可购买通用晋升卡",100,517,1240,48,19,HUD.MUTED)
 	for index in 3:
 		var ids=classes[index]
 		var lane=[850.,1280.,364.][index]
 		var step=lane/maxi(1,ids.size())
+		if index==1: step=minf(246.,step)
 		var width=mini(136,floori(step)-15)
 		var y=157 if index!=1 else 439
 		for i in ids.size():
 			var id=ids[i]
-			var mid=[83,80,984][index]+step*(i+.5)
+			var mid=[83,80,984][index]+(lane-step*ids.size())*.5+step*(i+.5)
 			var x=mid-width*.5
 			var sold=c.sold.has(id)
 			var cost
@@ -235,15 +237,12 @@ func _shop():
 				cost=Spells.CARDS[id].price
 				tile=_spell(id,x,y,width,false,false,_choose.bind(index,id))
 			else:
-				var u=w.db.units[id]
 				cost=Trade.price(w,id)
 				if index==0:
-					tile=ui.card(u,p.hand.get(id,0),x,y,width,self)
+					tile=ui.card(w.db.units[id],p.hand.get(id,0),x,y,width,self)
 				else:
 					tile=_promotion(id,x,y,width,p.promotions.get(id,0),false)
-					if i>0 and w.db.units[ids[i-1]].route!=u.route:
-						ui.rect(mid-step*.5,436,1,226,Color("8069488c"),Color.TRANSPARENT,0,self)
-					_txt(u.line+"系",x-3,y+width*1.4+4,width-52,28,15,HUD.PALE,0)
+					_txt(Trade.title(id),x-3,y+width*1.4+4,width-52,28,16,HUD.PALE,0)
 				tile.pressed.connect(_choose.bind(index,id))
 			if id==chosen: _mark(tile)
 			if sold:
@@ -281,19 +280,18 @@ func _shop_detail():
 		hint=spell.detail
 		if p.spells.size()>=4: caption="魔法手牌已满"
 	else:
-		var u=w.db.units[id]
 		cost=Trade.price(w,id)
 		if shop==1:
-			var old=w.db.units[Trade.previous(w,id)]
-			title="%s系  ·  %s阶晋升"%[u.line,"零一二三四五"[int(u.tier)]]
-			sub="%s   →   %s"%[old.name,u.name]
+			title=Trade.title(id)
+			sub="全军通用    ·    沿原兵种路线升一阶"
 			var count=0
 			for g in Trade.groups(w):
 				if Trade.eligible(w,g,id): count+=1
 			status="可用军团  %d 团    ·    已持有 %d 张"%[count,p.promotions.get(id,0)]
-			if u.tier==5: status+="    ·    本轮限购 1 张"
+			if id=="T5": status+="    ·    本轮限购 1 张"
 			hint="买入后，在随军编队中拖至亮起的军团格，确认晋升。"
 		else:
+			var u=w.db.units[id]
 			title=u.name
 			sub="%d 阶    ·    %s    ·    %d 人"%[u.tier,u.role,u.count]
 			status="兵牌持有  %d 张    ·    驻城可编入随军"%p.hand.get(id,0)
@@ -312,7 +310,7 @@ func _purchase(code,cycle):
 	if page!="units" or code!=chosen or cycle!=w.cycle or not _present(): return
 	match shop:
 		0: _commit(w.buy.bind(k,code),"获得兵牌 · "+w.db.units[code].name)
-		1: _commit(Trade.buy_promotion.bind(w,k,code),"获得晋升卡 · "+w.db.units[code].name)
+		1: _commit(Trade.buy_promotion.bind(w,k,code),"获得"+Trade.title(code)+"卡")
 		2: _commit(Trade.buy_magic.bind(w,k,_offer_index(code),code,cycle),"获得魔法 · "+Spells.CARDS[code].name)
 
 func _commit(change:Callable,success:String):
@@ -384,11 +382,11 @@ func _army():
 		_txt("尚未持有晋升卡" if hand_tab==0 else "尚未持有兵牌",344,704,959,67,19,HUD.MUTED)
 	for i in mini(8,ids.size()):
 		var id=ids[hand_offset+i]
-		var x=353+i*123
+		var x=353+i*123 if hand_tab!=0 else 368+i*178
 		if hand_tab==0:
 			var tile=_promotion(id,x,662,106,p.promotions[id],card==id)
 			tile.button_down.connect(_hold.bind(id))
-			_txt(w.db.units[id].name,x-7,811,120,30,14)
+			_txt(Trade.title(id),x-7,811,120,30,15)
 		else:
 			var tile=ui.card(w.db.units[id],p.hand[id],x,662,106,self)
 			tile.pressed.connect(_pick.bind(id))
@@ -435,8 +433,8 @@ func _preview(gid):
 		_txt("暂无可用卡牌",0,165,390,46,23,HUD.SUN,1,preview)
 		_txt("前往己方城池购买兵牌或晋升卡",0,237,390,37,16,HUD.MUTED,1,preview)
 		return
-	var u=w.db.units[card]
 	if hand_tab==1:
+		var u=w.db.units[card]
 		_txt("编入随军",0,7,390,45,25,HUD.SUN,1,preview,"title")
 		_txt("%s    ·    %d 人"%[u.name,u.count],0,98,390,40,21,MINT,1,preview)
 		_txt(u.skill,22,153,346,106,17,HUD.PALE,1,preview).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -444,26 +442,29 @@ func _preview(gid):
 		var enlist=_enlist.bind(card) if _present() else Callable()
 		_act("编入随军" if _present() else "须国王驻守己城",27,405,336,50,enlist,"on",18,preview)
 		return
-	var old=w.db.units[Trade.previous(w,card)]
-	_txt("晋升预览    ·    %s"%u.line,0,0,390,39,22,HUD.SUN,1,preview,"title")
-	_pair(old,u,58,preview,0)
 	var count=0
 	var current=null
 	for g in Trade.groups(w):
 		if Trade.eligible(w,g,card):
 			count+=1
 			if g.id==gid: current=g
-	var a="满编 %d 人"%old.count
-	var b="满编 %d 人"%u.count
-	var before="—"
-	var after="—"
-	if current!=null:
-		var health=Trade.promoted_hp(w,current,card)
-		a="%d 人"%current.hp.size()
-		b="%d 人"%health.size()
-		before="%.1f%%"%(100.0*Legion.health(current)/(old.count*old.hp))
-		after="%.1f%%"%(100.0*Legion.health({hp=health})/(u.count*u.hp))
-	var rows=[["人数",a,b],["总生命",before,after],["主动技",old.active.name,u.active.name]]
+	_txt(Trade.title(card),0,0,390,39,22,HUD.SUN,1,preview,"title")
+	if current==null:
+		var tier=int(card[1])
+		_pair({tier=tier-1,name="一二三四五"[tier-2]+"阶军团"},{tier=tier,name="一二三四五"[tier-1]+"阶军团"},58,preview)
+		_txt("可晋升 %d 团"%count,0,230,390,45,21,MINT,1,preview)
+		_txt("选择亮起的军团，查看晋升效果" if count else "没有能升到该阶的军团",0,290,390,45,17,HUD.MUTED,1,preview)
+		_txt("全军通用   ·   每次升一阶",0,373,390,41,16,HUD.ICE,1,preview)
+		return
+	var old=w.db.units[current.code]
+	var promoted=w.db.units[old.next]
+	_pair(old,promoted,58,preview)
+	var health=Trade.promoted_hp(w,current)
+	var a="%d 人"%current.hp.size()
+	var b="%d 人"%health.size()
+	var before="%.1f%%"%(100.0*Legion.health(current)/(old.count*old.hp))
+	var after="%.1f%%"%(100.0*Legion.health({hp=health})/(promoted.count*promoted.hp))
+	var rows=[["人数",a,b],["总生命",before,after],["主动技",old.active.name,promoted.active.name]]
 	for i in 3:
 		var y=208+i*43
 		_txt(rows[i][0],5,y,70,36,16,HUD.MUTED,0,preview)
@@ -471,9 +472,7 @@ func _preview(gid):
 		_txt("»",203,y,31,36,21,HUD.GOLD,1,preview)
 		_txt(rows[i][2],235,y,150,36,16,MINT,1,preview)
 	_txt("可晋升 %d 团    ·    %s"%[count,"保留生命比例，最低一半" if w.duel else "晋升后补满"],0,351,390,34,15,HUD.ICE,1,preview)
-	var callback=_promote.bind(card,gid) if current!=null else Callable()
-	var caption="确认晋升   ·   消耗 1 张" if current!=null else ("选择亮起的军团" if count else "暂无合格军团")
-	_act(caption,27,405,336,50,callback,"on",18,preview)
+	_act("确认晋升   ·   消耗 1 张",27,405,336,50,_promote.bind(card,gid),"on",18,preview)
 
 func _enlist(id):
 	if page!="army" or hand_tab!=1 or card!=id or not _present(): return
@@ -482,7 +481,7 @@ func _enlist(id):
 func _promote(id,gid):
 	if page!="army" or hand_tab!=0 or card!=id or gid!=target: return
 	target=-1
-	_commit(Trade.promote.bind(w,id,gid),"晋升完成 · "+w.db.units[id].name)
+	_commit(Trade.promote.bind(w,id,gid),Trade.title(id)+"完成")
 
 func _hold(id):
 	held=id
@@ -506,7 +505,7 @@ func _input(event):
 			ghost=ui.place(Control.new(),0,0,90,126,self)
 			ghost.mouse_filter=MOUSE_FILTER_IGNORE
 			ghost.modulate.a=.78
-			_image("T%d"%w.db.units[held].tier,0,0,90,126,ghost)
+			_image(held,0,0,90,126,ghost)
 		ghost.position=pos+Vector2(14,10)
 		var gid=_under_pointer(pos)
 		if hover_id!=gid:

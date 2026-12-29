@@ -54,13 +54,13 @@ void fragment() {
 		float grain = speck(floor(world*1.9));
 		float stroke = speck(floor(vec2(world.x+world.y*.47,world.y*.38)*1.57));
 		float focus = 1.-smoothstep(.52,1.45,length(fwidth(world)));
-		color *= .704 + sunlight*.38 + meadow_tone*.19 + (grain-.5)*.054*focus;
-		color += vec3(.17,.101,.01)*smoothstep(.46,.98,sunlight)*meadow_tone;
+		color *= .746 + sunlight*.33 + meadow_tone*.23 + (grain-.5)*.07*focus;
+		color += vec3(.154,.129,.014)*smoothstep(.46,.98,sunlight)*meadow_tone;
 		color += vec3(.21,.159,.064)*step(.949,stroke)*focus*meadow_tone;
 		vec2 cell = world*vec2(.47,.77);
 		vec2 v = fract(cell)-.5;
 		float dot_id = speck(floor(cell));
-		float petal = (1.-smoothstep(.22,.39,length(v)))*step(.932,dot_id);
+		float petal = (1.-smoothstep(.22,.39,length(v)))*step(.967,dot_id);
 		color += vec3(.245,.216,.14)*petal*focus;
 	}
 	if (front >= 0.0) {
@@ -70,7 +70,7 @@ void fragment() {
 		color = mix(color, vec3(1., .87, .52), .47 * (1. - smoothstep(.2, 5., abs(front - d))));
 	}
 	vec3 c = OUTPUT_IS_SRGB ? color : pow(color, vec3(2.2));
-	vec3 shade = vec3(0.61, 0.68, 0.78);
+	vec3 shade = vec3(0.49, 0.56, 0.64);
 	EMISSION = c * shade;
 	ALBEDO = c * (1.0 - shade);
 }

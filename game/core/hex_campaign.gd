@@ -136,7 +136,9 @@ func can_manage(k):
 	return super.can_manage(k) and (hex.is_empty() or (parties[turn].king==k and Trade.active(self)))
 
 func buy(k,code):
-	if not hex.is_empty() and Trade.previous(self,code)!="": return Trade.buy_promotion(self,k,code)
+	if not hex.is_empty():
+		var card=Trade.card_for(self,code)
+		if card!="": return Trade.buy_promotion(self,k,card)
 	return super.buy(k,code)
 
 func camp(ids:Array):
@@ -566,7 +568,7 @@ func read_candidate(path:String)->Dictionary:
 		snapshot=Grid.generate(state.map_seed,state.seats,state.players,state.layout)
 	if not candidate._install_hex(snapshot): return {}
 	candidate.rollback(state)
-	if not Validate.valid(candidate): return {}
+	if not Trade.consolidate(candidate) or not Validate.valid(candidate): return {}
 	return {state=state,snapshot=snapshot,profile=state.profile,digest=content.sha256_text()}
 
 func restore():

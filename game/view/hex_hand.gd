@@ -7,13 +7,12 @@ const WIDTH=122
 
 func populate(app,p,start):
 	var extra={}
-	for code in p.promotions:
-		if p.promotions[code]<=0: continue
-		var u=app.w.db.units[code]
-		var face=app.ui.button("",0,0,WIDTH,WIDTH*1.4,app.hex_trade.bind("army"),Color("102338"),app.HUD.PALE,16,self)
-		face.tooltip_text=u.name+"  ·  点击查看可晋升军团"
+	for code in app.w.Trade.PRICES:
+		if p.promotions.get(code,0)<=0: continue
+		var face=app.ui.button("",0,0,WIDTH,WIDTH*1.4,app.hex_trade.bind("army",code),Color("102338"),app.HUD.PALE,16,self)
+		face.tooltip_text=app.w.Trade.title(code)+"  ·  点击查看可晋升军团"
 		var texture=TextureRect.new()
-		texture.texture=load("res://view/promotions/T%d.png"%u.tier)
+		texture.texture=load("res://view/promotions/%s.png"%code)
 		texture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 		texture.mouse_filter=MOUSE_FILTER_IGNORE
 		app.ui.place(texture,0,0,WIDTH,WIDTH*1.4,face)
@@ -32,7 +31,7 @@ func populate(app,p,start):
 	for id in p.hand:
 		if not nodes.has(id): continue
 		ordered[id]=nodes[id]
-		nodes[id].pressed.connect(app.hex_trade.bind("army"))
+		nodes[id].pressed.connect(app.hex_trade.bind("army",id))
 		nodes[id].mouse_default_cursor_shape=CURSOR_POINTING_HAND
 		if ordered.size()==2: ordered.merge(extra)
 	ordered.merge(extra)

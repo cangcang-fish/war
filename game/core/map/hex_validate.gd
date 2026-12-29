@@ -30,9 +30,11 @@ static func _city(w,c,node,seen:Dictionary)->bool:
 	var owned=node.district<n and (node.district!=w.player or node.id==w.cfg.start[w.player])
 	if c.get("born_neutral")!=(not owned): return false
 	if not w.integer_between(c.get("owner"),-1,n-1) or not w.integer_between(c.get("level"),node.level,5): return false
-	if not w.integer_between(c.get("up"),-1,w.cycle) or not w.valid_inventory(c.get("sold"),w.db.units): return false
+	if not w.integer_between(c.get("up"),-1,w.cycle) or not c.get("sold") is Dictionary: return false
 	for code in c.sold:
-		if c.level!=5 or c.sold[code]!=w.cycle or w.db.units[code].tier!=5 or code not in w.shop_codes(c.id): return false
+		if c.level!=5 or c.sold[code]!=w.cycle: return false
+		if code=="T5": continue
+		if not w.db.units.has(code) or w.db.units[code].tier!=5 or code not in w.shop_codes(c.id): return false
 	if not _groups(w,c.get("fixed"),"fixed",seen) or not _groups(w,c.get("neutral"),"fixed",seen): return false
 	if not _groups(w,c.get("extra"),"extra",seen): return false
 	# Captures and attrition can leave a city empty until the next refresh.

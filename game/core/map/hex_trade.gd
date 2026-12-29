@@ -34,9 +34,53 @@ static func previous(w,code:String)->String:
 			if u.next==code: return u.id
 	return ""
 
+# The card is a destination tier. Only the actual living formation
+# determines the next template. It is never read from the purchase.
+const PRICES={"T2":60,"T3":80,"T4":120,"T5":180}
+
+static func title(card:String)->String:
+	return "零一二三四五"[int(card[1])]+"阶晋升"
+
+static func card_for(w,code:String)->String:
+	if code in PRICES: return code
+	if not w.db.units.has(code) or previous(w,code)=="": return ""
+	return "T%d"%w.db.units[code].tier
+
+static func promotion_stock(level:int)->Array:
+	var stock=[]
+	for tier in range(2,level+1): stock.append("T%d"%tier)
+	return stock
+
 static func price(w,code:String)->int:
-	var old=previous(w,code)
-	return int(w.db.units[code].price)-(int(w.db.units[old].price) if old!="" else 0)
+	if code in PRICES: return PRICES[code]
+	return int(w.db.units[code].price)
+
+# Older v4 files counted purchases by target unit. Convert a parsed
+# candidate only, keeping the existing save untouched until the next save.
+static func consolidate(w)->bool:
+	for p in w.parties:
+		if not p is Dictionary or not p.get("ledger") is Dictionary: return false
+		if not p.get("promotions") is Dictionary or not p.ledger.get("promotions") is Dictionary: return false
+		for source in [p.ledger,p]:
+			var merged={}
+			for key in source.promotions:
+				var count=source.promotions[key]
+				if not key is String or not w.integer_between(count,0): return false
+				var card=card_for(w,key)
+				if card not in PRICES: return false
+				merged[card]=merged.get(card,0)+count
+				if not w.integer_between(merged[card],0): return false
+			source.promotions=merged
+	if not w.cities is Array: return false
+	for c in w.cities:
+		if not c is Dictionary or not c.get("sold") is Dictionary: return false
+		for key in c.sold.keys():
+			if not key is String: return false
+			if key=="T5" or card_for(w,key)!="T5": continue
+			if c.sold[key]!=w.cycle: return false
+			c.sold.erase(key)
+			c.sold.T5=w.cycle
+	return true
 
 static func valid(w)->bool:
 	if w.hex.get("spell_cycle",-1)!=w.cycle: return false
@@ -50,7 +94,7 @@ static func valid(w)->bool:
 		if not p.get("ledger") is Dictionary or not p.ledger.get("promotions") is Dictionary or not p.get("promotions") is Dictionary: return false
 		for counts in [p.promotions,p.ledger.promotions]:
 			for code in counts:
-				if not code is String or previous(w,code)=="" or not w.integer_between(counts[code],0): return false
+				if code not in PRICES or not w.integer_between(counts[code],0): return false
 		for code in p.promotions:
 			if p.promotions[code]>p.ledger.promotions.get(code,0): return false
 		if not w.valid_spells(p.get("spells")): return false
@@ -70,12 +114,12 @@ static func stationed(w,k:int)->bool:
 	return active(w) and k>=0 and k<w.cities.size() and w.parties[w.turn].king==k and w.can_recruit(k)
 
 static func buy_promotion(w,k:int,code:String)->bool:
-	if not stationed(w,k) or previous(w,code)=="" or code not in w.shop_codes(k): return false
+	if not stationed(w,k) or code not in promotion_stock(w.cities[k].level): return false
 	var p=w.parties[w.turn]
 	var c=w.cities[k]
 	var cost=price(w,code)
 	if cost<=0 or p.gold<cost: return false
-	if w.db.units[code].tier==5:
+	if code=="T5":
 		if c.sold.has(code): return false
 		c.sold[code]=w.cycle
 	p.gold-=cost
@@ -113,10 +157,12 @@ static func groups(w)->Array:
 static func eligible(w,g,code:String)->bool:
 	if g.kind not in ["army","extra"] or not w.db.units.has(g.code) or Legion.health(g)<=0: return false
 	var u=w.db.units[g.code]
-	return code!="" and u.next==code and u.tier>0 and not u.get("airborne",false) and not g.code.begins_with("N")
+	if code not in PRICES or u.tier<=0 or u.get("airborne",false) or g.code.begins_with("N"): return false
+	if not w.db.units.has(u.next) or u.tier+1!=int(code[1]): return false
+	return w.db.units[u.next].tier==u.tier+1
 
-static func promoted_hp(w,g,code:String)->Array:
-	var target=w.db.units[code]
+static func promoted_hp(w,g)->Array:
+	var target=w.db.units[w.db.units[g.code].next]
 	if not w.duel: return Legion.full(target)
 	var total=Legion.promotion_health(w.db.units[g.code],target,Legion.health(g))
 	var result=[]
@@ -126,7 +172,7 @@ static func promoted_hp(w,g,code:String)->Array:
 	return result
 
 static func promote(w,code:String,gid:int)->bool:
-	if not active(w) or not w.db.units.has(code): return false
+	if not active(w) or code not in PRICES: return false
 	var p=w.parties[w.turn]
 	if p.promotions.get(code,0)<1: return false
 	# Re-resolve the actual formation by serial, so stale targets, a departed
@@ -134,8 +180,8 @@ static func promote(w,code:String,gid:int)->bool:
 	for g in groups(w):
 		if g.id!=gid: continue
 		if not eligible(w,g,code): return false
-		g.hp=promoted_hp(w,g,code)
-		g.code=code
+		g.hp=promoted_hp(w,g)
+		g.code=w.db.units[g.code].next
 		g.xp=0
 		p.promotions[code]-=1
 		return true
@@ -188,10 +234,11 @@ static func ai(w,side:int):
 		if u.tier==1 and light<3:
 			light+=1
 			continue
-		if not eligible(w,g,u.next): continue
-		if p.promotions.get(u.next,0)<1:
-			if u.next not in stock or p.gold<reserve+price(w,u.next) or not buy_promotion(w,k,u.next): continue
-		promote(w,u.next,g.id)
+		var card="T%d"%(u.tier+1)
+		if not eligible(w,g,card): continue
+		if p.promotions.get(card,0)<1:
+			if p.gold<reserve+price(w,card) or not buy_promotion(w,k,card): continue
+		promote(w,card,g.id)
 	var starts=[]
 	for code in stock:
 		if previous(w,code)=="": starts.append(code)

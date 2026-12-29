@@ -146,6 +146,9 @@ func _layer(batch,material:Material,title:String)->MeshInstance3D:
 	add_child(instance)
 	return instance
 
+func _castle_style(level:int)->int:
+	return level
+
 func _city(w,id:int,owner:int):
 	var fort=Landmark.new()
 	fort.build(w.cfg.codes[owner] if owner>=0 else "C",Landmark.allegiance(w,owner),true)
@@ -162,7 +165,7 @@ func _city(w,id:int,owner:int):
 	fort.rotation.y=-.23 if id%2 else .16
 	var r=[0,24,27,29,31,33][int(w.cities[id].level)]
 	var extent=atlas.limits[id]*r/33. if atlas else r*(1.22 if _sectors==2 else 1.0)
-	fort.broad_walls(int(w.cities[id].level),w.specialty(id))
+	fort.broad_walls(_castle_style(int(w.cities[id].level)),w.specialty(id))
 	fort.footing=extent
 	fort.limit=atlas.limits[id] if atlas else 39.
 	fort.scale=Vector3.ONE*extent/1.17
