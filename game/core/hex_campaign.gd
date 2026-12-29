@@ -5,6 +5,8 @@ const Raids=preload("map/hex_raids.gd")
 const Trade=preload("map/hex_trade.gd")
 const Validate=preload("map/hex_validate.gd")
 var hex={}
+var trails={}
+var unified=-1
 var before_order={}
 var save_blocked=false
 
@@ -41,7 +43,11 @@ func start_sandbox(code:String,players:int,map_seed:int,ai_seed:int):
 		order[order.find(code)]=order[seat]
 		order[seat]=code
 	var variant=ATLAS_PREFIX[players-2]+str(1+map_seed%3)
-	if not _install_hex(Grid.generate(map_seed,order,players,variant)): return false
+	var snapshot=Grid.generate(map_seed,order,players,variant)
+	for retry in 5:
+		if snapshot: break
+		snapshot=Grid.generate((map_seed+retry+1)%2147483648,order,players,variant)
+	if not _install_hex(snapshot): return false
 	player=order.find(code)
 	turn=player
 	cycle=1
@@ -71,15 +77,15 @@ func start_sandbox(code:String,players:int,map_seed:int,ai_seed:int):
 func _lineup(c):
 	var race=cfg.codes[c.local]
 	var size=parties.size()
-	var kind=int(sites.get(str(c.id),{}).get("kind",c.id%5))
+	var kind=int(sites.get(str(c.id),{}).get("kind",c.id%4))
 	var roles=[["M1"],["M1","R2"],
 		[["M1","R2","B2"],["M1","R2","B3"],["M1","M2","R2","B3"]][size-2],
-		[["M1","R2","B2","B3"],["M1","R2","M4","B3"],["M1","R2","R4","M4","B3"]][size-2],
+		[["M1","R2","B2","B3"],["M1","R2","R4","B3"],["M1","R2","R4","M4","B3"]][size-2],
 		guard_rules.neutral[str(size)][11]][c.rank]
 	var troops=[]
 	for role in roles:
-		if role in ["B2","B3","N09","N10"]:
-			troops.append("N%02d"%(2*kind+(1 if role in ["B2","N09"] else 2)))
+		if role in ["N09","N10"]: troops.append(role)
+		elif role in ["B2","B3"]: troops.append("N%02d"%(2*kind+(1 if role=="B2" else 2)))
 		else: troops.append(guard_rules.local[race][role])
 	for away in Raids.away(self,c.id): troops.erase(away)
 	return troops
@@ -199,6 +205,7 @@ func paths_for(side):
 	for i in parties.size():
 		if i==side or parties[i].out: continue
 		var k=parties[i].king_hex
+		if parties[i].king>=0: continue
 		if _friendly(side,i) or not armed or (p.counter>=0 and cities[p.counter].cell!=k): blocked[k]=true
 		else: stops[k]=true
 	blocked.erase(p.king_hex)
@@ -273,6 +280,7 @@ func end_orders():
 	return true
 
 func advance_phase():
+	trails.clear()
 	if hex.phase=="end":
 		var event=Raids.advance(self)
 		if event:
@@ -320,15 +328,15 @@ func deploy_pending():
 	if e.army>=0: a=column(e.army).troops.duplicate(true)
 	else:
 		a=[king(left)]+parties[left].army.duplicate(true)
-		if left!=player: deploy_ai(left,a,"army",18)
+		if left!=player: deploy_ai(left,a,"army",24)
 	if c>=0:
 		d=defense(cities[c]).duplicate(true)
 		if right>=0 and parties[right].king==c: d.push_front(king(right))
 	if e.guard>=0: d+=column(e.guard).troops.duplicate(true)
 	elif c<0: d=[king(right)]+parties[right].army.duplicate(true)
 	if right>=0 and right!=player:
-		deploy_ai(right,d,"extra" if c>=0 else "army",mini(18,d.size()+2))
-	b.defensive=reverse
+		deploy_ai(right,d,"extra" if c>=0 else "army",mini(24,d.size()+2))
+	b.defensive=reverse and c>=0
 	var hand=parties[player].hand if attack.involved else {}
 	if reverse:
 		b.setup(d,a,hand)
@@ -337,6 +345,13 @@ func deploy_pending():
 	else: b.setup(a,d,hand)
 	b.magic.bind_battle(attack.id,_stock(left),_stock(right),left>=0 and left!=player,right>=0 and right!=player)
 	b.magic.bind_slots(_loadout(left),_loadout(right),open_slots(left),open_slots(right))
+
+func commit_encounter():
+	if hex.is_empty() or attack.is_empty() or attack.get("charged",false): return
+	var e=hex.pending
+	attack.charged=true
+	if e.army<0: parties[e.side].ap-=e.cost
+	if e.side>=0 and attack.city>=0: Raids.declare_hostile(self,attack.city,e.side)
 
 func retreat_from_formation():
 	if hex.is_empty(): return super.retreat_from_formation()
@@ -375,6 +390,9 @@ func _take(c,side,troops):
 		g.slot=-1
 		c.extra.append(g)
 	if side>=0:
+		var district=map_snapshot.nodes[c.id].district
+		var start=district*3
+		if cities[start].owner==side and cities[start+1].owner==side and cities[start+2].owner==side: unified=district
 		parties[side].ledger.conquests+=1
 		parties[side].counter=-1
 		if lair_gate<0 and has_lair() and c.id in map_snapshot.cores: lair_gate=c.id
@@ -385,6 +403,9 @@ func _take(c,side,troops):
 	var p=parties[old]
 	if p.king==c.id: _displace(old,c.cell)
 	if lands(old).is_empty() and not p.out:
+		if p.ally>=0:
+			parties[p.ally].ally=-1
+			p.ally=-1
 		if can_fight(old):
 			p.counter=c.id
 			p.ap=0
@@ -437,6 +458,7 @@ func _settle_field(e,won,draw,attacker,defenders):
 		if won: Raids.withdraw(self,guard)
 		elif draw: Raids.end_order(self,guard,false,true)
 	else:
+		for g in defenders: g.kind="army"
 		parties[e.victim].army=defenders
 		if won or draw: _displace(e.victim,e.target)
 	if attacker:
@@ -449,9 +471,15 @@ func finish():
 	if hex.is_empty(): return super.finish()
 	if attack.is_empty() or b.winner<0: return false
 	var e=hex.pending
+	commit_encounter()
 	var won=b.winner==int(attack.reverse)
 	var first=won and attack.first_capture
-	var pool=Guards.pool(cities[attack.city].neutral,b.groups) if first else []
+	var pool=[]
+	if first:
+		var roster=cities[attack.city].neutral.duplicate()
+		var guard=column(e.guard)
+		if guard and guard.pack>=0: roster.append_array(guard.troops)
+		pool=Guards.pool(roster,b.groups)
 	if attack.involved: collect_report()
 	var results=Legion.resolve(b,false,false)
 	if attack.involved: complete_report(results[0])
@@ -462,14 +490,12 @@ func finish():
 	if a: a.troops=attackers
 	else:
 		var p=parties[e.side]
-		p.ap-=e.cost
 		p.army=attackers
 		if not won:
 			if p.counter>=0: eliminate(e.side)
 			elif p.army.is_empty() and not lands(e.side).is_empty(): _place(e.side,cities[_nearest(e.side,p.king_hex)].cell)
 	if e.side>=0:
 		parties[e.side].ledger.attacks+=1
-		if attack.city>=0: Raids.declare_hostile(self,attack.city,e.side)
 	if attack.city>=0:
 		var c=cities[attack.city]
 		if first:

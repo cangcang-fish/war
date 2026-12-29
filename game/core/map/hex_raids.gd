@@ -77,7 +77,7 @@ static func _arrival(w,path:Array,day:int,earliest:int)->int:
 
 static func eta(w,a)->int:
 	if a.returning and a.path.is_empty() and a.home<0: return -1
-	return _arrival(w,a.path,maxi(w.cycle,a.last_move),0 if a.returning else a.earliest)
+	return _arrival(w,a.path,maxi(w.cycle-1,a.last_move),0 if a.returning else a.earliest)
 
 static func arrive(a):
 	if a.path.is_empty(): return
@@ -174,6 +174,7 @@ static func _cut(w,a,cell:int)->bool:
 	if _busy(w,cell,a.id): return true
 	var c=int(w.map_snapshot.cells[cell].city)
 	if c>=0 and c!=(a.home if a.returning else a.target) and not _friendly(w,a.owner,w.cities[c].owner): return true
+	if c>=0 and c!=a.target and _crown(w,cell)>=0 and not _friendly(w,a.owner,_crown(w,cell)): return true
 	var guard=_crown(w,cell)
 	return c<0 and guard>=0 and (a.returning or _friendly(w,a.owner,guard))
 
@@ -205,7 +206,9 @@ static func _move(w,a)->Dictionary:
 				return {army=a.id,target=next,kind="siege",victim=a.victim}
 			if city<0 and guard>=0 and not _friendly(w,a.owner,guard):
 				return {army=a.id,target=next,kind="field",victim=guard}
+		if not w.trails.has(a.id): w.trails[a.id]=[a.cell]
 		arrive(a)
+		w.trails[a.id].append(a.cell)
 		left-=cost
 		if a.returning and a.path.is_empty():
 			_home(w,a)

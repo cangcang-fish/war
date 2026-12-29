@@ -6,6 +6,7 @@ const HexTradeUI=preload("view/hex_trade_ui.gd")
 var camp_ids=[]
 var hex_before={}
 var hex_quote={}
+var watch_camera={}
 const Board=preload("core/board.gd")
 const Legion=preload("core/legion.gd")
 const HUD=preload("view/hud.gd")
@@ -642,7 +643,9 @@ func refresh_battle():
 
 func begin():
 	hand_index=battle_hand.offset
-	if b.begin(): battle_ui()
+	if b.begin():
+		if not training: w.commit_encounter()
+		battle_ui()
 	else: hint.text="至少部署一个普通军团才能开战"
 
 func start_drag(code,at=Vector2.ZERO):
@@ -811,6 +814,8 @@ func _input(event):
 			get_viewport().set_input_as_handled()
 			if key and (event.keycode==KEY_ESCAPE or tools): options.close()
 		return
+	if mode=="hex_move" and key and event.keycode==KEY_SPACE and is_instance_valid(map_view) and map_view.moving:
+		map_view.anim=map_view.march.size()-1
 	if mode in ["hex_trade","hex_auto","hex_move","hex_save"]: return
 	if mode=="map" and not w.hex.is_empty() and key and not tools:
 		match event.keycode:
@@ -1005,6 +1010,7 @@ func fast_forward():
 	if not b.running and not b.begin():
 		hint.text="至少部署一个普通军团才能开战"
 		return
+	if not training: w.commit_encounter()
 	resolving()
 
 func resolving():
@@ -1034,6 +1040,8 @@ func finish():
 		var involved=w.attack.involved
 		if not w.finish(): return
 		if involved:
+			var place=w.map_snapshot.cells[w.parties[w.player].king_hex]
+			map_camera.focus=Vector2((place.q+place.r*.5)*42.,place.r*36.37306696)
 			var card_code=w.capture_card(w.last_report) if w.last_report.id==number else ""
 			if card_code!="": notice_text="首占奖励  ·  "+w.db.units[card_code].name+" ×1 已加入手牌"
 		proceed()
@@ -1147,7 +1155,7 @@ func proceed():
 		Outcome.campaign(self)
 	elif not w.hex.is_empty() and (not w.hex.pending.is_empty() or w.hex.phase!="player"):
 		mode="hex_auto"
-		ui.clean(map_view if is_instance_valid(map_view) else null)
+		hex_backdrop()
 	elif w.turn==w.player:
 		selected=w.parties[w.player].king
 		tab=-1
@@ -1451,15 +1459,20 @@ func map_footer(p):
 		ui.text(str(g.hp.size()),x,839,55,29,16,HUD.PALE,1,null,"number")
 	if p.army.size()>4: ui.label("另有 %d 团  ·  整备查看"%(p.army.size()-4),137,868,248,24,13,MUTED)
 	ui.rect(404,698,1,179,Color("4c647b"),Color.TRANSPARENT,0)
+	if not w.hex.is_empty():
+		var count=w.cards(p)+p.spells.size()
+		for amount in p.promotions.values(): count+=amount
+		ui.label("手牌  %d"%count,416,685,122,25,14,MUTED)
+		map_hand=ui.place(preload("view/hex_hand.gd").new(),437,715,536,172)
+		map_hand.populate(self,p,map_offset)
+		hex_footer(p)
+		return
 	ui.icon("cards",435,757,.81)
 	ui.text("手牌",454,740,64,36,18,HUD.SUN)
 	ui.text("%d"%w.cards(p),412,789,69,51,30,HUD.PALE,1,null,"number")
 	ui.label("张",479,791,27,46,16,MUTED)
 	map_hand=ui.place(HandStrip.new(),540,691,446,194)
 	map_hand.build(ui,w.db,p.hand,3,154,map_offset)
-	if not w.hex.is_empty():
-		hex_footer(p)
-		return
 	if tab in [3,4] or (tab>=0 and w.cities[selected].owner==w.player) or menu_open: return
 	ui.action("定位我王",1035,725,173,57,locate_king,"on","crown",18)
 	var ready=ui.action("整备",1221,725,175,57,prepare_home,"plain","shield",18)
@@ -1600,7 +1613,7 @@ func map_menu(p):
 	ui.text("外交",25,234,350,44,21,GOLD,0,box)
 	diplomacy_rows(box,p)
 	if p.ally>=0:
-		ui.label("每步 1 点可借道盟城，不参与守城。\n解盟或借驻城失守，国王返回最近的己城。",17,517,376,58,15,ICE,1,box)
+		ui.label(("盟城可借驻，无法交易或参与守城。\n解盟或失守时优先撤到安全格。" if not w.hex.is_empty() else "每步 1 点可借道盟城，不参与守城。\n解盟或借驻城失守，国王返回最近的己城。"),17,517,376,58,15,ICE,1,box)
 	ui.label("地图 %s %d   ·   座次 %s"%[w.layout_id,w.map_snapshot.map_seed,w.seats],22,575,366,30,15,MUTED,1,box)
 	ui.action("定位国王  K",23,613,363,45,locate_king,"on","crown",17,box)
 	ui.action("返回选王",23,688,363,52,menu,"plain","",17,box)
@@ -1982,6 +1995,9 @@ func select(k,index):
 		hex_trade("units")
 		return
 	if k<0 or k>=w.cities.size(): return
+	if not w.hex.is_empty() and index==0 and not w.can_manage(k):
+		hex_click(w.cities[k].cell)
+		return
 	if selected!=k or tab!=index: recruit_selection=""
 	selected=k
 	tab=index
@@ -2411,6 +2427,7 @@ func hex_rival():
 
 func hex_costs():
 	map_view.plan(true)
+	if map_view.camera.zoom<=1.7: map_view.center_cell(w.parties[w.player].king_hex)
 	map_camera.costs=not map_camera.get("costs",false)
 	close_panel()
 
@@ -2446,7 +2463,7 @@ func hex_preview():
 	if a: guards=guards+a.troops
 	var hostile=hex_quote.get("hostile",false)
 	var color=PINK if hostile else ICE
-	var caption="野外停留"
+	var caption="野外停留" if t.cost>0 else "禁止通行"
 	if city: caption=("中立" if c.owner<0 else w.cfg.races[c.owner])+"   ·   "+w.specialty(c.id)
 	elif a: caption="野战拦截   ·   预计第 %d 轮抵达"%w.Raids.eta(w,a)
 	elif t.cost>0: caption+="   ·   进入需 %d 点"%t.cost
@@ -2597,6 +2614,9 @@ func hex_confirm():
 		if k==w.parties[w.player].king_hex: break
 	mode="hex_move"
 	ui.clean(map_view)
+	bars()
+	ui.label("国王行军     ·     剩余 %d 点行动力"%w.parties[w.player].ap,20,9,1400,54,21,HUD.SUN)
+	ui.label("空格跳过行军动画",20,760,1400,46,18,MUTED)
 	map_view.play_path(steps)
 	if not map_view.moving: hex_arrived()
 
@@ -2615,6 +2635,17 @@ func hex_commit():
 	map_camera.track=-1
 	proceed()
 
+func hex_backdrop():
+	if not is_instance_valid(map_view) or map_view.get_parent()!=ui.panel or not map_view is HexMap:
+		ui.clean()
+		map_view=ui.place(HexMap.new(),-ui.panel.position.x,72,1440+2*ui.panel.position.x,606)
+	else: ui.clean(map_view)
+	map_view.bind(self)
+	bars()
+	var p=w.parties[w.player]
+	ui.label("第 %d 轮     ·     %s     ·     %d 座城池"%[w.cycle,w.cfg.races[w.player],w.lands(w.player).size()],20,9,1400,54,21,HUD.SUN)
+	ui.label(w.logbook[0] if w.logbook else "各国动向",20,710,1400,60,21,HUD.PALE)
+
 func hex_continue():
 	if w.hex.pending.is_empty():
 		w.advance_phase()
@@ -2622,16 +2653,37 @@ func hex_continue():
 			w.save_blocked=true
 			hex_save_error()
 			return
-		if w.ended>=0 or w.hex.pending.is_empty():
-			if w.logbook: notice_text=w.logbook[0]
-			proceed()
-			return
+		if map_camera.get("motion",true) and not w.trails.is_empty() and w.ended<0:
+			var id=w.trails.keys()[0]
+			for key in w.trails:
+				if w.column(key).get("victim",-1)==w.player:
+					id=key
+					break
+			var a=w.column(id)
+			if a:
+				mode="hex_move"
+				watch_camera=map_camera.duplicate()
+				map_view.watch_column(id,w.trails[id])
+				ui.label(hex_title(a)+("  ·  撤回" if a.returning else "  →  "+w.cities[a.target].name)+"     ｜     空格跳过",20,779,1400,54,19,ICE)
+				return
+	hex_after_watch()
+
+func hex_after_watch():
+	if watch_camera:
+		map_camera.assign(watch_camera)
+		watch_camera={}
+		map_view._project()
+	if w.ended>=0 or w.hex.pending.is_empty():
+		if w.logbook and w.logbook!=hex_before.get("logbook",[]): notice_text=w.logbook[0]
+		proceed()
+		return
 	w.deploy_pending()
 	if w.attack.involved:
 		if w.undefended(): concede()
 		else: launch_defense()
 		return
 	if not b.begin(): b.winner=1
+	w.commit_encounter()
 	mode="resolving"
 
 func hex_save_error():

@@ -35,6 +35,7 @@ var models={}
 var font
 var p
 var march=[]
+var marching_id=-1
 var moving=false
 var anim=0.
 
@@ -75,6 +76,8 @@ func bind(game):
 			camera.focus=_world(p.king_hex)
 			camera.zoom=2.95
 	else: terrain.sync_cities(w)
+	w.unified=-1
+	if not camera.get("motion",true): terrain.skip_transition()
 	planning=camera.get("plan",false) and p.counter<0
 	target=camera.get("target",-1) if app.tab==5 else -1
 	tracking=camera.get("track",-1)
@@ -158,7 +161,7 @@ func _gui_input(event):
 				_leave()
 				if click:
 					var k=_pick(event.position)
-					if k==p.king_hex and (p.king<0 or event.position.y<at(k).y-16):
+					if k==p.king_hex and (p.king<0 or event.position.y<at(k).y-32):
 						plan(not planning)
 						app.close_panel()
 					elif k>=0 and k==w.map_snapshot.lair: app.open_lair()
@@ -243,6 +246,13 @@ func play_path(steps):
 	if not models.has(key): _model(key,w.cfg.codes[w.player]+"K",steps[0],Vector3.ZERO,21.)
 	moving=models.has(key)
 
+func watch_column(id,steps):
+	marching_id=id
+	march=steps
+	anim=0.
+	moving=true
+	camera.zoom=2.7
+
 func _process(delta):
 	if not w: return
 	tick+=delta
@@ -254,7 +264,9 @@ func _process(delta):
 		var dest=terrain.center(march[i+1])
 		var pos=a.lerp(dest,anim-i)
 		terrain.follow_unit(pos)
-		for key in ["k%d"%w.player,"g%d.0"%w.player,"g%d.1"%w.player]:
+		var team=["k%d"%w.player,"g%d.0"%w.player,"g%d.1"%w.player]
+		if marching_id>=0: team=["a%d.0"%marching_id,"a%d.1"%marching_id,"a%d.2"%marching_id]
+		for key in team:
 			if not models.has(key): continue
 			var unit=models[key]
 			unit[0].position=pos+unit[1]
@@ -263,7 +275,10 @@ func _process(delta):
 		_project()
 		if anim>=march.size()-1:
 			moving=false
-			app.hex_arrived()
+			if marching_id<0: app.hex_arrived()
+			else:
+				marching_id=-1
+				app.hex_after_watch()
 		return
 	if tick<.055 or not camera.get("motion",true): return
 	tick=0.
@@ -306,7 +321,9 @@ func _reach():
 		var loc=at(k)
 		if routes[k].hostile:
 			Art.emblem(self,"swords",loc+Vector2(20,-20),.88,RED)
-		if camera.get("costs",false): _badge(loc,str(routes[k].cost),MINT,"ap",14)
+		if camera.zoom>1.7 and camera.get("costs",false):
+			var y=-17 if w.map_snapshot.cells[k].city>=0 else 0
+			_badge(loc+Vector2(0,y),str(routes[k].cost),MINT,"ap",14)
 
 func _route(k):
 	var route=routes[k]
@@ -339,19 +356,20 @@ func _draw():
 			if t.cost==0 or not rect.has_point(at(t.id)): continue
 			var poly=_poly(t.id)
 			poly.append(poly[0])
-			draw_polyline(poly,Color("ffe9ad36"),1.,true)
+			draw_polyline(poly,Color("ffe9ad24"),1.,true)
 			if t.cost==2:
 				for dx in [-5,5]: Art.emblem(self,"ap",at(t.id)+Vector2(dx,-21),.34,Color("ffea98"))
-	if planning: _reach()
+	if planning and not moving: _reach()
 	var chosen=target if target>=0 else (hot if planning and app.tab<0 else -1)
 	if not dragging and not moving and chosen>=0 and chosen!=p.king_hex:
 		if routes.has(chosen): _route(chosen)
 		else: _ring(chosen,RED,.26)
 	for a in w.hex.armies:
-		if a.id!=tracking and a.cell!=hot and (a.victim!=w.player or planning): continue
+		if a.id!=tracking and a.cell!=hot and (a.victim!=w.player or planning or a.returning): continue
 		var prev=at(a.cell)
 		for k in a.path:
-			draw_dashed_line(prev,at(k),RED if not a.returning else BLUE,2.3,7.,true)
+			draw_dashed_line(prev,at(k),INK,5.,9.,true)
+			draw_dashed_line(prev,at(k),RED if not a.returning else BLUE,2.8,9.,true)
 			prev=at(k)
 	for c in w.cities:
 		var pos=at(c.cell)
@@ -359,10 +377,10 @@ func _draw():
 		var col=BLUE if c.owner==w.player else (GOLD if c.owner<0 else (MINT if c.owner==p.ally else RED))
 		if near or camera.get("legend",false):
 			var caption=c.name+"  "+str(c.level)
-			var box=_badge(pos+Vector2(0,camera.zoom*10.),caption,col,"shield" if c.owner>=0 else "castle",16 if near else 13)
+			var box=_badge(pos+Vector2(0,camera.zoom*10.),caption,col,("shield" if c.owner in [w.player,p.ally] else "swords") if c.owner>=0 else "castle",16 if near else 13)
 			pins.append([box,c.cell])
 		else:
-			Art.gem(self,pos,7,col)
+			Art.gem(self,pos,9,col)
 			_txt(pos,str(c.level),12)
 	for id in terrain.habitats:
 		var site=terrain.habitats[id]
@@ -374,16 +392,26 @@ func _draw():
 		var side=w.parties[i]
 		if side.out: continue
 		var pos=at(side.king_hex)
-		if i==w.player and moving: pos=_screen(Vector2(models["k%d"%i][0].position.x,models["k%d"%i][0].position.z))
+		if i==w.player and moving and marching_id<0: pos=_screen(Vector2(models["k%d"%i][0].position.x,models["k%d"%i][0].position.z))
+		if side.king>=0 and side.ally>=0 and w.parties[side.ally].king==side.king: pos.x+=39 if i<side.ally else -39
 		var col=BLUE if i==w.player else (MINT if i==p.ally else RED)
-		var top=pos-Vector2(0,clampf(camera.zoom*23.,27.,96.))
+		var top=pos-Vector2(0,clampf(camera.zoom*24.,27.,96.))
+		if near:
+			for c in w.cities:
+				if top.distance_to(at(c.cell)+Vector2(0,camera.zoom*10.))<67: top.x+=76
 		if side.king<0: Marks.ring(self,pos,13.*camera.zoom,SLOPE,col,i==w.player)
 		if near:
 			var tag=_badge(top,w.cfg.races[i],col,"",15)
 			pins.push_front([tag.grow(12),side.king_hex])
-		Art.emblem(self,"crown",top-Vector2(0,23 if near else 0),1.05 if near else .72,col)
+		var emblem_at=top-Vector2(0,23 if near else 0)
+		draw_circle(emblem_at,16. if near else 12.,INK)
+		Art.emblem(self,"crown",emblem_at,1.05 if near else .72,GOLD if i==w.player else col)
+		pins.push_front([Rect2(emblem_at-Vector2(18,18),Vector2(36,36)),side.king_hex])
 	for a in w.hex.armies:
 		var pos=at(a.cell)
+		if a.id==marching_id and moving:
+			var index=mini(int(anim),march.size()-2)
+			pos=at(march[index]).lerp(at(march[index+1]),anim-index)
 		var col=MINT if a.owner>=0 and a.owner in [w.player,p.ally] else RED
 		Marks.ring(self,pos,12.*camera.zoom,SLOPE,col,false)
 		var badge=_badge(pos-Vector2(0,37 if near else 10),str(a.troops.size()),col,"swords",15)

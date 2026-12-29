@@ -7,7 +7,7 @@ const PITCH=42.
 const RADIUS=PITCH/1.7320508075688772
 const TIDE=-5.8
 const WET=["river","sea","bridge","ford"]
-const NATURAL=[Color("628737"),Color("9c7041"),Color("7b8971"),Color("4a844e")]
+const NATURAL=[Color("568044"),Color("ab673d"),Color("696f69"),Color("4a844e")]
 const REALM=[Color("9c9a3d"),Color("ab6136"),Color("766c86"),Color("379466")]
 const LIVERY=[Color("449dff"),Color("eb502d"),Color("ae72f5"),Color("63e8b4")]
 const WOOD=[Color("809f35"),Color("c16d32"),Color("504966"),Color("148064")]
@@ -250,6 +250,8 @@ func sync_cities(w):
 		var code=w.cfg.codes[owner] if owner>=0 else _map.nodes[first].race
 		var kind="HOUE".find(code)
 		var old=_regions[idx]
+		if old==null and idx==w.unified and owner>=0:
+			old=_paint_region(idx,"HOUE".find(_map.nodes[first].race),false)
 		var region=_paint_region(idx,kind,owner>=0)
 		_regions[idx]=region
 		if old==null: continue
@@ -460,14 +462,14 @@ func _cropland(art,c,p:Vector2,kind:int,ruled:bool):
 		if ruled: art.flag(barn-u*5.,0.,LIVERY[kind],.65)
 
 func _hills(art,c,p:Vector2,tone:Color):
-	var angle=-PI*.5+art.r()*.9
+	var angle=-PI*.5+art.r()*TAU
 	for i in 3:
 		var q=p+art.dir(i*TAU/3.+angle)*[6.,10.,11.][i]
 		if not _free(c,q): continue
-		var h=[9.,5.6,4.][i]+art.r()*2.
-		var radius=[14.,10.,9.][i]
+		var h=[8.,5.6,4.][i]+art.r()*3.
+		var radius=[15.,10.,9.][i]
 		var stone=Color("80613b").lerp(tone,.21)
-		var grass=tone.lerp(Color("b6c946"),.62 if i==0 else .4)
+		var grass=tone.lerp(Color("95ae42"),.62 if i==0 else .4)
 		art.b.cone(q,-.5,radius,radius*.78,h*.68+.5,stone,8,angle)
 		art.b.cone(q,h*.68-.06,radius*.806,radius*.54,h*.32,grass,8,angle)
 		for j in 7:
