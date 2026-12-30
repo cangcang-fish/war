@@ -27,11 +27,11 @@ static func show_battle(game,box):
 	var scene="演武场" if game.training else w.engagement_name()
 	var lost=[0,0]
 	for group in b.groups:
-		if group.kind!="king": lost[group.team]+=group.hp.size()-group.live
+		if group.kind not in ["king","relief"]: lost[group.team]+=group.hp.size()-group.live
 	var code="" if game.training else w.preview_capture()
 	var card=w.db.units[code] if code!="" else null
 	var callback=game.exercise.bind(game.stress) if game.training else game.finish
-	battle_panel(game.ui,box,b.winner,scene,b.tick*b.dt,lost,card,callback,game.training)
+	battle_panel(game.ui,box,b.winner,scene,b.tick*b.dt,lost,card,callback,game.training,b.relief.report(b.groups) if b.relief else {})
 
 static func _medal(node,winner):
 	var metal=[Art.SUN,Color("ff957c"),Color("b2cee7")][winner]
@@ -49,9 +49,9 @@ static func _medal(node,winner):
 	Art.shape(node,[0,-35,28,-23,25,12,0,34,-25,12,-28,-23],dark)
 	Art.emblem(node,["crown","swords","castle"][winner],center,1.32,metal)
 
-static func battle_panel(ui,box,winner,scene,seconds,lost,card,callback,training=false):
+static func battle_panel(ui,box,winner,scene,seconds,lost,card,callback,training=false,relief={}):
 	var ink=[ui.SUN,Color("ffab91"),Color("c8dff2")][winner]
-	var h=402 if card else 286
+	var h=402 if card else (324 if relief else 286)
 	box.position=Vector2(440,464-h*.5)
 	box.size=Vector2(560,h)
 	var shade=ui.rect(-2440,-1700,5440,3600,Color("030916a0"),Color.TRANSPARENT,0,box)
@@ -71,6 +71,8 @@ static func battle_panel(ui,box,winner,scene,seconds,lost,card,callback,training
 		ui.text("我方损失" if side==0 else "敌方损失",x+17,149,84,42,18,ui.PALE,1,box)
 		ui.text("%d 人"%lost[side],x+105,148,83,44,20,ui.PALE,0,box)
 	ui.icon("diamond",280,170,.46,ui.GOLD,box)
+	if relief:
+		ui.label("守方城援   %d 波   ·   到场 %d 人   ·   损失 %d 人"%[relief.waves,relief.arrived,relief.lost],28,196,504,38,17,ui.SUN,1,box)
 	if card:
 		var row=ui.rect(49,201,462,102,Color("182b39"),Color("a78d5e"),7,box)
 		var face=ui.card(card,null,21,6,64,row)

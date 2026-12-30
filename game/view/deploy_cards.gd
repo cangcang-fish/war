@@ -256,10 +256,14 @@ func _draw():
 		_text(toast,Vector2(491,645),458,GOLD,17)
 	elif app.observed>=0 and not b.dragging and b.slots.has(app.observed):
 		var g=b.slots[app.observed]
-		var u=b.db.units[g.code]
+		var u=g.get("battle_unit",b.db.units[g.code])
 		var pt=app.field.cell_center(app.observed)+Vector2(48,-83)
-		var skill=u.get("active",{}).get("name","")
+		var skill="攻击 %.2f"%u.atk if g.has("battle_unit") else u.get("active",{}).get("name","")
 		_tip(pt,u.name+"  ·  %d / %d 人"%[g.live,u.count],"生命 %d / %d   %s"%[app.remaining_hp(g),u.hp*u.count,skill],LIGHT)
+	elif not b.dragging and app.w.attack.get("city",-1)>=0 and app.w.cities[app.w.attack.city].owner>=0:
+		_plate(Rect2(470,600,500,39),GOLD)
+		_text(app.w.relief_text(app.w.cities[app.w.attack.city]),Vector2(470,626),500,GOLD,16)
+		if not app.air_hint.text.begins_with("顶栏"): _text(app.air_hint.text.replace("\n","    "),Vector2(235,659),970,LIGHT,15)
 	elif app.air_hint.text!="" and not b.dragging and not app.air_hint.text.begins_with("顶栏"):
 		_text(app.air_hint.text.replace("\n","    "),Vector2(235,659),970,LIGHT,15)
 

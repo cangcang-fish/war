@@ -13,6 +13,7 @@ var speed = DEFAULT_SPEED
 var dragging = false
 var flashes = []
 var defensive = false
+var relief=null
 
 
 static func speed_label(value):
@@ -41,6 +42,7 @@ func order(team):
 
 func setup(left,right,cards):
 	reset()
+	relief=null
 	# All playable boards start with the same ranks, including instant settlements.
 	soft_ranks=true
 	groups.clear()
@@ -123,10 +125,10 @@ func drop(code,k,expected):
 		else: reinforce()
 	return true
 
-func deploy(g):
+func deploy(g,center=Vector2.INF):
 	if g.entered: return
 	g.entered = true
-	var center=Arena.origin(int(g.slot),db.combat_v2)+Vector2(.5,.5)
+	if center==Vector2.INF: center=Arena.origin(int(g.slot),db.combat_v2)+Vector2(.5,.5)
 	spawn(g.team,g.code,center,g)
 	if tick>0 or g.late: flashes.append([center,tick])
 
@@ -204,6 +206,10 @@ func begin():
 	if magic.automatic and winner<0:
 		magic.lock_slots()
 	return true
+
+func step():
+	super.step()
+	if running and relief and winner<0: relief.advance(self)
 
 func rate():
 	if paused or not running or winner>=0: return 0.0

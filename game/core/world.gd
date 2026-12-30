@@ -473,13 +473,17 @@ func shop_codes(k:int)->Array:
 func can_recruit(k:int)->bool:
 	return can_manage(k) and (specialties.is_empty() or parties[turn].king==k)
 
+func recruit_cost(_k,code):
+	return db.units[code].price
+
 func buy(k,code):
 	if not can_manage(k) or not db.units.has(code): return false
 	if code!=DRAGON and not can_recruit(k): return false
 	var c=cities[k]
 	var p=parties[turn]
 	var u=db.units[code]
-	if u.tier<1 or p.gold<u.price: return false
+	var cost=recruit_cost(k,code)
+	if u.tier<1 or p.gold<cost: return false
 	if code==DRAGON:
 		if not has_lair() or p.king!=k or k!=lair_gate or cycle<dragon_ready or dragon_owned(turn): return false
 		dragon_ready=cycle+3
@@ -492,9 +496,9 @@ func buy(k,code):
 	elif u.tier==5:
 		if c.sold.has(code): return false
 		c.sold[code]=cycle
-	p.ledger.recruit+=u.price
+	p.ledger.recruit+=cost
 	p.ledger.bought[code]=p.ledger.bought.get(code,0)+1
-	p.gold-=u.price
+	p.gold-=cost
 	p.hand[code]=p.hand.get(code,0)+1
 	return true
 
@@ -796,6 +800,7 @@ func collect_report():
 		if g.kind=="king":
 			if g.team==0: parties[player].king_slot=g.slot
 			continue
+		if g.kind=="relief": continue
 		losses[g.team]+=g.hp.size()-g.live
 		if g.team==0:
 			friendly.append({id=g.id,code=g.code,start=g.hp.size(),remaining=g.live,
