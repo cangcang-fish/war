@@ -258,7 +258,7 @@ func _burst(b,e,age:float):
 			var thickness=k*(1. if rich else .62)/(1.+.2*i)
 			_bolt(last,p,c,thickness,age-delay,seed+i,rich and (tier>=4 or i==0))
 		if layer<4 and i<(6 if rich else 2) and u<.93:
-			strokes.hit(route,source,last,p,facing,u,i)
+			if route!="N06" or not spatial: strokes.hit(route,source,last,p,facing,u,i)
 			if route in DARK: canvas._glow(p,13.*k,c,.26*(1.-smoothstep(.0,.44,u)))
 			if not spatial and route=="N10": _bolt(p+Vector2.UP*41.*k,p,c,k,age-delay,seed+i,rich)
 		last=p

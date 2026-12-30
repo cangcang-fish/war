@@ -6,6 +6,8 @@ enum Task { NONE, APPROACH, FILL }
 const ANGLES=[0,-30,30,-60,60,-90,90]
 const APPROACH_RANGE=.55
 const TURNS=[0.,1.23,-1.23]
+const SIDE_STEPS=[.58,1.03,1.46,PI*.5]
+const EITHER_SIDE=[.58,-.58,1.03,-1.03,1.46,-1.46,PI*.5,-PI*.5]
 const ARRIVAL=.06
 const PROGRESS=.03
 const EPS=.00001
@@ -77,6 +79,7 @@ class Station:
 	var blocked_tick=-100
 	var relief_target=-1
 	var opening=-1
+	var opening_point=Vector2.ZERO
 	var opening_until=-1
 	var scan_after=-1
 	var approach_side=0.
@@ -270,7 +273,8 @@ func find_opening(b,s)->int:
 	var job:Station=s.station
 	if b.tick<job.opening_until and job.opening>=0:
 		var old=b.soldiers[job.opening]
-		if b.can_strike(s,old) and s.pos.distance_squared_to(old.pos)<2.56: return old.id
+		if b.can_strike(s,old) and s.pos.distance_squared_to(old.pos)<2.56 and has_opening(b,s,old): return old.id
+		job.opening=-1
 	if b.tick<job.scan_after: return -1
 	job.scan_after=b.tick+6+s.id%4
 	job.opening=-1
@@ -297,12 +301,21 @@ func find_opening(b,s)->int:
 					if cost>=best: continue
 					best=cost
 					job.opening=t.id
+					job.opening_point=p
 					var side=s.facing.cross(offset)
 					if absf(side)>.05:
 						job.approach_side=signf(side)
 						job.side_until=b.tick+9
 	if job.opening>=0: job.opening_until=b.tick+9
 	return job.opening
+
+# A probe is a steering hint, not a reservation. Abandon it the moment
+# either the target moves out of reach of the point or the lane closes.
+func has_opening(b,s,foe)->bool:
+	var j:Station=s.station
+	if j.opening!=foe.id or j.opening_until<=b.tick: return false
+	var p=j.opening_point
+	return p.distance_squared_to(foe.pos)<=s.reach*s.reach and _vacant(b,s,p) and _unclaimed(b,s,p,true)
 
 # Slide out of a queue along a consistent shoulder. Check the live step
 # first and prefer a direction that also has room to continue. Keep the
@@ -322,21 +335,27 @@ func sidestep(b,s,stride:float)->Vector2:
 				if delta.dot(s.facing)<-.08: continue
 				local+=s.facing.cross(delta)
 		side=-signf(local) if absf(local)>.015 else (1. if s.id%2==0 else -1.)
-	var fallback=s.pos
-	for angle in [.68,1.12,PI*.5,1.93,-.68,-1.12,-PI*.5,-1.93]:
-		var dir:Vector2=s.facing.rotated(angle*side)
-		var p:Vector2=s.pos+dir*stride
+	# Do not bounce from one shoulder to the other every tick. If neither
+	# the first step nor the next one fits, brace and re-probe the line.
+	var goal:Vector2=b.soldiers[s.target].pos
+	var guided=has_opening(b,s,b.soldiers[s.target])
+	if guided: goal=job.opening_point
+	var forward:Vector2=s.pos.direction_to(goal)
+	var locked=b.tick<job.side_until
+	var turns=SIDE_STEPS if locked else EITHER_SIDE
+	var distance:float=s.pos.distance_to(goal)
+	var look=minf(distance,maxf(stride*2.,.085))
+	for angle in turns:
+		var dir=forward.rotated(angle*side)
+		var p:Vector2=s.pos+dir*minf(stride,distance)
+		# Allow a short tangent to break a nose-to-tail queue, then insist on progress.
+		if p.distance_squared_to(goal)>=distance*distance and b.tick-s.pursuit_tick>=b.period: continue
 		if not step_clear(b,s,p,true): continue
-		if fallback==s.pos: fallback=p
-		if not step_clear(b,s,s.pos+dir*maxf(stride,.12),true): continue
-		fallback=p
-		break
-	if fallback!=s.pos:
-		var chosen=signf(s.facing.cross(fallback-s.pos))
-		if b.tick>=job.side_until or chosen!=job.approach_side:
-			job.approach_side=chosen
-			job.side_until=b.tick+10
-	return fallback
+		if not step_clear(b,s,s.pos+dir*look,true): continue
+		job.approach_side=signf(forward.cross(dir))
+		if not locked: job.side_until=b.tick+2*b.period
+		return p
+	return s.pos
 
 func _path_clear(b,s,p:Vector2,dist:float)->bool:
 	var step=minf(b.effective_speed(s,dist)*b.dt,dist-s.reach)

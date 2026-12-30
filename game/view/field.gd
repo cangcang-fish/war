@@ -611,7 +611,7 @@ func sync(sim,after=0.0):
 		atmosphere.sync(sim,battle_fx)
 		return
 	if close_fx: front_fx.sync(self,sim,after)
-	if after>0.0 or not show_effects: return
+	if after>0.0 or not sim.running or gallery or sim.winner>=0: return
 	for p in sim.shots:
 		if close_fx and sim.soldiers[p.a].u.route not in ["H8","O1","U2","U8","UK","EK","E6"]: continue
 		flight(p,sim)

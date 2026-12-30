@@ -16,6 +16,7 @@ var phase:float
 var step:float
 var sampled=-INF
 var foot=-1
+var stalled=0
 # Sample only the upper body. The feet, root, motion and cooldown remain
 # on the normal walk cycle, even as a rank braces for first contact.
 var upper=[]
@@ -60,6 +61,16 @@ func approach(s,board):
 		if foe.hp>0 and not foe.airborne:
 			amount=1.-smoothstep(.08,.98,s.pos.distance_to(foe.pos)-s.reach)
 	brace=move_toward(brace,amount,board.dt*5.)
+
+# Separation can undo an intended step. If the feet are still in the
+# same spot after several samples, hold the guard instead of jogging.
+func planted(s,stamp:int,dt:float,march:bool)->bool:
+	if stamp!=tick:
+		var n=stamp-tick
+		if march and tick>=0 and n<=3 and goal.distance_squared_to(s.pos)<pow(.095*dt*n,2.):
+			stalled+=n
+		else: stalled=0
+	return march and stalled>=3
 
 func observe(s,stamp:int,dt:float,march:bool):
 	# A hover, bar change or pause can request a second sync of this tick.

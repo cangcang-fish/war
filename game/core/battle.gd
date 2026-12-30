@@ -74,6 +74,8 @@ class Soldier:
 	var group:Dictionary
 	var anchor:Vector2 = Vector2.ZERO
 	var bypass:int = 0
+	var pursuit_tick=-1
+	var pursuit_gap=0.
 	var lane:int = 0
 	var nearby:int = 0
 	var rage:int = 0
@@ -132,6 +134,8 @@ class Soldier:
 		aim = 0
 		last_hit_aim = -1
 		bypass = 0
+		pursuit_tick=-1
+		pursuit_gap=0.
 		lane = 0
 		nearby = 0
 		wolf = 0
@@ -756,9 +760,13 @@ func steer(s:Soldier,b:Soldier,dist:float):
 	var dir:Vector2 = s.facing
 	var speed=effective_speed(s,dist)
 	var limit=dist-s.reach
+	var guided=waves and s.station and s.station.task==Ranks.Task.NONE and rank_plan.has_opening(self,s,b)
 	# Choose one movement intent before local avoidance. Facing continues
 	# to describe the actual target, independent of the walking direction.
-	if s.station and tick>=s.bypass:
+	if guided:
+		dir=s.pos.direction_to(s.station.opening_point)
+		limit=minf(limit,s.pos.distance_to(s.station.opening_point))
+	elif s.station and tick>=s.bypass:
 		var line=s.formation.line
 		var job=s.station
 		if job.task!=Ranks.Task.NONE:
@@ -780,9 +788,9 @@ func steer(s:Soldier,b:Soldier,dist:float):
 				speed*=1.-clampf(1.7*ahead,0.,.33)*k
 	var flow:float = 0.0
 	var planned=s.station and s.station.task!=Ranks.Task.NONE
-	var close_in=s.station and rank_stage>=2 and limit<=Ranks.APPROACH_RANGE
+	var close_in=s.station and rank_stage>=2 and (limit<=Ranks.APPROACH_RANGE or guided or (waves and tick<s.bypass))
 	for bucket:Array[Soldier] in vicinity[cell(s.pos)]:
-		if planned: break
+		if planned or guided: break
 		for t:Soldier in bucket:
 			if s==t or b==t or s.airborne!=t.airborne: continue
 			var delta:Vector2 = t.pos-s.pos
@@ -809,12 +817,20 @@ func steer(s:Soldier,b:Soldier,dist:float):
 				break
 		if flow!=0.0: break
 	if flow==0: s.lane = 0
+	# Peel off the flank as the ranks draw level. The old constant bias
+	# could keep a wing running towards the rail even after passing its foe.
+	var turn=1.
+	if waves:
+		var forward=(b.pos.x-s.pos.x)*(1. if s.team==0 else -1.)
+		turn=0. if guided or planned else smoothstep(.38,2.2,forward)*smoothstep(.18,1.12,limit)
 	if s.flank and s.bypass<=tick and dist>1 and b.u.range>=2:
 		var side = s.flank
-		if s.pos.y<0.32 or s.pos.y>5.68: side=0
-		if side: dir=(dir+Vector2(0,side*0.65)).normalized()
+		if waves:
+			turn*=smoothstep(.15,.68,s.pos.y if side<0 else 6.-s.pos.y)
+		elif s.pos.y<0.32 or s.pos.y>5.68: side=0
+		if side: dir=(dir+Vector2(0,side*.65*turn)).normalized()
 	var origin=s.pos
-	if s.formation and not s.formation.line and not planned and s.bypass<=tick:
+	if s.formation and not s.formation.line and not planned and not guided and s.bypass<=tick:
 		var f=s.formation
 		if f.shape==Style.WING and dist>1.1 and s.hits==0:
 			if f.wing==0:
@@ -825,7 +841,7 @@ func steer(s:Soldier,b:Soldier,dist:float):
 					if foe.pos.y<s.pos.y: above+=1
 				f.wing=-1 if above*2<foes.size() else 1
 			var edge=.38 if f.wing<0 else 5.62
-			dir=(s.facing+Vector2(0,clampf(edge-s.pos.y,-.85,.85))).normalized()
+			dir=(s.facing+Vector2(0,clampf(edge-s.pos.y,-.85,.85)*turn)).normalized()
 		elif f.shape in [Style.LINE,Style.PIKE,Style.REAR] and f.count>1:
 			# Hold the original files while approaching. Once engaged, release
 			# the spring so gaps can be filled and isolated foes can be pursued.
@@ -838,9 +854,16 @@ func steer(s:Soldier,b:Soldier,dist:float):
 			var ahead=(s.pos.x-center.x-s.offset.x)*(1 if s.team==0 else -1)
 			speed*=1.-clampf(ahead*1.7,0,.33)*strength
 			flow*=1.-strength*(.67 if f.shape==Style.PIKE else .5)
-	var next=s.pos+dir.rotated(flow)*minf(limit,speed*dt)
+	var stride=minf(limit,speed*dt)
+	var next=s.pos+dir.rotated(flow)*stride
+	if waves and not planned and not guided:
+		# Slide along a wall rather than walking into the clamp each frame.
+		if next.y<.08 or next.y>5.92 or next.x<.08 or next.x>arena_width-.08 or (next-s.pos).dot(s.facing)<stride*.14:
+			next=s.pos+s.facing*stride
 	if (planned or close_in) and not rank_plan.step_clear(self,s,next,not planned):
 		if waves and s.station:
+			# A detour may need a full lateral step even when only a
+			# few millimetres remain along the attack axis.
 			next=rank_plan.sidestep(self,s,speed*dt)
 			s.moving=next!=origin
 			if not s.moving: _wait_for_space(s)
@@ -1087,6 +1110,31 @@ func act(s:Soldier):
 			p.due = tick+maxi(1,ceili(dist/db.rules.projectile_speed/dt))
 			shots.append(p)
 
+# Measure distance left to an attack, not metres covered along the edge.
+# Re-picking another far target must not restart the one-second window.
+func _recover_pursuit(s:Soldier):
+	if s.casting or s.target<0 or tick<s.stun_until or tick<s.root_until or not can_strike(s,soldiers[s.target]):
+		s.pursuit_tick=-1
+		return
+	var gap=s.pos.distance_to(soldiers[s.target].pos)-s.reach
+	if gap<=Ranks.EPS:
+		s.pursuit_tick=-1
+		return
+	if s.pursuit_tick<0 or gap<s.pursuit_gap-.062:
+		s.pursuit_tick=tick
+		s.pursuit_gap=gap
+	elif tick-s.pursuit_tick>=tps:
+		s.pursuit_tick=-1
+		s.bypass=tick+tps
+		s.lane=0
+		if s.station:
+			rank_plan.release(s,tick,&"bypass")
+			s.station.opening=-1
+			s.station.side_until=-1
+			s.station.blocked_tick=tick
+			s.station.scan_after=tick
+		s.target=-1
+
 func step():
 	if winner>=0: return
 	casualties=false
@@ -1116,7 +1164,8 @@ func step():
 			f.count+=1
 		if rank_plan: rank_plan.plan(self)
 	for s:Soldier in alive:
-		if not s.casting and (tick+s.id)%tps==0:
+		if waves: _recover_pursuit(s)
+		elif not s.casting and (tick+s.id)%tps==0:
 			var waiting=s.station and s.station.held and s.station.task==Ranks.Task.NONE
 			if (s.moving or waiting) and s.pos.distance_squared_to(s.anchor)<0.01:
 				# A waiting reserve may need a different enemy, but must still

@@ -22,6 +22,9 @@ const SURFACES=[
 	[Color("79e8ff"),Color("3fbbf9"),6,8,1.55]]
 const CARDS={"M01":Style.EMBER,"M02":Style.FROST,"M03":Style.VOLT,"M04":Style.VOLT,"M05":Style.LEAF,
 	"M06":Style.EMBER,"M07":Style.VOLT,"M08":Style.EMBER,"M09":Style.BLOOD,"M10":Style.SOUL}
+const Volley=preload("missile_volley.gd")
+var quills=[]
+var feathers=Volley.Batch.new("quill",Style.STYLES["N06"][3])
 var ribbons=preload("strike_ribbons.gd").new()
 var illumination=preload("contact_light.gd").new()
 var weave=preload("spell_weave.gd").new()
@@ -57,6 +60,7 @@ func setup(view):
 	models=view.models
 	ribbons.field=view
 	add_child(ribbons)
+	add_child(feathers)
 	add_child(illumination)
 	add_child(ice)
 	add_child(weave)
@@ -96,6 +100,8 @@ func _flake():
 
 func clear():
 	ribbons.clear()
+	quills.clear()
+	feathers.multimesh.visible_instance_count=0
 	illumination.clear()
 	ice.clear()
 	weave.clear()
@@ -115,7 +121,28 @@ func _recoil(victim,axis:Vector2,t:float,force:float):
 	var size=maxf(1.,victim.u.get("stature",1.))
 	impulses[id]={start=t,axis=tilt,force=force,angle=minf(.164,force*.087/size)}
 
+# Frost Volley lands on the recorded enemies only. The initial feather
+# seats at impact, later feathers converge with the same delay as their ice.
+func _frost_volley(seconds:float):
+	if quills.is_empty(): return
+	feathers.demand=quills.size()
+	feathers.begin()
+	for i in range(quills.size()-1,-1,-1):
+		var q=quills[i]
+		var age=seconds-q.time
+		if age>=.205:
+			quills.remove_at(i)
+			continue
+		var lift=clampf(-age/.08,0.,1.)
+		var scale=q.size*(1.-smoothstep(.035,.205,age))*(1.-smoothstep(.52,1.,lift))
+		if scale<.02: continue
+		var at=q.at-q.axes.x*(.49*lift*lift)
+		feathers.multimesh.set_instance_transform(feathers.count,Transform3D(q.axes.scaled(Vector3.ONE*scale),at))
+		feathers.count+=1
+	feathers.multimesh.visible_instance_count=feathers.count
+
 func present(seconds:float,distance:float):
+	_frost_volley(seconds)
 	illumination.present(seconds)
 	ice.present(seconds)
 	weave.present(seconds,soldiers)
@@ -179,6 +206,10 @@ func _spray(at:Vector3,axis:Vector2,t:float,seed_id:int,kind:int,strength:float,
 		Style.FROST: aspect=1.31
 		Style.STONE: aspect=.54
 		Style.TIDE,Style.BLOOD: aspect=.66
+	if route=="N06" and not skill:
+		# Narrow frost splinters carry the quill's direction through contact.
+		aspect=2.22
+		streak=.73
 	var value=sqrt(strength)
 	for pool in 2:
 		# The mesh is transformed in the shader. The three positive diagonal
@@ -195,6 +226,7 @@ func _spray(at:Vector3,axis:Vector2,t:float,seed_id:int,kind:int,strength:float,
 			var reflected=j%4==1
 			var skim=j%5==3
 			var aperture=.89 if kind in [Style.WOOD,Style.BONE,Style.VOLT] else (2.72 if kind in [Style.STONE,Style.EMBER,Style.TIDE] else 1.72)
+			if route=="N06" and not skill: aperture=1.04
 			var angle=heading+(u-.5)*aperture
 			if reflected: angle+=PI+.45*sin(salt)
 			if skim: angle+=.57 if r>.5 else -.57
@@ -285,7 +317,8 @@ func collect(sim,fx,last:int,busy:bool):
 		var seed_id=e.sequence*23+e.actor
 		if Style.heavy(unit.route) or Style.tier(unit)>=4:
 			_recoil(sim.soldiers[e.target],e.dir,e.tick*sim.dt,strength)
-		_spray(e.at,e.dir,e.tick*sim.dt,seed_id,kind,strength,density,e.route,sim.soldiers[e.target].airborne)
+		var axis=e.dir if sim.soldiers[e.actor].melee else e.origin.direction_to(e.point)
+		_spray(e.at,axis,e.tick*sim.dt,seed_id,kind,strength,density,e.route,sim.soldiers[e.target].airborne)
 		for j in e.extra_at.size():
 			_spray(e.extra_at[j],e.point.direction_to(e.extra[j]),e.tick*sim.dt,seed_id+j+1,kind,.84,density*.64,e.route,sim.soldiers[e.extra_ids[j]].airborne,false,false,false)
 	if sim.waves:
@@ -307,6 +340,14 @@ func collect(sim,fx,last:int,busy:bool):
 				if j<(3 if busy else 6):
 					weave.bind_hit(target,base,h,t,e.leader*53+j,kind,unit.route,unit.active.visual,busy)
 				var pin=field.world(base,h)
+				if unit.route=="N06" and j<(3 if busy else 6):
+					var fan=axis.rotated(.26*sin(j*2.03+e.leader))
+					var forward=Vector3(fan.x,-1.28,fan.y).normalized()
+					var side=forward.cross(Vector3.UP).normalized()
+					if side.is_zero_approx(): side=Vector3.BACK
+					var basis=Basis(forward,side.cross(forward),side).rotated(forward,.58*sin(j*1.73+e.leader))
+					if quills.size()>=96: quills.pop_front()
+					quills.append({time=t,at=pin,axes=basis,size=unit.active.visual*(1.24 if j==0 else .89)})
 				if e.shape=="链" or unit.route=="N10":
 					var start=pin+Vector3.UP*.62 if unit.route=="N10" else last_pin
 					ribbons.lightning(start,pin,t,e.tick+e.leader+j,Style.STYLES[unit.route][3],unit.active.visual/(1.+.17*j))

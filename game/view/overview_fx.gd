@@ -2,12 +2,10 @@ extends Control
 
 # Only value snapshots enter this renderer. The simulation owns every target.
 const Style=preload("strike_style.gd")
-const WARM=Color("ffae3f")
 const AXE=Color("ff681b")
-const ICE=Color("41cdff")
 const VOLT=Color("ab5dff")
 const HOT=Color("fff6bb")
-const THROWN=["O4","E7"]
+var missiles=preload("missile_volley.gd").new()
 var weapons=preload("weapon_fx.gd").new()
 var arrows=preload("arrow_volley.gd").new()
 var fraction=0.
@@ -16,9 +14,6 @@ var sim
 var halo=GradientTexture2D.new()
 var events=[]
 var free=[]
-var traces={}
-# One launch snapshot per missile, retained even if its caster dies.
-var air_shots={}
 const AIR_TINT={"H9":Color("b3e8ff"),"HA":Color("ff9b39"),"O9":Color("ff7946"),
 	"OA":Color("b181ff"),"E9":Color("fada63"),"EA":Color("84edab"),
 	"U9":Color("c1bde6"),"UA":Color("a69af4")}
@@ -33,6 +28,7 @@ func _ready():
 	var blend=CanvasItemMaterial.new()
 	blend.blend_mode=CanvasItemMaterial.BLEND_MODE_ADD
 	material=blend
+	field.stage.add_child(missiles)
 	add_child(arrows)
 	add_child(weapons)
 	weapons.bind(self)
@@ -55,8 +51,7 @@ func reset():
 func clear_flashes():
 	free.append_array(events)
 	events.clear()
-	traces.clear()
-	air_shots.clear()
+	missiles.clear()
 	arrows.clear()
 	weapons.reset()
 	last_tick=-1
@@ -124,8 +119,7 @@ func sync(board,after):
 	weapons.sync(board)
 	if last_tick!=sim.tick:
 		arrows.count=0
-		var active={}
-		var airborne={}
+		missiles.begin()
 		for shot in sim.shots:
 			var caster=sim.soldiers[shot.a]
 			var route=caster.u.route
@@ -135,29 +129,14 @@ func sync(board,after):
 			if route in arrows.ROUTES:
 				arrows.sample(shot,sim.tick,field,caster)
 				continue
-			var key=Vector3i(shot.a,shot.b,shot.fired)
-			if caster.airborne or sim.soldiers[shot.b].airborne:
-				if air_shots.has(key):
-					airborne[key]=air_shots[key]
-				else:
-					var source=field.models.socket(caster,true) if caster.airborne else field.world(shot.start,.135)
-					airborne[key]={source=source,duration=shot.due-shot.fired,route=route}
-				continue
-			var f=clampf(float(sim.tick-shot.fired)/(shot.due-shot.fired),0,1)
-			var lift=.36 if route=="H8" else (.11 if route in THROWN else .16)
-			var tail=traces.get(key,PackedVector3Array())
-			if f==0 or tail.is_empty():
-				tail.append(field.world(shot.start,.135))
-			var point=field.front_fx._flight_at(shot,sim.soldiers[shot.b].pos,lift,f)
-			tail.append(point)
-			while tail.size()>3: tail.remove_at(0)
-			active[key]=tail
-		traces=active
-		air_shots=airborne
+			missiles.track(field,shot,caster)
+		missiles.finish()
+	missiles.present(field,sim,fraction)
 	last_tick=sim.tick
 	queue_redraw()
 
 func redraw():
+	if sim and last_tick==sim.tick: missiles.present(field,sim,fraction)
 	queue_redraw()
 	weapons.queue_redraw()
 
@@ -186,62 +165,6 @@ func _gain(p,category,limit):
 	sectors[sector]=n+1
 	if n>=limit: return 0.
 	return 1. if n==0 else .38/n
-
-func _air_missile(key,shot):
-	var target=sim.soldiers[key.y]
-	var end=field.models.socket(target)
-	var f=clampf((sim.tick-key.z+fraction)/shot.duration,0.,1.)
-	var route=shot.route
-	var lift=.18 if route in ["HA","H8"] else (.0 if route in ["UA","U9","OA"] else .055)
-	var here=shot.source.lerp(end,f)+Vector3.UP*lift*sin(PI*f)
-	var p=_px(here)
-	var gain=_gain(p,1,2 if busy else 4)
-	if gain<=0: return
-	var tint=Style.STYLES[route][3]
-	var back=maxf(0.,f-.075/(sim.dt*shot.duration))
-	var q=_px(shot.source.lerp(end,back)+Vector3.UP*lift*sin(PI*back))
-	var axis=(p-q).normalized()
-	if axis.is_zero_approx(): axis=Vector2.RIGHT
-	var d=axis*unit_px
-	var n=d.orthogonal()
-	var k=unit_px
-	var time=f*shot.duration*sim.dt
-	match route:
-		"H9","E9","U9":
-			# One crossbow bolt, stinger or barbed bone. Limit the trail to
-			# the part of the trajectory actually flown since release.
-			var shaft=12. if route=="H9" else (6. if route=="E9" else 9.)
-			var base=p-d*minf(shaft,p.distance_to(q)/k)
-			draw_line(q,p,Color(tint,gain*.26),2.*k,true)
-			draw_line(base,p,Color(tint,gain),1.24*k,true)
-			if route!="E9":
-				draw_colored_polygon([p+d*2.,p-d*3.+n*1.7,p-d*3.-n*1.7],Color(tint,gain))
-			if route=="U9": draw_line(base-n*1.6,base+n*1.6,Color(tint,gain),1.2,true)
-		"O9":
-			var handle=Vector2.RIGHT.rotated(time*22.)*k
-			var edge=handle.orthogonal()
-			var pivot=p+handle*2.6
-			draw_line(p-handle*5.,pivot,Color("df9451",gain),1.6*k,true)
-			for side in [-1,1]:
-				var wing=pivot+edge*3.8*side
-				draw_colored_polygon([pivot,wing-handle*2.4,wing+handle*2.4],Color(tint,gain))
-			draw_arc(p,5.*k,handle.angle()-1.4,handle.angle()+.2,8,Color(tint,gain*.6),1.5*k,true)
-		"OA":
-			_bolt(q,p,key.z+key.x,gain,.76*k)
-		"EA":
-			_glow(p,8.*k,tint,.74*gain)
-			for j in 4:
-				var speck=Vector2.RIGHT.rotated(j*2.4+time*9.)*k
-				draw_circle(p+speck*(1.+j*.53),k,Color(tint,gain),true,-1,true)
-		"UA":
-			for j in 2:
-				var r=(8.+j*2.)*k
-				draw_arc(p-d*(8.+j*5.),r,d.angle()-.57,d.angle()+.57,11,Color(tint,gain*(.87-j*.3)),1.5*k,true)
-		_:
-			_beam(q,p,tint,1.2*k,gain)
-			draw_circle(p,(3. if route=="HA" else 2.)*k,Color(tint,gain),true,-1,true)
-			_glow(p,8.*k,tint,gain*.63)
-			if route=="HA" and time<.08: _glow(_px(shot.source),15.*k,WARM,(1.-time/.08)*gain)
 
 func _air_impact(e,p,age,gain):
 	var tint=AIR_TINT[e.route]
@@ -324,31 +247,6 @@ func _draw():
 	unit_px=clampf(9./field.lens.distance,.86,2.6)
 	busy=sim.alive.size()>180
 	arrows.present(field,sim,fraction,unit_px)
-	for key in air_shots: _air_missile(key,air_shots[key])
-	for key in traces:
-		var tail=traces[key]
-		var p=_px(tail[-1])
-		var gain=_gain(p,1,2 if busy else 4)
-		if gain<=0: continue
-		var route=sim.soldiers[key.x].u.route
-		var color=Style.STYLES[route][3]
-		var power=Style.weight(sim.soldiers[key.x].u)
-		var remaining=(57. if route in THROWN else 25.)*unit_px
-		var end=p
-		for i in range(tail.size()-2,-1,-1):
-			var q=end.move_toward(_px(tail[i]),remaining)
-			var light=gain if i==tail.size()-2 else gain*.42
-			if q.distance_squared_to(end)>.05:
-				var width=unit_px*power
-				draw_line(q,end,Color(color,.21*light),3.1*width,true)
-				draw_line(q,end,Color(color,light*.82),maxf(.94,width*1.06),true)
-			remaining-=end.distance_to(q)
-			if remaining<1.: break
-			end=q
-		if tail.size()>1:
-			var d=_px(tail[-2]).direction_to(p)
-			if not d.is_zero_approx():
-				Style.moving_head(self,p,d,route,unit_px*power,(sim.tick-key.z+fraction)*sim.dt,gain)
 	_draw_contacts()
 	if not field.detailed or elapsed>0: return
 	for a in sim.alive:

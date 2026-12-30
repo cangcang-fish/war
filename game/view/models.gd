@@ -502,6 +502,7 @@ func pose(s,sim,after=0.0,live_view=false):
 	if meta.has("high"): return _air_pose(s,sim,after,live_view,meta)
 	var clip="Move"
 	var time=0.0
+	var planted=false
 	var march=s.moving and s.hp>0 and not (code.begins_with("O8") and s.attack>=0 and (sim.tick-s.attack)*sim.dt+after<.28)
 	if live_view and s.hp>0:
 		var item=_claim(s.id,code)
@@ -520,6 +521,9 @@ func pose(s,sim,after=0.0,live_view=false):
 			var winding=s.cooldown<=windup
 			if (committed or winding) and enemy.hp>0 and s.pos.distance_to(enemy.pos)<s.reach+.018:
 				march=false
+		if sim.waves:
+			planted=walk.planted(s,sim.tick,sim.dt,march)
+			if planted: march=false
 		if march and walk.tick!=sim.tick: walk.approach(s,sim)
 		walk.observe(s,sim.tick,sim.dt,march)
 		if march:
@@ -540,6 +544,9 @@ func pose(s,sim,after=0.0,live_view=false):
 	elif s.cast_hit>=0 and s.cast_hit>=s.attack and (sim.tick-s.cast_hit)*sim.dt<.22:
 		clip="Attack"
 		time=lerpf(meta.hit,meta.seconds.Attack,(sim.tick-s.cast_hit)*sim.dt/.22)
+	elif planted:
+		clip="Attack"
+		time=meta.hit*(.13+.053*sin(sim.tick*sim.dt*3.8+s.id*2.4))
 	elif march:
 		time=fmod(sim.tick*sim.dt+s.id*0.13,meta.seconds.Move)
 	else:
@@ -559,7 +566,7 @@ func pose(s,sim,after=0.0,live_view=false):
 			clip="Attack"
 			time=meta.hit*(.15+.075*sin(sim.tick*sim.dt*4.6+s.id*2.4))
 	# Only interpolate the brief swing. Never cross the hit marker early.
-	if live_view and clip=="Attack" and not s.casting and not (s.station and s.station.held) and meta.has("pins") and used.has(s.id):
+	if live_view and clip=="Attack" and not planted and not s.casting and not (s.station and s.station.held) and meta.has("pins") and used.has(s.id):
 		var item=used[s.id]
 		var left=meta.hit-time
 		if left>=0. and left<=.4: windups.append(item)
