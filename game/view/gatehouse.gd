@@ -17,6 +17,10 @@ const SPRING=.94
 var mesh=MeshInstance3D.new()
 var coat=ShaderMaterial.new()
 var lamps=[]
+var leaves=[MeshInstance3D.new(),MeshInstance3D.new()]
+var grille=MeshInstance3D.new()
+var passage=OmniLight3D.new()
+var at_rest=false
 var batch
 var race:String
 var level:int
@@ -30,6 +34,14 @@ var rng=RandomNumberGenerator.new()
 
 func _init():
 	add_child(mesh)
+	for part in leaves+[grille]:
+		add_child(part)
+		part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(passage)
+	passage.position=Vector3(0.,.71,-.49)
+	passage.omni_range=1.56
+	passage.omni_attenuation=1.56
+	passage.light_energy=0.
 	# A whole city casting one directional shadow would dim the entire board.
 	# The contact shading is applied at the foot of the wall in field_soil.
 	mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -53,6 +65,9 @@ func dress(site,width:float,cloud:Texture2D):
 	fire=Color(swatch[4])
 	coat.set_shader_parameter("noise_map",cloud)
 	coat.set_shader_parameter("ember",fire)
+	passage.light_color=fire.lerp(Color("ffdda0"),.33)
+	at_rest=false
+	sally(-1.)
 	rng.seed=8541+level*3+race.unicode_at(0)
 	var side=site.defender*2.-1.
 	# Local +Z faces the advancing army, local X spans the six deployment rows.
@@ -78,6 +93,27 @@ func present(t:float):
 	coat.set_shader_parameter("clock",t)
 	for i in 2:
 		lamps[i].light_energy=1.29+.18*sin(t*8.1+i*4.)+.11*cos(t*21.7+i)
+
+# The wall faces +Z in its own space on either side of the arena. Lift the
+# ironwork first, let the two doors swing clear, then drop the locking seal.
+func sally(age:float):
+	var idle=age<0. or age>=1.83
+	if idle and at_rest: return
+	at_rest=idle
+	var lift=smoothstep(.0,.42,age)*(1.-smoothstep(1.47,1.78,age))
+	var recoil=.042*sin(PI*smoothstep(.42,.57,age))-.017*sin(PI*smoothstep(1.76,1.83,age))
+	grille.position.y=maxf(0.,lift*2.02+recoil)
+	var glow=smoothstep(.03,.45,age)*(1.-smoothstep(1.14,1.61,age))
+	passage.light_energy=glow*(1.06+.09*sin(22.*age))
+	passage.visible=glow>0.
+	for i in 2:
+		var side=2.*i-1.
+		var t=age-.046*i
+		var hinge=Vector3(side*R,.0,-.838)
+		var swing=smoothstep(.067,.46,t)*(1.-smoothstep(1.01,1.52,t))
+		var angle=1.36*swing+.037*sin(PI*smoothstep(.46,.61,t))
+		var turn=Basis(Vector3.UP,side*angle)
+		leaves[i].transform=Transform3D(turn,hinge-turn*hinge)
 
 # Colour alpha is a surface tag, never opacity.
 func _block(x,y,z,w,h,d,c:Color,tag=.0):
@@ -119,8 +155,9 @@ func _curtain():
 			_block(col+i*.21,tower-1.19,-2.78,.105,.492,.076,IRON,.4)
 			_block(col+i*.21,tower-1.142,-2.775,.038,.332,.029,fire.darkened(.41),.4)
 
-	_block(0.,-.13,-1.12,35.,cap+.13,.8,wall.darkened(.18))
+	# Leave a vaulted passage behind the doors instead of a solid wall.
 	for side in [-1.,1.]:
+		_block(side*9.33,-.13,-1.12,16.34,cap+.13,.8,wall.darkened(.18))
 		for i in 10:
 			var x=CENTER+side*(3.99+2.35*i)
 			_block(x,.0,-1.03,2.35,.18,.22,stone.darkened(.43))
@@ -173,40 +210,73 @@ func _arch(u:float,r:float):
 	return Vector2(CENTER+u*r,SPRING+_height(u)*(r-.217+.024*level))
 
 func _portal():
-	# Recess the leaves behind four concentric courses. The lit threshold
-	# and the iron teeth sit at different depths from the oak doors.
-	_block(CENTER,-.12,-.962,3.6,5.8,.70,wall)
+	var masonry=batch
+	var bars=Batch.new()
+	# Three receding stone ribs. Keep the surface below the contact quads
+	# and set the innermost course back into the tower's shadow.
+	_block(CENTER,-.12,-2.36,3.6,5.8,.48,Color("07070d"))
+	_block(CENTER,2.06,-.535,3.6,3.62,1.85,wall)
+	_block(CENTER,-.1,-.008,2.55,.1,2.38,stone.darkened(.68))
+	for i in 8:
+		var z=-.013-i*.29
+		_block(CENTER,-.049,z,2.44,.05,.275,stone.darkened(.47+.057*i))
 	for i in 3:
-		_block(CENTER,-.056,-.032-i*.236,2.96-.14*i,.061+.024*i,.26,stone.darkened(.39),.4)
-	_block(CENTER,.02,-.89,2.26,1.12,.13,IRON,.4)
+		var z=-1.15-.47*i
+		var radius=1.03-.13*i
+		var color=stone.darkened(.43+.145*i)
+		for sign_x in [-1.,1.]:
+			var post=sign_x*(radius+.082)
+			_block(post,.0,z,.164,SPRING,.15,color)
+			for h in [.03,.73,.89]:
+				_block(post,h,z+.017,.212,.056,.182,color.darkened(.29),.4)
+			_block(sign_x*radius,.49,z+.012,.045,.15,.046,fire,.8)
+		for k in 16:
+			var a=k/8.-1.
+			var b=(k+.97)/8.-1.
+			_panel([_arch(a,radius),_arch(a,radius+.17),_arch(b,radius+.17),_arch(b,radius)],z,.15,color.darkened(.07*(k%2)),0.)
 	for i in 22:
-		var u0=i/11.-1.
-		var u1=(i+1)/11.-1.
-		var a=_arch(u0,R)
-		var b=_arch(u1,R)
-		var color=OAK.darkened(rng.randf_range(.0,.42))
-		_panel([Vector2(a.x+.004,.046),a,b,Vector2(b.x-.004,.046)],-.83,.08,color,.2)
-		_block(a.x,.058,-.805,.011,a.y-.076,.045,IRON,.4)
-	for sign_x in [-1.,1.]:
+		var a=_arch(i/11.-1.,R)
+		var b=_arch((i+1)/11.-1.,R)
+		_panel([a,b,Vector2(b.x,2.15),Vector2(a.x,2.15)],-.644,1.7,wall,0.)
+	for i in 2:
+		var sign_x=2.*i-1.
 		var x=CENTER+sign_x*.538
+		_block(sign_x*1.446,-.08,-.69,.72,2.24,1.66,wall.darkened(.19))
+		# Each leaf is one rigid mesh. Straps and rivets follow its hinge.
+		batch=Batch.new()
+		for j in 11:
+			var a=_arch((i*11+j)/11.-1.,R)
+			var b=_arch((i*11+j+1)/11.-1.,R)
+			var color=OAK.darkened(rng.randf_range(.0,.42))
+			_panel([Vector2(a.x+.004,.032),a,b,Vector2(b.x-.004,.032)],-.83,.08,color,.2)
+			_block(a.x,.044,-.805,.011,a.y-.062,.045,IRON,.4)
+			_block(a.x,.05,-.899,.013,a.y-.066,.027,IRON,.4)
+		_block(x,.034,-.853,1.071,.902,.044,OAK.darkened(.5),.2)
 		for y in [.16,.52,.95,1.31]:
 			var span=.96 if y<1. else .77
 			_block(x,y,-.765,span,.078,.065,IRON,.4)
+			_block(x,y,-.899,span,.078,.067,IRON,.4)
+			for j in 3: _block(x+span*(j-1)*.38,y+.022,-.961,.029,.029,.018,trim,.4)
 			_block(x,y+.063,-.751,span,.013,.043,trim.darkened(.31),.4)
 			for k in 5: _diamond(x+span*(k-2)*.2,y+.033,-.735,.018,.017,trim)
 		_block(CENTER+sign_x*.055,.069,-.738,.084,1.61,.071,IRON,.4)
 		_block(CENTER+sign_x*.087,.069,-.711,.014,1.61,.03,trim,.4)
 		_beam(Vector2(CENTER+sign_x*.069,.23),Vector2(CENTER+sign_x*.94,.975),-.736,.061,IRON)
+		_beam(Vector2(CENTER+sign_x*.069,.23),Vector2(CENTER+sign_x*.94,.975),-.958,.061,IRON)
+		leaves[i].mesh=batch.commit(coat)
+		batch=masonry
 		_block(CENTER+sign_x*1.305,0.,-.55,.45,SPRING,.487,stone)
 		for k in 5:
 			_block(CENTER+sign_x*1.32,.188*k,-.481,.39,.171,.22,stone.darkened(.045*(k%2)))
 		for y in [.07,SPRING-.094]: _block(CENTER+sign_x*1.31,y,-.431,.568,.116,.27,trim.darkened(.23),.4)
+		batch=bars
 		for k in 8:
 			var u=sign_x*(k+.5)/8.
 			var top=_arch(u,R)
-			var reach=.225+.062*(k%2)
+			var reach=top.y-.176 if k in [0,3,6] else .225+.062*(k%2)
 			_block(top.x,top.y-reach,-.674,.041,reach,.052,IRON,.4)
 			_panel([Vector2(top.x-.055,top.y-reach),Vector2(top.x+.055,top.y-reach),Vector2(top.x,top.y-reach-.123)],-.663,.038,trim.darkened(.36))
+		batch=masonry
 	# Voussoirs fan out from the spring line.
 	var bands=[[1.018,1.10,-.608,IRON],[1.10,1.165,-.523,trim],[1.165,1.465,-.466,stone],[1.465,1.54,-.452,trim.darkened(.23)]]
 	for layer in bands.size():
@@ -219,10 +289,14 @@ func _portal():
 			var r=lerpf(b,a,gap)
 			var col=band[3].darkened(rng.randf_range(.0,.19)) if layer==2 else band[3]
 			_panel([_arch(l,band[0]),_arch(l,band[1]),_arch(r,band[1]),_arch(r,band[0])],band[2],.56,col,.0 if layer==2 else .4)
+	batch=bars
+	_block(0.,.773,-.626,1.96,.07,.048,IRON,.4)
 	_diamond(CENTER,.81,-.616,.265,.313,IRON)
 	_diamond(CENTER,.81,-.597,.197,.256,trim)
 	_diamond(CENTER,.81,-.579,.133,.18,cloth)
 	_diamond(CENTER,.81,-.558,.047,.084,fire,.8)
+	grille.mesh=batch.commit(coat)
+	batch=masonry
 	var crown=_arch(0.,R).y+.093
 	_diamond(CENTER,crown,-.38,.266,.321,IRON)
 	_diamond(CENTER,crown,-.36,.18,.26,trim)

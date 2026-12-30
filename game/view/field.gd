@@ -217,10 +217,18 @@ func open_view(sim):
 	muster.blend(camera,lens)
 	overlay.queue_redraw()
 
+func _gate_pose(sim,fraction:float):
+	if not landscape.gate.visible: return
+	var age=-1.
+	if sim.running and sim.winner<0 and sim.relief and sim.relief.gate_tick>=0:
+		age=(sim.tick+fraction-sim.relief.gate_tick)*sim.dt
+	landscape.gate.sally(age)
+
 func present_walk(sim,fraction:float,new_sample:bool):
 	if not front or gallery or not sim.running or sim.winner>=0: return
 	var alpha=clampf(fraction,0.,1.)
 	battle_fx.fraction=alpha
+	if not new_sample: _gate_pose(sim,alpha)
 	if detailed:
 		models.alpha=alpha
 		if not new_sample: scenery.between_steps(models)
@@ -509,6 +517,7 @@ func ox_strike(s,sim,after):
 	if show_effects: ox_wave.impact(hit.center,age,OX_RADIUS,s.id)
 
 func sync(sim,after=0.0):
+	_gate_pose(sim,battle_fx.fraction)
 	if health_bars.sample_tick>=0 and (gallery or not sim.running or sim.winner>=0): health_bars.clear()
 	models.set_roster(sim.db)
 	preview.set_roster(sim.db)

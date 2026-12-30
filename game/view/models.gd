@@ -521,11 +521,17 @@ func pose(s,sim,after=0.0,live_view=false):
 			var winding=s.cooldown<=windup
 			if (committed or winding) and enemy.hp>0 and s.pos.distance_to(enemy.pos)<s.reach+.018:
 				march=false
-		if sim.waves:
+		var exit_age=-1.
+		if s.group.has("gate_tick") and s.attack<0 and s.last_hit<0 and not s.casting and s.cast_hit<0:
+			var age=(sim.tick-s.group.gate_tick)*sim.dt
+			if age>=0. and age<Walk.EXIT_TIME:
+				exit_age=age
+				march=true
+		if sim.waves and exit_age<0.:
 			planted=walk.planted(s,sim.tick,sim.dt,march)
 			if planted: march=false
 		if march and walk.tick!=sim.tick: walk.approach(s,sim)
-		walk.observe(s,sim.tick,sim.dt,march)
+		walk.observe(s,sim.tick,sim.dt,march,exit_age)
 		if march:
 			if item.has("arrow"): item.arrow.hide()
 			if item.player.current_animation!="Move": item.player.play("Move")

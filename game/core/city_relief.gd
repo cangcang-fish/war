@@ -5,6 +5,8 @@ const ROWS=[2,3,1,4,0,5]
 var team:int
 var waves:Array
 var cursor=0
+# View clock only. A skipped wave never opens the gate.
+var gate_tick=-1
 
 static func plan(w,c)->Array:
 	var rules=w.hex_rules.city_reinforcement
@@ -55,6 +57,9 @@ func advance(b):
 		g.hp.resize(wave.count)
 		b.register(g,team,slot)
 		g.late=true
+		gate_tick=b.tick
+		g.gate_tick=gate_tick
+		g.gate_edge=team*b.arena_width
 		b.deploy(g,center)
 
 func report(groups:Array)->Dictionary:

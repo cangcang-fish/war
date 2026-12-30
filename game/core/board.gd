@@ -130,7 +130,7 @@ func deploy(g,center=Vector2.INF):
 	g.entered = true
 	if center==Vector2.INF: center=Arena.origin(int(g.slot),db.combat_v2)+Vector2(.5,.5)
 	spawn(g.team,g.code,center,g)
-	if tick>0 or g.late: flashes.append([center,tick])
+	if (tick>0 or g.late) and g.kind!="relief": flashes.append([center,tick])
 
 func vacancies():
 	var empty = []

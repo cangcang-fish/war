@@ -183,12 +183,16 @@ func _stride(sim,s,t,busy):
 		var target=sim.soldiers[s.target]
 		var contact=s.reach+.55
 		if s.pos.distance_squared_to(target.pos)<contact*contact: return
-	var key=Vector2i((s.pos*3.6).floor())
+	var foot=s.pos
+	if s.group.has("gate_tick"):
+		foot=field.models.displayed(s)
+		if foot.x<0. or foot.x>sim.arena_width: return
+	var key=Vector2i((foot*3.6).floor())
 	if wake.has(key): return
 	wake[key]=true
 	var kick=sin(s.id*8.23+last)
 	var size=.26*(1.+kick*.22)
-	var p=s.pos-s.facing*.045
+	var p=foot-s.facing*.045
 	var at=Vector3(p.x,.035,p.y+.042*kick)
 	var drift=-s.facing.x*.075+kick*.04
 	_puff(0,at,size,size*.42,t,.36+.06*kick,drift,0.,Color("e6b57d",.20))
