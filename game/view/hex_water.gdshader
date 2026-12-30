@@ -11,6 +11,20 @@ float fleck(vec2 p) {
 	return fract((q.x+q.y)*q.z);
 }
 
+// Interpolate on a skewed lattice, keeping broad triangular planes in
+// the shallows without a checkerboard of rectangular colour steps.
+float shoal_noise(vec2 p) {
+	p.x += .46*p.y;
+	vec2 id=floor(p);
+	vec2 f=fract(p);
+	if (f.x+f.y>1.) {
+		id+=1.;
+		f=1.-f;
+		return (1.-f.x-f.y)*fleck(id)+f.x*fleck(id-vec2(1.,0.))+f.y*fleck(id-vec2(0.,1.));
+	}
+	return (1.-f.x-f.y)*fleck(id)+f.x*fleck(id+vec2(1.,0.))+f.y*fleck(id+vec2(0.,1.));
+}
+
 void vertex(){
 	xz=VERTEX.xz;
 	// Red holds shelf depth, green distinguishes the channel, blue the ford.
@@ -19,9 +33,9 @@ void vertex(){
 
 void fragment() {
 	vec2 uv=xz/vec2(4.,3.);
-	float flecks=fleck(floor(uv));
-	float shoal=bank.r + .083*(flecks-.5);
-	float stepped=floor(shoal*9.)/9.;
+	float flecks=shoal_noise(uv);
+	float shoal=bank.r + .14*(flecks-.5);
+	float stepped=mix(shoal,floor(shoal*9.)/9.,.38);
 	vec3 water=mix(vec3(.041,.164,.286),vec3(.045,.326,.57),bank.g);
 	water=mix(water,vec3(.065,.438,.624),smoothstep(.13,.69,stepped));
 	water=mix(water,vec3(.235,.752,.771),smoothstep(.56,.912,stepped));

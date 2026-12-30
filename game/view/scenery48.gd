@@ -145,18 +145,28 @@ func mill(p,s):
 
 	end_move(back,to3(p+Vector2.DOWN*s*6.,h+12.4*s),"mill",s)
 
-func farm(p,w,h,a,style=0):
+# Optional contour for the plots on the hex map. Keep the stock farm,
+# fence and beam constructors available to all other scenery.
+func farm(p,w,h,a,style=0,curve=null):
 	var u=dir(a)
 	var v=Vector2(-u.y,u.x)
 	var col=[Color("f2ae39"),Color("e3ac4c"),Color("8bac4b")][style]
 	var n=ceili(h/1.22)
+	var ends=[]
 	for j in n:
 		var q=p+v*(float(j)/n-.5)*h
 		var start=q-u*w*.5
+		var span=w
+		if curve!=null:
+			var row=(j+.5)/n
+			var taper=absf(2.*row-1.)
+			span*=1.-.42*taper*taper-.08*sin(j*3.31+a)
+			start=q+u*(w*curve*(.16*sin(PI*row)+.22*(row-.5))-span*.5)
+			ends.append(start)
 		var stops=ceili(w/2.8)
 		for z in stops:
-			var x=start+u*w*z/stops
-			var d=start+u*w*(z+1)/stops
+			var x=start+u*span*z/stops
+			var d=start+u*span*(z+1)/stops
 			var off=v*h/n
 			var t=to3(x,y(x)+.41)
 			var e=to3(d,y(d)+.41)
@@ -168,6 +178,11 @@ func farm(p,w,h,a,style=0):
 			b.quad(t,t.lerp(e,1.),e.lerp(f,.61)+m,t.lerp(l,.61)+m,hi)
 			b.quad(t.lerp(l,.61)+m,e.lerp(f,.61)+m,f,l,hi.darkened(.03))
 			if r()<.5:b.cone(x,y(x)+.52,.38,.18,.91,col.lightened(.13),4)
+	if curve!=null:
+		var front=ends[-1]+v*h/n
+		fence(front,front+u*w*.58,.79)
+		if style==0: fence(ends[0],ends[n>>1],.78)
+		return
 	fence(p-u*w*.51+v*.535*h,p+u*w*.51+v*.535*h,.8)
 	if style==0:fence(p-u*w*.52-v*.5*h,p-u*w*.52+v*.52*h,.83)
 

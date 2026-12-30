@@ -195,16 +195,23 @@ func _basin():
 			for k in HexGrid.neighbors(_map,c.id):
 				if _map.cells[k].kind not in WET: shore+=1
 			var depth=0.14 if shore>0 else 0.
-			var body=Color(depth,1. if c.kind!="sea" else .17,1. if c.kind=="ford" else 0.)
+			var body=Color(depth,1. if c.kind!="sea" else .06,1. if c.kind=="ford" else 0.)
 			var edges=[]
 			for i in 6:
 				var rim=Color.BLACK
+				var offshore=false
 				for j in [i,(i+5)%6]:
 					var k=_across(c,j)
-					if k<0: continue
+					if k<0:
+						offshore=true
+						continue
 					if _map.cells[k].kind not in WET: rim.r=1.
-					if _map.cells[k].kind!="sea": rim.g=1.
+					if _map.cells[k].kind in ["river","bridge","ford"]: rim.g=1.
 				if c.kind!="sea": rim.g=1.
+				# A river exiting the chart fades into the outer sea.
+				if offshore:
+					rim.g=0.
+					if c.kind=="river": body.g=.28
 				edges.append(rim)
 			for i in 6:
 				var down=Vector3.UP*TIDE
@@ -214,6 +221,7 @@ func _basin():
 				var k=_across(c,i)
 				var mid=poly[i].lerp(poly[j],.5)
 				var tint=edges[i].lerp(edges[j],.5)
+				if k<0: tint.g=0.
 				if k<0 or _map.cells[k].kind in WET: tint.r=0.
 				water.gradient(p+down,poly[i]+down,mid+down,body,edges[i],tint)
 				water.gradient(p+down,mid+down,poly[j]+down,body,tint,edges[j])
@@ -226,25 +234,34 @@ func _basin():
 			var b=poly[(i+1)%6]
 			var u=(a-p)*.086
 			var v=(b-p)*.086
+			# Uneven shelves meet exactly at shared endpoints. Vary the
+			# width below the rim, keeping the dry ground watertight.
 			var ledge=Vector3.DOWN*1.35
 			var tide=Vector3.UP*(TIDE+.19)
+			var x=a
+			var s=a+u+tide
 			for j in 6:
-				var x=a.lerp(b,j/6.)
-				var y=a.lerp(b,(j+1)/6.)
-				var s=x+u.lerp(v,j/6.)*(1.+.28*cos(j*3.))+tide
-				var t=y+u.lerp(v,(j+1)/6.)*(1.+.28*cos((j+1)*3.))+tide
+				var phase=c.id*7.19+i*2.32+j*2.66
+				var f=1. if j==5 else (j+1.+.28*sin(phase))/6.
+				var y=a.lerp(b,f)
+				var width=1. if j==5 else 1.08+.59*cos(phase*3.3)
+				var t=y+u.lerp(v,f)*width+tide
 				var wall=CLIFF[(c.id+i+j)%3].darkened(.17+.17*scenery.r())
-				var height=4.3+1.9*scenery.r()
+				var rise=2.6+scenery.r()*3.4
 				var rock=s.lerp(t,.5)
-				scenery.b.cone(_xz(rock),TIDE-.6,2.+scenery.r()*1.5,1.46,height,wall,5,scenery.r())
+				var size=1.25+scenery.r()*2.
+				var tilt=scenery.r()*TAU
+				if sin(phase)>.05:
+					_outcrop(scenery,_xz(rock),TIDE-.74,size,rise,tilt,wall)
 				if j%3==0:
 					var tip=_xz(x.lerp(p,.12))
-					scenery.b.cone(tip,-.22,1.5,.28,1.4+scenery.r()*1.7,Color("828344"),5)
-
+					_outcrop(scenery,tip,-.38,.84+size*.32,.84+scenery.r()*1.54,tilt,Color("828344"))
 				scenery.b.quad(x+ledge,y+ledge,y,x,Color("91764e"))
 				scenery.b.quad(s,t,y+ledge,x+ledge,wall)
-				scenery.b.quad(s+tide*.4,t+tide*.4,t,s,wall.darkened(.21))
+				scenery.b.quad(s,s+tide*.4,t+tide*.4,t,wall.darkened(.21))
 				water.quad(s,s+u*.44,t+v*.44,t,Color(.963,1.,0.))
+				x=y
+				s=t
 		match c.kind:
 			"mountain":
 				var relief=_relief(_xz(p))
@@ -260,10 +277,24 @@ func _basin():
 					var k=_xz(p)+scenery.dir(j*1.257+.65)*(14.+scenery.r()*4.)
 					scenery.peak(k,7.+scenery.r()*6.,(11.+scenery.r()*11.)*relief,false)
 					_sapling(scenery,k+Vector2(1.,5.),9.,Color("315643"),scenery.oak)
-			"volcano": _volcano(_xz(p))
+			"volcano": preload("hex_volcano.gd").new().emit_crater(scenery,c.id,_xz(p),_map.map_seed)
 	_layer(water,_sea,"SeaAndChannels").cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_layer(scenery.b,_land,"CliffsAndPeaks")
 	scenery.finish_effects()
+
+# Slanted, broken faces instead of capped cylinders.
+func _outcrop(art,at:Vector2,base:float,width:float,height:float,angle:float,color:Color):
+	var apex=art.to3(at+art.dir(angle)*width*.36,base+height)
+	var low=[]
+	var high=[]
+	for j in 5:
+		var axis=art.dir(angle+TAU*j/5.)*width
+		low.append(art.to3(at+axis,base))
+		high.append(art.to3(at+axis*(.52+.24*cos(angle+3.*j)),base+height*(.63+.23*sin(angle+4.*j))))
+	for j in 5:
+		var k=(j+1)%5
+		art.b.quad(low[j],low[k],high[k],high[j],color)
+		art.b.triangle(high[j],high[k],apex,color.lightened(.055))
 
 func _axis(c)->Vector2:
 	return Vector2.RIGHT if c.get("axis",0)==0 else Vector2(.5,.8660254)
@@ -274,27 +305,6 @@ func _stones(c,p:Vector2):
 		var q=p+u*4.8*j+u.orthogonal()*(1.7 if j%2 else -1.7)
 		scenery.b.cone(q,-6.2,4.8,3.4,6.4,Color("c4bfa6") if j%2 else Color("eee4c5"),6)
 		scenery.b.cone(q+u.orthogonal()*(5. if j%2==0 else -5.),-6.3,3.4,2.63,5.1+1.6*scenery.r(),Color("dcd9bc"),5)
-
-func _volcano(p:Vector2):
-	scenery.b.cone(p,-.6,23.,9.3,20.,Color("382434"),10)
-	scenery.b.cone(p,18.,10.,7.2,2.2,Color("9a2c25"),10)
-	scenery.b.cone(p,20.,7.4,6.7,.5,Color("ff9020"),10)
-	scenery.b.cone(p,20.4,5.8,5.4,.5,Color("ffe732"),10)
-	for i in 8:
-		var u=Vector2.from_angle(i*TAU/8.)
-		var last=scenery.to3(p+u*6.7,20.4)
-		for j in 5:
-			var s=scenery.to3(p+u*(10.+3.29*j)+u.orthogonal()*(scenery.r()-.5)*2.4,19.3-j*4.7)
-			scenery.beam(last,s,1.48,Color("9e2513"))
-			scenery.beam(last+Vector3.UP*.44,s+Vector3.UP*.44,.67,Color("f45b12"))
-			last=s
-		var rock=p+u*8.5
-		scenery.b.cone(rock,18.36,2.4,1.35,3.4,Color("5c3033"),5)
-		scenery.fx(rock,21.,1.3,1.45,Color("ffbd59"),1.3,"ember",.61)
-	scenery.wisp(p,21.,26.,Color("ff8938"))
-	scenery.fx(p,20.,12.,11.,Color("ff6320"),.84,"fire")
-	scenery.fx(p,25.,17.,21.,Color("6f5555"),.42,"smoke",.23)
-
 
 # Calculate control from actual seats. Diplomacy and shared native species
 # have no effect on sovereignty. Existing offscreen regions keep their meshes.
@@ -438,7 +448,7 @@ func _paint_region(idx:int,kind:int,ruled:bool):
 			var sum=shade
 			for k in [_across(c,j),_across(c,(j+5)%6)]:
 				if k>=0: sum+=_shade_factor(_map.cells[k].kind)
-			edge.append(ground.darkened(sum*.23))
+			edge.append(grass.darkened(sum*.23))
 		for j in 6:
 			var k=(j+1)%6
 			var a=poly[j]
@@ -530,12 +540,14 @@ func _free(c,p:Vector2)->bool:
 	return not _reserved.has(c.id) or p.distance_to(_reserved[c.id])>15.
 
 func _cropland(art,c,p:Vector2,kind:int,ruled:bool):
-	var a=.09+.24*art.r()
+	var a=-.64+1.28*art.r()
 	var u=Vector2.from_angle(a)
 	var v=-u.orthogonal()
 	for i in 3:
 		var q=p+u*[-8.,9.,-3.][i]+v*[-3.5,-3.5,8.5][i]
-		if _free(c,q): art.farm(q,[14.,13.,16.][i],[12.,11.,6.][i],a,i%2)
+		if _free(c,q):
+			var curve=sin(c.id*4.65+i*1.27)
+			art.farm(q,[14.,13.,16.][i],[12.,11.,6.][i],a+.13*curve,i%2,curve)
 	var mill=p-u*5.-v*13.
 	var barn=p+u*11.+v*9.
 	if _free(c,mill) and art.r()<.43:
@@ -548,37 +560,47 @@ func _cropland(art,c,p:Vector2,kind:int,ruled:bool):
 
 func _hills(art,c,p:Vector2,tone:Color):
 	var angle=art.r()*TAU
-	var stone=Color("82654a").lerp(tone,.26)
-	var grass=tone.lerp(Color("afc746"),.53)
+	var stone=Color("82654a").lerp(tone,.35)
+	var grass=tone.lerp(Color("afc746"),.38)
 	for i in 3:
 		var q=p+art.dir(i*TAU/3.+angle)*[5.,11.,13.][i]
 		if not _free(c,q): continue
-		var h=[11.,6.,4.][i]+art.r()*3.
+		var h=[8.7,5.4,3.6][i]+art.r()*3.
 		var radius=[15.5,11.,9.][i]
 		var bottom=PackedVector3Array()
 		var lip=PackedVector3Array()
 		var top=PackedVector3Array()
-		var drift=art.dir(angle+.9*i)*radius*.16
+		var drift=art.dir(angle+.9*i)*radius*.21
+		var summit=art.to3(q+drift,h)
 		for j in 10:
-			var v=art.dir(j*TAU/10.+angle)*radius*(.87+.24*art.r())
-			var brim=h*(.35+.34*art.r())
+			var phase=j*TAU/10.
+			var reach=Vector2(cos(phase),.76*sin(phase)).rotated(angle+i*.7)
+			var v=reach*radius*(.9+.23*art.r())
+			var brim=h*(.16+.23*art.r())
 			bottom.append(art.to3(q+v,-.3))
-			lip.append(art.to3(q+v*.81+drift*.48,brim))
-			top.append(art.to3(q+v*(.43+.17*art.r())+drift,h*(.85+.13*art.r())))
+			lip.append(art.to3(q+v*.76+drift*.30,brim))
+			top.append(art.to3(q+v*(.26+.19*art.r())+drift*.78,h*(.64+.21*art.r())))
 		for j in 10:
 			var k=(j+1)%10
 			var rock=stone.darkened(art.r()*.23)
 			var turf=grass.lightened(art.r()*.09)
-			art.b.triangle(bottom[j],bottom[k],lip[j],rock)
-			art.b.triangle(lip[j],bottom[k],lip[k],rock.lightened(.08))
-			art.b.quad(lip[j],lip[k],top[k],top[j],turf.darkened(.1))
-			art.b.triangle(top[j],top[k],art.to3(q+drift,h),turf)
+			var foot=tone.lerp(rock,.86 if lip[j].y>h*.31 else .1)
+			art.b.triangle(bottom[j],bottom[k],lip[j],foot)
+			art.b.triangle(lip[j],bottom[k],lip[k],foot.lightened(.06))
+			art.b.gradient(lip[j],lip[k],top[k],tone,tone,turf)
+			art.b.gradient(top[k],top[j],lip[j],turf,turf,tone)
+			art.b.triangle(top[j],top[k],summit,turf)
 			if j%3==0:
 				var ledge=_xz(bottom[j])
-				art.b.cone(ledge,-.3,2.+art.r()*2.7,1.3,h*.44,art.pick(ROCKS),5)
+				_outcrop(art,ledge,-.4,1.2+art.r()*2.2,h*.32,angle+j,art.pick(ROCKS))
+		# Root each sapling on the triangle under it, even on the steep side.
 		for j in (5 if i==0 else 2):
-			var bush=q+drift+art.dir(j*2.4+angle)*radius*(.1+art.r()*.32)
-			art.b.cone(bush,h*.86,.8+art.r()*.72,0.,2.7+art.r()*2.7,Color("395329"),5)
+			var index=(3*j+i)%10
+			var ground=summit.lerp(top[index].lerp(top[(index+1)%10],.38),.22+art.r()*.74)
+			var bush=_xz(ground)
+			var width=.8+art.r()*.72
+			var height=2.7+art.r()*2.7
+			art.b.cone(bush,ground.y-.28,width,0.,height,Color("395329"),5)
 
 func _sapling(art,p:Vector2,h:float,leaf:Color,bark:Color):
 	art.b.cone(p,-.3,.72,.48,h*.64,bark,5)
