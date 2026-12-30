@@ -95,7 +95,7 @@ var king_group
 var king_hp
 var king_meter
 var counters=[]
-var speeds=[]
+var speed_button
 var subhint
 var clock_label
 var map_hand
@@ -401,15 +401,10 @@ func battle_header():
 	clock_label=ui.text("",720,10,124,49,20,HUD.PALE,1,null,"number")
 	var x=866 if training else 928
 	pause_btn=ui.action("暂停",x,16,66,40,toggle_pause,"plain","",15)
-	speeds=[]
-	for i in Board.SPEEDS.size():
-		var value=Board.SPEEDS[i]
-		speeds.append(ui.action(Board.speed_label(value),x+71+i*68,16,63,40,set_speed.bind(value),"plain","",15))
+	speed_button=speed_control(x+75,16)
 	if training:
 		ui.action("布阵",1217,16,69,40,exercise.bind(false,true))
 		ui.action("百人" if stress else "五百人",1294,16,127,40,exercise.bind(not stress))
-	else:
-		ui.action("快速结算",1285,16,136,40,fast_forward)
 
 func sync_battle_grid():
 	# Use the actual card hit, excluding gaps, paging controls and other panels.
@@ -554,6 +549,15 @@ func toggle_effects():
 	field.sync(b,after)
 	if field.front: front_hud.refresh()
 
+func speed_control(x,y,parent=null):
+	var button=ui.action(Board.speed_label(b.speed),x,y,108,40,cycle_speed,"on","speed",17,parent)
+	button.tooltip_text="点击切换战斗速度"
+	return button
+
+func cycle_speed():
+	if mode!="battle" or b.winner>=0: return
+	set_speed(Board.SPEEDS[(Board.SPEEDS.find(b.speed)+1)%Board.SPEEDS.size()])
+
 func set_speed(value):
 	if value not in Board.SPEEDS: return
 	b.speed=value
@@ -598,11 +602,8 @@ func update_info():
 		info.text="布 阵" if not b.running else ("结 束" if b.winner>=0 else ("暂 停" if b.paused else "交 战"))
 		clock_label.text="%02d:%02d"%[int(b.tick*b.dt/60),int(b.tick*b.dt)%60]
 		for team in 2: counters[team].text=("我方  " if team==0 else "敌军  ")+str(counts[team])
-		for i in speeds.size():
-			var key="on" if Board.SPEEDS[i]==b.speed else "plain"
-			if speeds[i].get_meta("skin")!=key:
-				speeds[i].set_meta("skin",key)
-				speeds[i].queue_redraw()
+		speed_button.text=Board.speed_label(b.speed)
+		speed_button.disabled=b.winner>=0
 	if king_group:
 		var hp=remaining_hp(king_group)
 		var full=b.db.units[king_group.code].hp
@@ -714,7 +715,6 @@ func refresh_battle():
 		field.highlight=-1
 		if b.dragging: cancel_drag()
 		if aiming(): spell_hand.cancel()
-		if not training and not field.front: ui.action("战后结算",1189,706,224,83,finish,"gold","flag",21)
 
 func begin():
 	if mode!="battle" or b.running or b.dragging or aiming(): return
@@ -1138,6 +1138,7 @@ func need_troops():
 	if shared_deployment(): spell_hand._notify("请先拖一张兵牌到己方空格")
 	else: hint.text="至少部署一个普通军团才能开战"
 
+# Internal non-interactive callers only. No player control or shortcut.
 func fast_forward():
 	if aiming(): spell_hand.cancel()
 	if not b.running and not b.begin():
@@ -1155,8 +1156,7 @@ func resolving():
 		field.front_fx.clear()
 		field.director.reset()
 	ui.clean()
-	ui.art("tag",581,24,278,53,GOLD)
-	ui.text("快速结算",581,24,278,53,23,HUD.SUN,1,null,"title")
+
 
 func cancel_orders():
 	if w.retreat_from_formation(): proceed()
@@ -1171,13 +1171,15 @@ func finish():
 	if not w.hex.is_empty():
 		var number=w.attack.id
 		var involved=w.attack.involved
+		var card_code=""
 		if not w.finish(): return
 		if involved:
 			var place=w.map_snapshot.cells[w.parties[w.player].king_hex]
 			map_camera.focus=Vector2((place.q+place.r*.5)*42.,place.r*36.37306696)
-			var card_code=w.capture_card(w.last_report) if w.last_report.id==number else ""
-			if card_code!="": notice_text="首占奖励  ·  "+w.db.units[card_code].name+" ×1 已加入手牌"
+			card_code=w.capture_card(w.last_report) if w.last_report.get("id")==number else ""
+			if card_code!="": notice_text=w.db.units[card_code].name+" ×1 已加入手牌"
 		proceed()
+		if card_code!="" and mode=="map" and is_instance_valid(map_hand): map_hand.flash(card_code)
 		return
 	var id=w.attack.city
 	var previous=w.cities[id].owner
@@ -1185,7 +1187,7 @@ func finish():
 	if not w.finish(): return
 	if w.turn!=w.player and pause_unsaved_order(): return
 	var reward=w.capture_card(w.last_report) if w.last_report.get("id")==battle_id else ""
-	if reward!="": notice_text="首占%s  ·  %s ×1 已加入手牌"%[w.cities[id].name,w.db.units[reward].name]
+	if reward!="": notice_text=w.db.units[reward].name+" ×1 已加入手牌"
 	if w.turn!=w.player and not w.can_continue(): w.next()
 	proceed()
 	if mode=="map" and is_instance_valid(map_view):
@@ -1855,7 +1857,7 @@ func attack_panel(c):
 	var troops=w.defense(c)
 	var ruler=w.cfg.races[c.owner] if c.owner>=0 else "中立"
 	siege=true
-	var can_loot=w.first_capture_available(c) and not troops.is_empty()
+	var can_loot=w.first_capture_available(c) and not c.neutral.is_empty()
 	var order_y=180 if can_loot else 146
 	var route=route_to_selected()
 	var quote=map_view.planner.quotes.get(selected,{})
@@ -1889,8 +1891,8 @@ func attack_panel(c):
 	if can_loot:
 		ui.rect(21,140,262,1,Color("4c647b"),Color.TRANSPARENT,0,box)
 		ui.icon("cards",42,159,.72,GOLD,box)
-		var offer="首占随机获得 1 张参战守军牌"
-		if troops.size()==1: offer="首占获得  "+w.db.units[troops[0].code].name+" ×1"
+		var offer="首次攻占可获得一张参战守军卡"
+		if troops.size()==1: offer="首次攻占可获得"+w.db.units[troops[0].code].name+" ×1"
 		ui.text(offer,62,143,226,31,15,HUD.SUN,0,box)
 	box.tooltip_text="\n".join(summary)
 	var mover=w.parties[w.player]
@@ -2048,7 +2050,7 @@ func garrison_panel(box,c,p):
 	if army.is_empty(): ui.label("城中暂无守军",0,9,346,68,17,MUTED,1,list)
 	var site=w.site_at(selected)
 	if not site.is_empty():
-		ui.action("查看地块  ·  "+site.name,22,710,365,48,select.bind(selected,3),"on","",17,box)
+		ui.action("生物招募  ·  "+site.name,22,710,365,48,select.bind(selected,3),"on","",17,box)
 	else:
 		var names=[]
 		for k in w.neighbors(selected): names.append(w.cities[k].name)
@@ -2387,17 +2389,17 @@ func show_report():
 	ui.clean()
 	var r=w.last_report
 	var title=("守城" if r.defense else "攻城") if r.city>=0 else "野战"
-	var outcome=["胜利","战败","双方同灭"][int(r.winner)]
+	var outcome=["胜利","战败","平局"][int(r.winner)]
 	ui.rect(0,0,1440,900,INK)
 	ui.label("第 %d 轮   /   %s   /   %s%s"%[r.cycle,w.cities[int(r.city)].name if r.city>=0 else "野外",title,outcome],52,39,1086,63,30,GOLD,0)
 	ui.button("返回沙盘" if w.ended<0 else "返回结局",1190,47,193,50,map_ui if w.ended<0 else proceed,ACTIVE,GOLD)
-	ui.label("战斗 %.1f 秒     我方阵亡 %d 人     对手阵亡 %d 人     结算编号 %d"%[r.seconds,r.losses[0],r.losses[1],r.id],55,105,1324,55,20,ICE,0)
+	ui.label("战斗 %.1f 秒     我方损失 %d 人     敌方损失 %d 人     战斗编号 %d"%[r.seconds,r.losses[0],r.losses[1],r.id],55,105,1324,55,20,ICE,0)
 	var reward=w.capture_card(r)
 	if r.get("spells",[]).size()+r.get("enemy_spells",[]).size()>0:
 		ui.label("施放魔法    我方 %d 次    对方 %d 次"%[r.spells.size(),r.enemy_spells.size()],55,149,710,31,16,HUD.MUTED,0)
 	if reward!="":
 		ui.icon("cards",987,132,.83,GOLD)
-		ui.text("首占奖励  ·  "+w.db.units[reward].name+" ×1",1010,107,372,50,19,HUD.SUN,0)
+		ui.text("战斗奖励  ·  "+w.db.units[reward].name+" ×1",1010,107,372,50,19,HUD.SUN,0)
 	var xs=[19,253,478,706,956,1123]
 	var titles=["参战军团","出战  →  生还","处理结果","保留军团","当前经验" if w.hex.is_empty() else "剩余生命","补给费用"]
 	ui.rect(45,187,1350,58,Color("233b4e"))
@@ -2645,7 +2647,11 @@ func hex_preview():
 		var split=roundi(358.*mine/maxi(1,mine+theirs))
 		ui.rect(26,224,358,6,color,Color.TRANSPARENT,2,box)
 		if split: ui.rect(26,224,split,6,ICE,Color.TRANSPARENT,2,box)
-		var list=hex_scroll(box,245,214,guards.size()*52)
+		var reward=city and hostile and w.first_capture_available(c) and (not c.neutral.is_empty() or (a and a.pack>=0 and not a.troops.is_empty()))
+		var list=hex_scroll(box,245,173 if reward else 214,guards.size()*52)
+		if reward:
+			ui.icon("cards",42,443,.68,GOLD,box)
+			ui.text("首次攻占可获得一张参战守军卡",62,422,326,40,16,HUD.SUN,0,box)
 		for i in guards.size():
 			var g=guards[i]
 			ui.portrait(portraits,field.models,g.code,4,i*52,37,46,list,ICE)
@@ -2653,7 +2659,7 @@ func hex_preview():
 	elif t.cost>0:
 		ui.icon("flag",205,251,2.1,GOLD,box)
 		ui.label("可以在此结束行动\n野外过夜不回血，扎营只补随军",18,304,374,91,17,HUD.PALE,1,box)
-	if city and w.sites.has(str(c.id)): ui.action(w.site_at(c.id).name,23,469,364,40,select.bind(c.id,3),"plain","",16,box)
+	if city and w.sites.has(str(c.id)): ui.action("生物招募  ·  "+w.site_at(c.id).name,23,469,364,40,select.bind(c.id,3),"plain","",16,box)
 	var msg="没有可通行路线" if t.cost>0 else "不可通行"
 	if not w.can_fight(w.player) and (city or a): msg="需要随军或兵牌才能接战"
 	if cost>0: msg="合计 %d 点    ·    本轮消耗 %d    ·    余 %d"%( [cost,p.ap-limit,limit] )
@@ -2750,10 +2756,18 @@ func hex_manual():
 		["军情","红色虚线标明来袭路线。走入敌军所在格截击，或停在路上迎战。按 J 找敌王。"],
 		["领土","占齐辖区三城会改变地貌。其他王国全部出局即胜，末城反攻仍算在场。"]]
 	for i in entries.size():
-		var y=87+i*110
+		var y=86+i*96
 		ui.label(entries[i][0],28,y,353,32,18,GOLD,0,box)
 		var line=ui.label(entries[i][1],28,y+30,351,74,16,HUD.PALE,0,box)
 		line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
+	for i in 5:
+		var code="HOUEC"[i]
+		var title=["人类","兽人","亡灵","精灵","中立"][i]
+		var col=HexMap.Realm.COLORS[code]
+		var key=ui.art("tag",25+i*73,684,68,46,col,box)
+		ui.icon(HexMap.Plates.CRESTS[code],16,23,.56,col,key)
+		ui.text(title,28,0,38,46,14,col,1,key)
 
 func hex_confirm():
 	var start=w.parties[w.player].king_hex

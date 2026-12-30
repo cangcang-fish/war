@@ -1,6 +1,5 @@
 extends RefCounted
 const Art=preload("regalia.gd")
-const Guards=preload("../core/map/garrisons.gd")
 
 static func _seal(node,won):
 	var p=node.size*.5
@@ -23,37 +22,65 @@ static func crest(ui,parent,x,y,won):
 	badge.draw.connect(_seal.bind(badge,won))
 
 static func show_battle(game,box):
-	var ui=game.ui
 	var w=game.w
 	var b=game.b
 	var scene="演武场" if game.training else w.engagement_name()
 	var lost=[0,0]
 	for group in b.groups:
 		if group.kind!="king": lost[group.team]+=group.hp.size()-group.live
-	var reward=""
-	if b.winner==0 and not game.training and w.attack.get("first_capture",false):
-		var city=w.cities[w.attack.city]
-		if w.first_capture_available(city):
-			# Same local seeded draw as World.finish. No credit before settlement.
-			reward=Guards.draw_card(w.campaign_seed,city.id,Guards.pool(city.neutral,b.groups))
-	battle_panel(ui,box,b.winner,scene,b.tick*b.dt,lost,w.db.units[reward].name if reward else "")
+	var code="" if game.training else w.preview_capture()
+	var card=w.db.units[code] if code!="" else null
+	var callback=game.exercise.bind(game.stress) if game.training else game.finish
+	battle_panel(game.ui,box,b.winner,scene,b.tick*b.dt,lost,card,callback,game.training)
 
-static func battle_panel(ui,box,winner,scene,seconds,lost,reward):
-	var won=winner==0
-	var label=["我方胜利","战斗失利","双方同灭"][winner]
-	var h=194 if reward else 152
-	var top=391-h
-	ui.art("frame",0,top,506,h,ui.GOLD if won else ui.PINK,box)
-	crest(ui,box,253,top,won)
-	ui.text(label,12,top+31,482,48,34,ui.SUN if won else ui.PINK,1,box,"title")
-	ui.text("%s    ·    %.1f 秒"%[scene,seconds],18,top+80,470,30,18,ui.PALE,1,box)
-	ui.text("我方阵亡  %d"%lost[0],29,top+109,215,28,17,ui.ICE,1,box)
-	ui.text("敌方阵亡  %d"%lost[1],262,top+109,215,28,17,ui.PINK,1,box)
-	ui.icon("diamond",253,top+123,.41,ui.GOLD,box)
-	if reward:
-		ui.rect(45,top+142,416,1,Color("987f51"),Color("987f51"),0,box)
-		ui.icon("cards",110,top+164,.76,ui.SUN,box)
-		ui.text("首占奖励   %s ×1"%reward,135,top+147,300,35,18,ui.SUN,0,box)
+static func _medal(node,winner):
+	var metal=[Art.SUN,Color("ff957c"),Color("b2cee7")][winner]
+	var dark=[Color("183653"),Color("65292b"),Color("314457")][winner]
+	var center=node.size*.5
+	for side in [-1,1]:
+		node.draw_set_transform(center,0.,Vector2(side,1))
+		for i in 3:
+			var y=-22+i*12
+			var x=107-i*18
+			Art.shape(node,[24,y,x,y-6,x-14,y+4,24,y+10],Art.INK)
+			Art.shape(node,[25,y+1,x-4,y-5,x-15,y+3,25,y+9],metal.darkened(.17*i))
+	node.draw_set_transform(center)
+	Art.shape(node,[0,-39,32,-25,29,14,0,39,-29,14,-32,-25],metal)
+	Art.shape(node,[0,-35,28,-23,25,12,0,34,-25,12,-28,-23],dark)
+	Art.emblem(node,["crown","swords","castle"][winner],center,1.32,metal)
+
+static func battle_panel(ui,box,winner,scene,seconds,lost,card,callback,training=false):
+	var ink=[ui.SUN,Color("ffab91"),Color("c8dff2")][winner]
+	var h=402 if card else 286
+	box.position=Vector2(440,464-h*.5)
+	box.size=Vector2(560,h)
+	var shade=ui.rect(-2440,-1700,5440,3600,Color("030916a0"),Color.TRANSPARENT,0,box)
+	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE if training else Control.MOUSE_FILTER_STOP
+	ui.art("frame",0,0,560,h,ui.GOLD,box)
+	var seal=ui.place(Control.new(),163,-42,234,84,box)
+	seal.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	seal.draw.connect(_medal.bind(seal,winner))
+	for x in [135,354]: ui.rect(x,74,71,1,Color("96866d"),Color.TRANSPARENT,0,box)
+	ui.text(["胜 利","战 败","平 局"][winner],140,44,280,58,39,ink,1,box,"title")
+	ui.text("%s    ·    %02d:%02d"%[scene,int(seconds/60),int(seconds)%60],10,100,540,36,18,ui.PALE,1,box)
+	ui.rect(54,143,452,1,Color("49505b"),Color.TRANSPARENT,0,box)
+	for side in 2:
+		var col=ui.ICE if side==0 else ui.PINK
+		var x=96+side*222
+		ui.icon("shield" if side==0 else "swords",x,170,.8,col,box)
+		ui.text("我方损失" if side==0 else "敌方损失",x+17,149,84,42,18,ui.PALE,1,box)
+		ui.text("%d 人"%lost[side],x+105,148,83,44,20,ui.PALE,0,box)
+	ui.icon("diamond",280,170,.46,ui.GOLD,box)
+	if card:
+		var row=ui.rect(49,201,462,102,Color("182b39"),Color("a78d5e"),7,box)
+		var face=ui.card(card,null,21,6,64,row)
+		face.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		ui.text("战斗奖励",113,11,91,37,18,ui.SUN,0,row)
+		ui.label("·   首次攻占这座城池",204,11,240,37,16,ui.MUTED,0,row)
+		ui.text(card.name,111,44,259,48,24 if card.name.length()<=9 else 20,ui.PALE,0,row)
+		ui.text("×1",365,44,70,48,24,ui.SUN,1,row,"number")
+	ui.action("重新演武" if training else "继续",175,h-75,210,49,callback,"on","",21,box)
+	box.move_to_front()
 	box.show()
 
 static func campaign(game):

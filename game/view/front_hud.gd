@@ -8,7 +8,7 @@ var radar
 var clock
 var counts=[]
 var pause
-var speeds=[]
+var speed_button
 const Board=preload("../core/board.gd")
 var overview
 var remaining=Vector2.ZERO
@@ -16,8 +16,6 @@ var actions
 var status
 var extra
 var tracked
-var finish_button
-var quick
 var menu_btn
 var total=0
 var preparing=false
@@ -54,20 +52,15 @@ func build(app,deploy=false):
 	clock=ui.text("",651,1,138,53,30,ui.PALE,1,self,"number")
 	pause=ui.action("Ⅱ",998,10,41,40,game.toggle_pause,"plain","",18,self)
 	pause.tooltip_text="暂停 / 继续   空格"
-	for i in Board.SPEEDS.size():
-		var value=Board.SPEEDS[i]
-		speeds.append(ui.action(Board.speed_label(value),1045+i*68,10,64,40,game.set_speed.bind(value),"plain","",15,self))
+	speed_button=game.speed_control(1047,10,self)
 	if preparing:
 		clock.text="布 阵"
 		clock.add_theme_font_size_override("font_size",23)
 		pause.disabled=true
 		if game.training: ui.action("百人" if game.stress else "五百人",1319,10,106,40,game.exercise.bind(not game.stress),"plain","",16,self)
-		else: ui.action("快速结算",1319,10,106,40,game.fast_forward,"plain","",16,self)
 		return
 	if game.training:
-		quick=ui.action("重新演武",1319,10,106,40,game.exercise.bind(game.stress),"plain","",16,self)
-	else:
-		quick=ui.action("快速结算",1319,10,106,40,game.fast_forward,"plain","",16,self)
+		ui.action("重新演武",1319,10,106,40,game.exercise.bind(game.stress),"plain","",16,self)
 	radar=ui.place(Radar.new(),21,726,230,149,self)
 	if not sim.db.combat_v2:
 		for n in sim.hand.values(): total+=n
@@ -95,8 +88,6 @@ func build(app,deploy=false):
 		ui.action("主菜单",194,272,89,40,game.menu,"plain","",14,actions)
 	else: ui.label("按空格暂停或继续",18,268,266,41,16,ui.MUTED,1,actions)
 	actions.hide()
-	finish_button=ui.action("战后结算",615,413,210,61,game.finish,"gold","flag",21,self)
-	finish_button.hide()
 
 func _menu():
 	actions.visible=not actions.visible
@@ -113,7 +104,7 @@ func preview(numbers):
 	for side in 2:
 		counts[side].text=str(numbers[side])
 		remaining[side]=1. if numbers[side]>0 else 0.
-	for i in speeds.size(): _style(speeds[i],game.b.speed==Board.SPEEDS[i])
+	speed_button.text=Board.speed_label(game.b.speed)
 	queue_redraw()
 
 func refresh():
@@ -122,11 +113,9 @@ func refresh():
 	clock.text=game.clock_label.text
 	pause.text="▶" if sim.paused else "▮▮"
 	pause.disabled=ended
-	if not game.training: quick.disabled=ended
-	finish_button.visible=not game.training and ended
+	speed_button.disabled=ended
 	for side in 2: counts[side].text=str(sim.counts[side])
-	for i in speeds.size():
-		_style(speeds[i],sim.speed==Board.SPEEDS[i])
+	speed_button.text=Board.speed_label(sim.speed)
 	overview.disabled=ended
 	if actions.visible:
 		status.text="演武场  ·  独立阵容" if game.training else ("国王   "+game.king_hp.text)

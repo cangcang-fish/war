@@ -88,7 +88,7 @@ static func _paint(cell,kind:String):
 	cell.kind=kind
 	cell.cost=COST[kind]
 
-static func generate(map_seed:int,seats:String,players:int,layout:String)->Dictionary:
+static func generate(map_seed:int,seats:String,players:int,layout:String,ridge_revision:int=1)->Dictionary:
 	if players<2 or players>4 or map_seed<0 or map_seed>2147483647: return {}
 	if seats.length()!=4 or layout.length()!=2 or layout[0]!=PREFIX[players-2] or layout[1] not in "123": return {}
 	for code in "HOUE":
@@ -137,6 +137,10 @@ static func generate(map_seed:int,seats:String,players:int,layout:String)->Dicti
 			if c.kind in ["mountain","volcano"] and depth<-30.: _paint(c,"hill")
 		depths=_depths(m)
 	if not _connected(m,depths): return {}
+	if ridge_revision==1:
+		depths=_ranges(m,protected_cells,depths)
+		if depths.is_empty(): return {}
+		m.ridge_revision=1
 	_frontiers(m,depths,rng,protected_cells)
 	for c in m.cells:
 		if c.cost>0: m.walkable+=1
@@ -305,6 +309,93 @@ static func _connected(m,depths)->bool:
 	for group in exits:
 		if group.size()<2: return false
 	return true
+
+# A range always cuts a straight walk between two opposite neighbours.
+# Prefer cells on short castle-to-castle lines. Never spend the frontiers'
+# random stream, even when retries or local shortening are required.
+static func _ranges(m,protected_cells,depths)->Dictionary:
+	var random=RandomNumberGenerator.new()
+	random.seed=m.map_seed*71+m.players*13+int(m.layout[1])
+	var avoid=protected_cells.duplicate()
+	for c in m.cells:
+		if c.city>=0 or c.kind in ["bridge","ford"] or c.id==m.lair:
+			avoid[c.id]=true
+			for k in neighbors(m,c.id): avoid[k]=true
+	var corridors={}
+	for a in m.nodes:
+		for b in m.nodes:
+			if b.id<=a.id: continue
+			var gap=distance(m,a.cell,b.cell)
+			if gap<4 or gap>8: continue
+			var k=a.cell
+			var line=[]
+			while k!=b.cell:
+				var next=-1
+				for j in neighbors(m,k):
+					if m.cells[j].cost>0 and distance(m,j,b.cell)<distance(m,k,b.cell):
+						next=j
+						break
+				if next<0: break
+				line.append(next)
+				k=next
+			if k==b.cell:
+				for id in line: corridors[id]=corridors.get(id,0)+1
+	var eligible={}
+	for k in depths:
+		if not avoid.has(k) and m.cells[k].kind in ["plain","farm","hill","forest"]: eligible[k]=true
+	var candidates=[]
+	for k in eligible:
+		var adj=neighbors(m,k)
+		if adj.size()!=6: continue
+		for axis in 3:
+			var ends=[adj[axis],adj[axis+3]]
+			if not depths.has(ends[0]) or not depths.has(ends[1]): continue
+			var score=corridors.get(k,0)*10.+random.randf()
+			candidates.append({center=k,ends=ends,axis=axis,score=score})
+	candidates.sort_custom(func(a,b):return a.score>b.score)
+	var placed=[]
+	var goal=[1,2,3][m.players-2]
+	var length=[4,5,7][m.players-2]
+	# Use two arms with occasional sixty-degree bends. A failed segment
+	# restores its own cells, never clearing another range or existing peak.
+	for seed in candidates:
+		var k=seed.center
+		if not eligible.has(k) or placed.any(func(prev):return distance(m,k,prev)<6): continue
+		var line=[k]
+		var dir=(seed.axis+1+random.randi_range(0,1))%6
+		var tips=[k,k]
+		for step in length*2:
+			if line.size()>=length: break
+			var arm=step%2
+			var adj=neighbors(m,tips[arm])
+			if adj.size()!=6: continue
+			var bend=random.randi_range(-1,1)
+			for turn in [bend,0,1,-1]:
+				var j=adj[(dir+arm*3+turn+6)%6]
+				if not eligible.has(j) or j in line or j in seed.ends: continue
+				if distance(m,k,j)<=distance(m,k,tips[arm]): continue
+				tips[arm]=j
+				line.append(j)
+				break
+		var minimum=3 if m.players==2 or placed.is_empty() else 4
+		while line.size()>=minimum:
+			var old=[]
+			for id in line:
+				old.append(m.cells[id].kind)
+				_paint(m.cells[id],"mountain")
+			var now=_depths(m)
+			if now.size()+line.size()==depths.size() and _connected(m,now):
+				depths=now
+				placed.append(k)
+				for id in line:
+					eligible.erase(id)
+					for j in neighbors(m,id): eligible.erase(j)
+				for id in seed.ends: protected_cells[id]=true
+				break
+			for i in line.size(): _paint(m.cells[line[i]],old[i])
+			line.pop_back()
+		if placed.size()>=goal: break
+	return depths if not placed.is_empty() else {}
 
 static func _frontiers(m,depths,rng,protected_cells):
 	var outer=[]

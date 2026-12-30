@@ -288,7 +288,7 @@ func _draw():
 		_txt(e.name,147,c.y,21,SUN if on else WHITE)
 		_txt("%d 方  ·  %d 城"%[e.players,e.cities],276,c.y,17,SUN if on else DIM,ui.font)
 	Art.emblem(self,"castle",Vector2(104,653),.77)
-	_txt("%d 处栖息地   ·   %s"%[current.habitats,("%d 座龙巢"%current.lairs) if current.lairs else "无龙巢"],241,653,17,DIM,ui.font)
+	_txt("%d 座城可招募生物   ·   %s"%[current.habitats,("%d 座龙巢"%current.lairs) if current.lairs else "无龙巢"],241,653,17,DIM,ui.font)
 	_banner(RESUME,"继续战役","flag","Continue")
 	_banner(TRAIN,"演武场","swords","Exercise")
 	_banner(ATLAS,"军团图鉴","cards","Atlas")

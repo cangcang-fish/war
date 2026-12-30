@@ -3,6 +3,8 @@ extends RefCounted
 const Art=preload("regalia.gd")
 const Insignia=preload("map_insignia.gd")
 const Marks=preload("card_marks.gd")
+const Realm=preload("landmark.gd")
+const CRESTS={"H":"shield","O":"fang","E":"leaf","U":"skull","C":"castle"}
 const FULL=2.35
 const DELAY=.18
 const INK=Color("091425")
@@ -146,12 +148,13 @@ func draw_plate(n,c,col,box):
 	var left=box.position.x
 	var body=box.grow_individual(-12.,-7. if large else -5.,0.,-7. if large else -5.)
 	Art.plate(n,body.grow(1.5),INK,INK,Color("07102199"),5)
-	Art.plate(n,body,Color("564838") if hot else Color("283b50"),Color("091423"),Color("ffe8a5") if hot else Color("cea866"),4,1.8 if hot else 1.1)
+	var code=Realm.realm(n.w,c.owner)
+	var base=Realm.BASES[code]
+	Art.plate(n,body,base.lightened(.21 if hot else .08),base.darkened(.52),GOLD if hot else col,4,1.8 if hot else 1.55)
 	n.draw_line(body.position+Vector2(19,1),Vector2(body.end.x-5,body.position.y+1),Color("f4dba668"))
 	if hot: n.draw_line(Vector2(body.position.x+19,body.end.y-1),body.end-Vector2(5,1),Color("ffe199"),1.4,true)
 	_banner(n,Vector2(left+(15 if large else 12),center.y+1),.78 if large else .63,TYPES.find(Insignia.specialty(n.w,c.id)))
-	var mark="castle" if c.owner<0 else ("shield" if c.owner in [n.w.player,n.p.ally] else "swords")
-	Art.emblem(n,mark,Vector2(left+(41 if large else 35),center.y),.57 if large else .47,col)
+	Art.emblem(n,CRESTS[code],Vector2(left+(41 if large else 35),center.y),.58 if large else .48,CREAM)
 	_text(n,center+Vector2(10 if large else 7,-1),c.name,15 if large else 13,CREAM)
 	var level=Vector2(box.end.x-(16 if large else 14),center.y)
 	n.draw_set_transform(level,0.,Vector2.ONE*(.91 if large else .78))
@@ -168,7 +171,10 @@ func draw_hint(n):
 	var city=n.w.cities[hovered]
 	var kind=Insignia.specialty(n.w,city.id)
 	var label="%s · %s"%[n.w.cfg.races[city.local],kind]
-	var half=Vector2(63 if kind==Marks.GROUND_NAME else 56,12)
+	if city.owner>=0:
+		var relation=["我方","敌方","盟友"][Realm.allegiance(n.w,city.owner)]
+		label="%s · %s王国   |   %s"%[relation,n.w.cfg.races[city.owner],label]
+	var half=Vector2(ceil(n.app.ui.bold.get_string_size(label,0,-1,14).x*.5)+13.,13.)
 	var gap=anchor.size*.5+half+Vector2(6,7)
 	var best=INF
 	var result

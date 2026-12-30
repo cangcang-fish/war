@@ -160,7 +160,7 @@ func _city(w,id:int,owner:int):
 			mat.shader=preload("map_banner.gdshader")
 			mat.set_shader_parameter("pole",.26 if fort.code=="U" else 0.)
 			mat.set_shader_parameter("colored",fort.banner.mesh.surface_get_material(j).resource_name=="Relation")
-			mat.set_shader_parameter("dye",Landmark.FLAGS[fort.relation])
+			mat.set_shader_parameter("dye",Landmark.COLORS[fort.code])
 	fort.position=point(id)
 	fort.rotation.y=-.23 if id%2 else .16
 	var r=[0,24,27,29,31,33][int(w.cities[id].level)]

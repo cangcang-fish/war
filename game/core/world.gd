@@ -672,13 +672,28 @@ func capture_card(report):
 	var item=captures.get(str(int(report.city)))
 	return item.code if item and item.battle==report.id and item.side==player else ""
 
+# Freeze the candidate list before Legion.resolve changes the surviving units.
+# Both the result panel and settlement use this same read-only selection.
+func capture_pool():
+	if not attack.get("first_capture",false) or b.winner!=int(attack.reverse): return []
+	var c=cities[attack.city]
+	if not first_capture_available(c): return []
+	return Guards.pool(capture_roster(c),b.groups)
+
+func capture_roster(c):
+	return c.neutral
+
+func preview_capture():
+	if attack.is_empty() or attack.attacker!=player or attack.reverse or b.winner!=0: return ""
+	return Guards.draw_card(campaign_seed,attack.city,capture_pool())
+
 func award_capture(c,codes):
 	var code=Guards.draw_card(campaign_seed,c.id,codes)
 	captures[str(c.id)]={side=turn,battle=attack.id,pool=codes,code=code}
 	if code!="":
 		var hand=parties[turn].hand
 		hand[code]=int(hand.get(code,0))+1
-		note("%s 首占%s，获得%s ×1"%[cfg.races[turn],c.name,db.units[code].name])
+		note("%s首次攻占%s，获得%s ×1"%[cfg.races[turn],c.name,db.units[code].name])
 
 func open_slots(side:int)->int:
 	if side<0: return 0
@@ -812,7 +827,7 @@ func finish():
 	if participating: collect_report()
 	# Resolve removes the fallen and can change survivors' codes. Keep the entry list first.
 	var first=attack.get("first_capture",false) and old<0 and b.winner==0 and first_capture_available(c)
-	var pool=Guards.pool(c.neutral,b.groups) if first else []
+	var pool=capture_pool() if first else []
 	var results=Legion.resolve(b,duel)
 	if participating: complete_report(results[0])
 	if attack.reverse: results.reverse()

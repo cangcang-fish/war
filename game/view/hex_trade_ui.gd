@@ -112,6 +112,8 @@ func _render():
 	var c=w.cities[k]
 	_txt("%s  ·  %s"%[c.name,w.specialty(k)],116,44,276,57,27,HUD.SUN,0,null,"title")
 	_txt("%d 级城池   /   %s"%[c.level,"国王驻守" if _present() else "商店预览"],397,48,244,51,17,HUD.MUTED,0)
+	if w.sites.has(str(k)) and c.owner==w.player:
+		_act("生物招募",892,52,158,42,app.select.bind(k,3),"on")
 	ui.icon("coin",1110,73,.95,HUD.GOLD,self)
 	_txt("%d"%_player().gold,1133,52,92,42,23,HUD.PALE,0,null,"number")
 	_act("返回沙盘",1240,52,132,42,_back)

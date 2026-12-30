@@ -11,9 +11,8 @@ const TIDE=-5.8
 const WET=["river","sea","bridge","ford"]
 const NATURAL=[Color("517642"),Color("975335"),Color("60685d"),Color("40764d")]
 const REALM=[Color("789345"),Color("985332"),Color("695e7e"),Color("318456")]
-const LIVERY=[Color("449dff"),Color("eb502d"),Color("ae72f5"),Color("63e8b4")]
+const LIVERY=[Landmark.COLORS.H,Landmark.COLORS.O,Landmark.COLORS.U,Landmark.COLORS.E]
 const WOOD=[Color("809f35"),Color("c16d32"),Color("504966"),Color("148064")]
-const HABITATS=["N01","N03","N05","N07","N09"]
 var extent=Vector2.ZERO
 var origin=Vector2.ZERO
 var _map={}
@@ -24,7 +23,6 @@ var _waves=[]
 var _border
 var _enabled=true
 var _near=true
-var _reserved={}
 var _rims=[]
 # Recent tail of the formation, in map coordinates and presentation seconds.
 const WAKE_SIZE=7
@@ -57,8 +55,7 @@ func _ground_y(_pos:Vector2)->float:
 	return 0.
 
 func _protect(_pos:Vector2,_size:float):
-	# Legacy atlas clearance has no cell coordinates. The new mesh uses
-	# explicit tile reservations around the five sites instead.
+	# Only the independent lair occupies its own cell.
 	pass
 
 func build(w,detail:bool=true):
@@ -80,7 +77,6 @@ func build(w,detail:bool=true):
 	_regions.clear()
 	_wake.clear()
 	_owners.clear()
-	_reserved.clear()
 	for node in _map.nodes:
 		_points.append(_xz(center(node.cell)))
 		_forts.append(null)
@@ -124,42 +120,6 @@ func fit_forts(_s:float):
 	if changing>=0 and previous: previous.scale=_forts[changing].scale
 
 func _place_sites(_w):
-	for key in _map.sites:
-		var id=int(key)
-		var cell=_map.nodes[id].cell
-		var p=_points[id]
-		# Aim at a shared corner, between the two walkable tile centres.
-		var poly=corners(cell)
-		var best=-INF
-		var spot=p
-		var selected=[]
-		for j in 6:
-			var a=_across(_map.cells[cell],j)
-			var b=_across(_map.cells[cell],(j+5)%6)
-			if a<0 or b<0: continue
-			var q=p+(_xz(poly[j])-p)*1.64
-			var score=absf(q.x-p.x)
-			for k in [a,b]:
-				var c=_map.cells[k]
-				if c.cost==0 or c.kind in WET: score-=120.
-				if c.kind!="plain": score-=18.
-				if _reserved.has(k): score-=50.
-			if score>best:
-				best=score
-				selected=[a,b]
-				spot=q
-		for k in selected: _reserved[k]=spot
-		scenery.b.cone(spot,-6.4,14.,12.25,6.55,Color("ad9965"),8)
-		var code=HABITATS[_map.sites[key].kind]
-		_habitat(id,code,spot,13.9)
-		if code=="N07":
-			var site=habitats[id]
-			var part=site.find_child("Habitat",true,false) as MeshInstance3D
-			if part:
-				var paint=part.get_surface_override_material(0)
-				part.mesh=Volcano.new().make_spring(paint,int(_map.map_seed)*100003+cell)
-				part.set_surface_override_material(0,paint)
-				site.height=part.position.y+part.get_aabb().end.y
 	if _map.lair>=0:
 		var p=_xz(center(_map.lair))
 		scenery.nest(p,.65)
@@ -294,6 +254,19 @@ func _basin():
 					if rear.r<c.r and rear.cost>0:
 						relief=minf(relief,.58)
 						break
+				# A saddle spans only an actual mountain-to-mountain edge.
+				# Save the art stream so extra facets cannot move distant scenery.
+				var saved=scenery.R.state
+				for id in HexGrid.neighbors(_map,c.id):
+					if id<=c.id or _map.cells[id].kind!="mountain": continue
+					var axis=_xz(center(id)-p).normalized()
+					var mid=_xz(p.lerp(center(id),.5))
+					var h=minf(relief,_relief(mid))
+					scenery.peak(mid,15.5,(17.+scenery.r()*4.)*h,false)
+					for flank in [-1,1]:
+						var edge=mid+axis.orthogonal()*flank*10.
+						_outcrop(scenery,edge,-.4,5.3,7.*h,scenery.r()*TAU,Color("796e63"))
+				scenery.R.state=saved
 				scenery.peak(_xz(p),23.,(29.+scenery.r()*10.)*relief,scenery.r()<.36)
 				for j in 5:
 					var k=_xz(p)+scenery.dir(j*1.257+.65)*(14.+scenery.r()*4.)
@@ -595,25 +568,21 @@ func _crossing(art,c,p:Vector2,kind:int,ruled:bool):
 		deck.append(q)
 	art.crossing(deck,kind if ruled else 0)
 
-func _free(c,p:Vector2)->bool:
-	return not _reserved.has(c.id) or p.distance_to(_reserved[c.id])>15.
-
 func _cropland(art,c,p:Vector2,kind:int,ruled:bool):
 	var a=-.64+1.28*art.r()
 	var u=Vector2.from_angle(a)
 	var v=-u.orthogonal()
 	for i in 3:
 		var q=p+u*[-8.,9.,-3.][i]+v*[-3.5,-3.5,8.5][i]
-		if _free(c,q):
-			var curve=sin(c.id*4.65+i*1.27)
-			art.farm(q,[14.,13.,16.][i],[12.,11.,6.][i],a+.13*curve,i%2,curve)
+		var curve=sin(c.id*4.65+i*1.27)
+		art.farm(q,[14.,13.,16.][i],[12.,11.,6.][i],a+.13*curve,i%2,curve)
 	var mill=p-u*5.-v*13.
 	var barn=p+u*11.+v*9.
-	if _free(c,mill) and art.r()<.43:
+	if art.r()<.43:
 		if kind==0: art.mill(mill,1.02)
 		elif kind==1: art.yurt(mill,.73)
 		else: art.house(mill,.71,a,LIVERY[kind].darkened(.51))
-	if _free(c,barn) and (ruled or art.r()<.35):
+	if ruled or art.r()<.35:
 		art.house(barn,.72,a,LIVERY[kind].darkened(.48))
 		if ruled: art.flag(barn-u*5.,0.,LIVERY[kind],.65)
 
@@ -623,7 +592,6 @@ func _hills(art,c,p:Vector2,tone:Color):
 	var grass=tone.lerp(Color("afc746"),.38)
 	for i in 3:
 		var q=p+art.dir(i*TAU/3.+angle)*[5.,11.,13.][i]
-		if not _free(c,q): continue
 		var h=[8.7,5.4,3.6][i]+art.r()*3.
 		var radius=[15.5,11.,9.][i]
 		var bottom=PackedVector3Array()
@@ -686,7 +654,6 @@ func _woods(art,c,p:Vector2,kind:int,ruled:bool):
 		[Color("154c45"),Color("135d47"),Color("38784c"),Color("277964")]][kind]
 	for i in 18:
 		var q=p+art.dir(a+i*2.4)*sqrt((i+.3)/18.)*21.
-		if not _free(c,q): continue
 		var h=(11.+art.r()*13.+maxf(0.,(12.-q.distance_to(p))*.22))*_relief(q)
 		var col=art.pick(leaf)
 		if ruled and kind in [1,2] and i%(4 if kind==1 else 2)==0: art.deadwood(q,h*.059)
@@ -713,7 +680,6 @@ func _fringe(art,c,p:Vector2,kind:int):
 		var n=4 if other.kind=="forest" else 3
 		for j in n:
 			var q=p+dir*(13.+art.r()*7.)+dir.orthogonal()*((j+art.r())/n-.5)*20.
-			if not _free(c,q): continue
 			if other.kind=="mountain" and j==0:
 				art.peak(q,6.+art.r()*4.,(9.+art.r()*7.)*.8)
 			else:
@@ -724,7 +690,6 @@ func _clearing(art,c,p:Vector2,kind:int,ruled:bool):
 	var angle=art.r()*TAU
 	var u=Vector2.from_angle(angle)
 	var q=p+u*13.
-	if not _free(c,q): return
 	var choice=art.r()
 	if choice<.26:
 		match kind:
@@ -755,7 +720,6 @@ func _clearing(art,c,p:Vector2,kind:int,ruled:bool):
 		if choice<.68: _sapling(art,q,8.+art.r()*6.,WOOD[kind],art.umber)
 	for i in 3:
 		var patch=p+art.dir(angle+2.09*i)*(10.+art.r()*6.)
-		if not _free(c,patch): continue
 		var color=art.pick([Color("f8e578"),Color("fff0c6"),Color("f2a97f")])
 		if kind==2: color=Color("b8afdf")
 		elif kind==3: color=Color("fdd2dc") if i%2 else Color("c9ec72")
@@ -774,7 +738,6 @@ func _grasses(batch,rng:RandomNumberGenerator,c,p:Vector2,kind:int):
 	var phase=rng.randf()*TAU
 	for i in (12 if c.kind=="plain" else 6):
 		var root=p+Vector2.from_angle(phase+i*2.4)*rng.randf_range(3.,19.8)
-		if not _free(c,root): continue
 		var first=batch.vertices.size()
 		var height=rng.randf_range(1.65,3.35)
 		var light=tips[kind].darkened(rng.randf()*.26)

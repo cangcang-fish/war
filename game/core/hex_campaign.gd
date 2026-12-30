@@ -478,6 +478,12 @@ func _settle_field(e,won,draw,attacker,defenders):
 	elif won: _place(e.side,e.target)
 	note("野战告捷" if attack.involved and b.winner==0 else ("野战失利" if attack.involved and not draw else "野外交锋结束"))
 
+func capture_roster(c):
+	if hex.is_empty(): return super.capture_roster(c)
+	var guard=column(hex.pending.guard)
+	if guard and guard.pack>=0: return c.neutral+guard.troops
+	return c.neutral
+
 func finish():
 	if hex.is_empty(): return super.finish()
 	if attack.is_empty() or b.winner<0: return false
@@ -485,12 +491,7 @@ func finish():
 	commit_encounter()
 	var won=b.winner==int(attack.reverse)
 	var first=won and attack.first_capture
-	var pool=[]
-	if first:
-		var roster=cities[attack.city].neutral.duplicate()
-		var guard=column(e.guard)
-		if guard and guard.pack>=0: roster.append_array(guard.troops)
-		pool=Guards.pool(roster,b.groups)
+	var pool=capture_pool() if first else []
 	if attack.involved: collect_report()
 	var results=Legion.resolve(b,false,false)
 	if attack.involved: complete_report(results[0])
@@ -526,7 +527,7 @@ func finish():
 # Keep a single transactional snapshot for map commands. The topology is
 # regenerated only on load, never serialized as mutable player state.
 func checkpoint():
-	return {version=4,map_version=3,round_ap=cfg.ap,step_cost=Grid.STEP_COST,layout=layout_id,profile=db.profile,map_seed=map_snapshot.map_seed,
+	return {version=4,map_version=3,ridge_revision=map_snapshot.get("ridge_revision",0),round_ap=cfg.ap,step_cost=Grid.STEP_COST,layout=layout_id,profile=db.profile,map_seed=map_snapshot.map_seed,
 		seats=seats,players=parties.size(),player=player,campaign_seed=campaign_seed,cycle=cycle,ended=ended,
 		next_battle_id=next_battle_id,serial=b.serial,parties=parties,cities=cities,hex=hex,logbook=logbook,
 		sites=sites,captures=captures,lair_gate=lair_gate,dragon_ready=dragon_ready,last_report=last_report}.duplicate(true)
@@ -582,9 +583,11 @@ func read_candidate(path:String)->Dictionary:
 	if not state.parties is Array or state.parties.size()!=state.players: return {}
 	var candidate=get_script().new()
 	if not candidate.configure(state.profile): return {}
+	var revision=state.get("ridge_revision",0)
+	if not integer_between(revision,0,1): return {}
 	var snapshot=map_snapshot
-	if hex.is_empty() or snapshot.map_seed!=state.map_seed or snapshot.seats!=state.seats or snapshot.players!=state.players or snapshot.layout!=state.layout:
-		snapshot=Grid.generate(state.map_seed,state.seats,state.players,state.layout)
+	if hex.is_empty() or snapshot.get("ridge_revision",0)!=revision or snapshot.map_seed!=state.map_seed or snapshot.seats!=state.seats or snapshot.players!=state.players or snapshot.layout!=state.layout:
+		snapshot=Grid.generate(state.map_seed,state.seats,state.players,state.layout,revision)
 	if not candidate._install_hex(snapshot): return {}
 	_migrate_step_cost(state,snapshot)
 	candidate.rollback(state)

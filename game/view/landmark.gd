@@ -2,6 +2,11 @@ extends Node3D
 # Each instance owns its surface overrides. Packed meshes remain shared.
 const EDGES=[Color("57ceff"),Color("ff715a"),Color("57efd1"),Color("f1e7c9"),Color("ffc657")]
 const FLAGS=[Color("138efa"),Color("ef3f2a"),Color("16ddbc")]
+const COLORS={"H":Color("4ebdff"),"O":Color("ff6744"),"U":Color("c18aff"),"E":Color("4febb0"),"C":Color("efe0bf")}
+const BASES={"H":Color("114584"),"O":Color("8e281d"),"U":Color("592884"),"E":Color("096043"),"C":Color("635946")}
+static func realm(w,owner:int)->String:
+	return "C" if owner<0 else w.cfg.codes[owner]
+
 const SHADER=preload("landmark.gdshader")
 var code:String
 var relation=-1
@@ -111,7 +116,7 @@ func _dye():
 	for entry in _cloth:
 		var tint=EDGES[relation] if entry[1] else FLAGS[relation]
 		if _campaign:
-			tint={"H":Color("4ebdff"),"O":Color("ff6744"),"U":Color("c18aff"),"E":Color("4febb0")}.get(code,tint)
+			tint=COLORS.get(code,tint)
 		entry[0].set_shader_parameter("dye",tint)
 
 func set_highlight(on:bool):

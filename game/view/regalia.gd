@@ -83,6 +83,25 @@ static func emblem(n,key,p,s,c=GOLD):
 		"flag":
 			n.draw_rect(Rect2(-8,-13,3,27),c)
 			shape(n,[-6,-12,12,-12,7,-6,12,1,-6,1],c)
+		"ridge":
+			shape(n,[-18,9,-9,-6,-5,0,2,-13,9,0,12,-4,19,9],c)
+			shape(n,[-4,9,2,-5,6,9],INK)
+		"speed":
+			for x in [-10,1]:
+				shape(n,[x-2,-10,x+4,-10,x+12,0,x+4,10,x-2,10,x+6,0],c)
+		"fang":
+			for signum in [-1,1]:
+				n.draw_set_transform(p,0.,Vector2(signum*s,s))
+				shape(n,[1,11,7,4,12,-13,15,-4,14,5,9,11,4,14],c)
+			shape(n,[-7,-9,0,-13,7,-9,0,6],c)
+		"skull":
+			shape(n,[-12,1,-12,-7,-7,-13,7,-13,12,-7,12,1,7,6,6,12,-6,12,-7,6],c)
+			for side in [-1,1]:
+				n.draw_circle(Vector2(side*5,-2),3.5,INK)
+				n.draw_rect(Rect2(side*2-1,7,2,5),INK)
+		"leaf":
+			shape(n,[0,-16,10,-5,11,2,7,9,1,13,-1,-7,-2,12,-9,8,-11,0,-8,-7],c)
+			for side in [-1,1]: n.draw_line(Vector2(0,6),Vector2(side*8,-2),INK,1.8,true)
 		"shield":
 			shape(n,[0,-14,12,-9,11,2,7,9,0,14,-7,9,-11,2,-12,-9],c)
 			n.draw_rect(Rect2(-2,-7,4,14),INK)
