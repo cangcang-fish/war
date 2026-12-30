@@ -80,7 +80,9 @@ func emit(layer,b,e,age:float):
 	var tier=Style.tier(s.u)
 	var elite=tier>=4
 	var k=layer._scale(e.source)*s.u.active.visual
-	var power=.79 if elite else .63
+	var spatial=layer.canvas.field.atmosphere.running
+	var cut=spatial and Style.spatial_swing(s.u)
+	var power=.57 if elite else .46
 	var c=Style.STYLES[route][3]
 	var seed=e.tick+e.leader
 	var h=layer._height(s,e.altitude)
@@ -99,8 +101,10 @@ func emit(layer,b,e,age:float):
 		var foot=layer._project(e.source,.025)
 		var end=layer._project(e.source+e.axis*length,.025)
 		_strip(EARTH,foot-dir*7.*k,end+dir*13.*k,48.*k,c,t,seed,power)
-		if route!="E5":
+		if route!="E5" and not cut:
 			_put(SWEEP,src+dir*k*8.+Vector2.UP*9.*k,Vector2(69.,87.)*k,dir.angle(),c,t*1.26,seed,power)
+	elif cut:
+		return
 	elif e.shape=="冲":
 		var start=layer._project(e.start,h)
 		_strip(POINT,start-dir*12.*k,src+dir*19.*k,48.*k,c,t*1.35,seed,power)
@@ -119,7 +123,7 @@ func emit(layer,b,e,age:float):
 	elif route in ["H8","HA","N08","O7"]:
 		_put(BLAST,target-Vector2.DOWN*11.*k,Vector2(96.,104.)*k,0.,c,t,seed,power*1.22)
 	if count==0: return
-	if route in ["U2","N05","N06"]:
+	if route in ["U2","N05","N06"] and not spatial:
 		_put(ICE,first-Vector2.DOWN*8.*k,Vector2(86.,87.)*k,0.,c,t,seed,power)
 	var last=src
 	for i in mini(count,5 if elite else 3):
@@ -127,7 +131,7 @@ func emit(layer,b,e,age:float):
 		var elapsed=age-layer.hit_delay(route,e.shape,i)
 		if elapsed<0.: break
 		var u=elapsed/(.43 if elite else .36)
-		if e.shape=="链" or route=="N10":
+		if not spatial and (e.shape=="链" or route=="N10"):
 			if route=="N10": last=p+Vector2.UP*56.*k
 			_strip(STORM,last,p,clampf(last.distance_to(p)*.48,17.,44.)*k,c,u,seed+i,power*.87)
 		if route in ["U1","U4","U5","U6","U8","UA","UK","OK","EA"]:

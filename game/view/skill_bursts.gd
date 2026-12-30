@@ -1,7 +1,7 @@
 extends RefCounted
 
-# Pure canvas presentation. Reproject the frozen contact samples whenever the
-# overview follows the front. No target searches, gameplay RNG or hit tests.
+# Canvas accents and fallback for cameras without the overview mesh batch.
+# No target searches, gameplay RNG or hit tests.
 const FIRE=Color("ff7228")
 const IVORY=Color("fff1be")
 const Style=preload("strike_style.gd")
@@ -138,7 +138,7 @@ func _prime(s,a,phase:float):
 		if form in ["hammer","axe"] or (form=="sword" and Style.tier(s.u)>=4):
 			var edge=heel.direction_to(pin)
 			var across=edge.orthogonal()
-			var pulse=smoothstep(.53,.97,phase)
+			var pulse=smoothstep(.53,.97,phase)*(1.-smoothstep(.91,1.,phase))
 			var span=4.2 if form=="hammer" else 2.4
 			canvas._glow(pin,k*(9.+7.*pulse),c,pulse*.72)
 			canvas.draw_line(pin-across*k*span,pin+across*k*span,Color(IVORY,pulse),1.45*k,true)
@@ -218,6 +218,7 @@ func _burst(b,e,age:float):
 		if victim.airborne: aim=_project(e.point,_height(victim,e.heights[0]))
 	var facing=source.direction_to(_project(e.source+e.axis,h))
 	var seed:int=e.tick+e.leader
+	var spatial=canvas.field.atmosphere.running
 	var chain=e.shape=="链"
 	var flame=route=="N11"
 	var count=e.positions.size()
@@ -244,19 +245,21 @@ func _burst(b,e,age:float):
 			tip=_project(e.source+e.axis*extent,.012 if ground else .10)
 		if count and route in ["H6","H1"]:
 			aim=_project(e.positions[0],_height(b.soldiers[e.ids[0]],e.heights[0]))
-		strokes.lead(route,source,start,aim,tip,facing,t)
+		if spatial and Style.spatial_swing(caster.u):
+			strokes.after_cut(route,start,aim,tip,t)
+		else: strokes.lead(route,source,start,aim,tip,facing,t)
 	for i in count:
 		var s=b.soldiers[e.ids[i]]
 		var p=_project(e.positions[i],_height(s,e.heights[i]))
 		var delay=hit_delay(route,e.shape,i)
 		var u=(age-delay)/duration
 		if u<0.: break
-		if u<1. and chain:
+		if not spatial and u<1. and chain:
 			var thickness=k*(1. if rich else .62)/(1.+.2*i)
 			_bolt(last,p,c,thickness,age-delay,seed+i,rich and (tier>=4 or i==0))
 		if layer<4 and i<(6 if rich else 2) and u<.93:
 			strokes.hit(route,source,last,p,facing,u,i)
-			if route in DARK: canvas._glow(p,13.*k,c,.52*(1.-smoothstep(.0,.44,u)))
-			if route=="N10": _bolt(p+Vector2.UP*41.*k,p,c,k,age-delay,seed+i,rich)
+			if route in DARK: canvas._glow(p,13.*k,c,.26*(1.-smoothstep(.0,.44,u)))
+			if not spatial and route=="N10": _bolt(p+Vector2.UP*41.*k,p,c,k,age-delay,seed+i,rich)
 		last=p
 	strokes.hud=null

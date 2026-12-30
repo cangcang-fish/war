@@ -8,6 +8,7 @@ const SCALE={"HK":7.857387,"OK":9.048601,"EK":7.107926,"UK":7.186563}
 const RIDER_LAYER=1<<8
 const RAMP=.18
 const BEND=.32
+const GUARD_GAP=14.
 var player:AnimationPlayer
 var stride:float
 var pitch:float
@@ -47,12 +48,10 @@ func equip(code:String,phase:float):
 
 func escort(model:Node3D,yaw:float,animator:AnimationPlayer,slot:int):
 	var side=2*(slot%2)-1
-	var guard={node=model,side=side,yaw=deg_to_rad(yaw),animator=animator,
-		home_scale=model.scale,depth=16. if slot<2 else 30.,rear=slot>=2}
+	var guard={node=model,side=side,yaw=deg_to_rad(yaw),animator=animator}
 	escorts.append(guard)
 	model.rotation.y=guard.yaw
 	model.position=_flank(side)
-	model.visible=not guard.rear
 
 func _flank(side:int)->Vector3:
 	var forward=basis.x
@@ -77,7 +76,7 @@ func _heading(direction:Vector3)->float:
 	return -atan2(direction.z,direction.x)
 
 func _sample(distance:float)->Vector3:
-	# Continue the first tangent behind the start for the rear rank.
+	# Continue the first tangent behind the start for the escort.
 	var i=clampi(floori(distance),0,points.size()-2)
 	var k=roundi(distance)
 	var offset=distance-k
@@ -92,37 +91,27 @@ func _tangent(distance:float)->Vector3:
 	return (_sample(distance+.04)-_sample(distance-.04)).normalized()
 
 func _column(distance:float,delta:float):
-	# Sample the king's route separately for each rank so the rear files
-	# follow the bend instead of orbiting the rider as a rigid group.
+	# Both escorts take the bend a little later than their mount.
 	var travel=distance*pitch
 	rear_center=position
 	for j in escorts.size():
 		var g=escorts[j]
-		var lag=minf(g.depth+1.3*g.side,travel*.88+(13. if g.rear else 3.))
+		var lag=minf(GUARD_GAP+1.3*g.side,travel*.88+3.)
 		var d=distance-lag/pitch
 		# Widen the arc used by the inside file on sharp turns.
 		var direction=(_sample(d+.39)-_sample(d-.39)).normalized()
 		var across=direction.cross(Vector3.UP)
 		var station=_sample(d)+across*g.side*(9.+3.*absf(direction.z))
 		var node=g.node
-		var slot=charge
-		if not g.rear:
-			# Let a guard ahead of the king fall in behind without cutting
-			# straight across the mount's chest.
-			var start=_flank(g.side)
-			var behind=-start.x
-			var joining=smoothstep(0.,maxf(.24,(g.depth-behind)/pitch),distance)
-			slot=minf(slot,joining)
-			start.z=lerpf(start.z,g.side*10.,sin(PI*slot))
-			node.position=start.lerp(basis.transposed()*(station-position),slot)
-		else:
-			node.position=_flank(g.side).lerp(basis.transposed()*(station-position),slot)
+		# Keep the outside guard clear of the mount while falling in.
+		var start=_flank(g.side)
+		var joining=smoothstep(0.,maxf(.24,(GUARD_GAP+start.x)/pitch),distance)
+		var slot=minf(charge,joining)
+		start.z=lerpf(start.z,g.side*10.,sin(PI*slot))
+		node.position=start.lerp(basis.transposed()*(station-position),slot)
 		rear_center=position.lerp(_sample(d),charge)
 		var yaw=lerp_angle(0.,_heading(direction)-rotation.y,charge)
 		node.rotation.y=g.yaw+yaw
-		if g.rear:
-			node.visible=charge>.05
-			node.scale=g.home_scale*maxf(.01,charge)
 		var guard=g.animator
 		if guard and guard.is_playing():
 			var time=guard.current_animation_position+delta*(1.92+.08*j)
@@ -154,7 +143,7 @@ func ride(delta:float,skip:bool)->float:
 	var yaw=_heading(_tangent(distance))
 	rotation.y=lerp_angle(initial_yaw,yaw,smoothstep(0.,turn,elapsed)) if elapsed<turn else yaw
 	charge=smoothstep(0.,.29,distance)*smoothstep(0.,.48,last-distance)
-	camera_target=_sample(distance-8.*charge/pitch)
+	camera_target=_sample(distance-6.*charge/pitch)
 	var step=before.distance_to(position)*Gallop.PERIOD/stride
 	player.advance(clampf(step,delta*.66,delta*1.12))
 	_column(distance,delta)

@@ -250,6 +250,7 @@ func present(sim,fraction):
 	if not running: return
 	var seconds=(sim.tick+fraction)*sim.dt
 	scatter.present(seconds,field.lens.distance)
+	scatter.ribbons.present(sim,field.battle_fx,seconds)
 	grade.set_shader_parameter("seconds",seconds)
 	grade.set_shader_parameter("offset",field.lens.center*.12)
 	grade.set_shader_parameter("density",field.lens.distance*.14)

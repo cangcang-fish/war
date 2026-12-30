@@ -7,7 +7,6 @@ const AXE=Color("ff681b")
 const ICE=Color("41cdff")
 const VOLT=Color("ab5dff")
 const HOT=Color("fff6bb")
-const LANCE=["H3","H7","E5","U7","H2","E2"]
 const THROWN=["O4","E7"]
 var weapons=preload("weapon_fx.gd").new()
 var arrows=preload("arrow_volley.gd").new()
@@ -181,114 +180,6 @@ func _bolt(a,b,seed_id,gain,scale):
 	Discharge.draw(self,a,b,VOLT,scale,fmod((sim.tick+fraction)*sim.dt,.23),seed_id,gain,not busy)
 	_glow(a,10*scale,VOLT,.59*gain)
 
-func _trace(actor,item,stamp,phase,gain):
-	var rig=field.front_fx
-	var sk=item.node.find_child("Skeleton3D",true,false)
-	if not sk: return
-	if not rig.paths.has(item.code): rig.paths[item.code]=rig._sample(item,sk)
-	var path=rig.paths[item.code]
-	if path.is_empty(): return
-	var route=actor.u.route
-	var heavy=Style.heavy(route)
-	var weight=Style.weight(actor.u)
-	var elite=Style.tier(actor.u)>=4
-	var edge:Color=Style.STYLES[route][3]
-	var space=stamp.get("space",sk.global_transform)
-	var end=clampi(roundi(phase*rig.SAMPLES),1,rig.SAMPLES)
-	var head=_px(space*path[end]) if stamp.is_empty() else _px(stamp.at)
-	# H11's shield contact and blade are in different depth planes.
-	# Let sparks mark contact while the stroke stays on the sampled sword.
-	var steel=item.code=="H11"
-	if steel:
-		var tip=space*path[end]
-		head=_px(field.models.pin_position(item,"release_pin",tip) if stamp.is_empty() else tip)
-	if route in LANCE:
-		if phase<.79: return
-		var bone=sk.find_bone(rig.WEAPONS[route][0])
-		if bone<0: return
-		if not stamp.has("grip"): stamp.grip=space*sk.get_bone_global_pose(bone).origin
-		var start=_px(stamp.grip)
-		var d=start.direction_to(head)
-		var length=minf(start.distance_to(head),unit_px*weight*24.)
-		_beam(head-d*length,head,edge,1.1*unit_px*weight,gain)
-		if elite:
-			for side in [-1.,1.]:
-				draw_line(head-d*length+d.orthogonal()*3.*side*unit_px,head,Color(edge,.66*gain),unit_px,true)
-		if stamp.is_empty(): _glow(head,5*unit_px,edge,gain)
-		return
-	if heavy and phase<.55:
-		_glow(head,9*unit_px,WARM,gain)
-		_beam(head-Vector2(4,1),head+Vector2(4,1),HOT,1.,gain)
-		return
-	var start=maxi(0,end-(22 if heavy else (7 if steel else 13)))
-	var prev=head
-	var distance=0.
-	var pts=PackedVector2Array([head])
-	var arc=PackedFloat32Array([0.])
-	for i in range(end-1,start-1,-1):
-		var p=_px(space*path[i])
-		if not steel and not stamp.is_empty(): p=p.lerp(head,smoothstep(.6,1.,float(i)/rig.SAMPLES))
-		if p.distance_squared_to(prev)<.09: continue
-		distance+=p.distance_to(prev)
-		pts.append(p)
-		arc.append(distance)
-		prev=p
-		if distance>(65 if heavy else 31)*maxf(unit_px,7./field.lens.distance): break
-	if distance<2.: return
-	var half=1
-	while half<arc.size()-1 and arc[half]<distance*.5: half+=1
-	var mid=pts[half-1].lerp(pts[half],inverse_lerp(arc[half-1],arc[half],distance*.5))
-	var handle=2*mid-(prev+head)*.5
-	if steel:
-		gain*=.62
-	elif route=="H1": handle.y-=minf(distance*.32,16.*unit_px)
-	if item.code=="O84": gain*=.89
-	var color=edge
-	var width=(6.8 if heavy else (3.1 if steel else 3.6))*weight*maxf(unit_px,5./field.lens.distance)
-	# Speed from the last few skeleton samples, independent of frame rate.
-	var begin=maxi(0,end-4)
-	var speed=(space.basis*(path[end]-path[begin])).length()*rig.SAMPLES/maxi(end-begin,1)
-	var flash=smoothstep(.042,.59,speed)
-	width*=.71+.4*flash
-	gain*=.57+.53*flash
-	var burn=(1.-gain)*.78
-	var line=PackedVector2Array()
-	var rim=PackedVector2Array()
-	var outer=PackedColorArray()
-	var core=PackedColorArray()
-	var light=PackedColorArray()
-	for i in 25:
-		var f=i/24.
-		var a=prev.lerp(handle,f)
-		var b=handle.lerp(head,f)
-		var p=a.lerp(b,f)
-		var side=(b-a).normalized().orthogonal()*width*sin(f*2.75)*.48
-		var grain=.51+.29*sin(f*26.+phase*18.)+.2*sin(f*47.-phase*14.+actor.id)
-		var alpha=gain*smoothstep(.0,.46,f)*smoothstep(burn-.14,burn+.14,f+grain*.21)
-		side*=.92+grain*.21
-		if (heavy or elite) and f>.15 and i%3==1 and grain>.36:
-			var spark=p-side*(1.51+.77*grain)+Vector2.UP*burn*12.*unit_px
-			draw_line(spark,spark+(b-a).normalized()*(1.+grain*2.),Color(HOT,.86*alpha),1.1,true)
-		line.append(p)
-		rim.append(p+side)
-		outer.append(Color(color,.14*alpha))
-		core.append(Color(color,.57*alpha))
-		light.append(Color(color.lerp(HOT,.52+.25*flash),alpha))
-	draw_polyline_colors(line,outer,width*2.1,true)
-	draw_polyline_colors(line,core,width*.68,true)
-	draw_polyline_colors(rim,light,maxf(1.,width*.17),true)
-	if elite or Style.STYLES[route][2]=="twin":
-		# A chased metal bevel on the same swing, no second strike.
-		var bevel=PackedVector2Array()
-		for j in line.size(): bevel.append(line[j]+(line[j]-rim[j])*(1.45 if route in ["E3","O3"] else .76))
-		draw_polyline_colors(bevel,core,maxf(1.,width*.16),true)
-	if heavy:
-		draw_polyline_colors(line,light,maxf(1.,width*.12),true)
-		for j in range(6,24,3):
-			var glint=line[j]+(line[j]-rim[j])*(1.+sin(j*7.63)*.85)
-			draw_line(glint,glint+(line[j+1]-line[j])*.53,Color(HOT,gain*.94),1.4,true)
-	if stamp.is_empty(): _glow(head,9*unit_px,color,gain)
-
 func _gain(p,category,limit):
 	var sector=Vector3i(floori(p.x/102.),floori(p.y/70.),category)
 	var n=sectors.get(sector,0)
@@ -411,12 +302,10 @@ func _draw_contacts():
 		if gain==0: continue
 		if actor.melee and age<.16:
 			var item=field.models.used.get(e.actor)
-			var duration=.094 if route in LANCE else (.153 if heavy else .119)
-			var fade=1.-smoothstep(.012,duration,age)
-			var sampled=field.front_fx.paths.get(item.code) if item else null
-			if item and field.detailed and field.front_fx.WEAPONS.has(route) and (sampled==null or not sampled.is_empty()):
-				if fade>0.: _trace(actor,item,e,1.,gain*fade)
-			else: _natural(e,actor,gain,age)
+			var path=field.front_fx.paths.get(item.code) if item else null
+			# Sampled blades are drawn inside the 3D viewport by StrikeRibbons.
+			if not item or not field.detailed or not field.front_fx.WEAPONS.has(route) or (path!=null and path.is_empty()):
+				_natural(e,actor,gain,age)
 		if e.has("weapon") or route in arrows.ROUTES: continue
 		if AIR_TINT.has(route):
 			_air_impact(e,p,age,gain)
@@ -477,6 +366,3 @@ func _draw():
 				var flash=sin(PI*(phase-.03)/.56)
 				var light=_px(base.lerp(tip,phase*1.65))
 				_glow(light,7.*unit_px,Style.STYLES[a.u.route][3],flash*.86)
-		if phase<(.36 if Style.heavy(a.u.route) else .69): continue
-		var gain=_gain(_px(field.world(a.pos,.15)),5,2 if not busy else 1)
-		if gain>0: _trace(a,item,{},phase,gain*phase)

@@ -332,6 +332,7 @@ func _status(b,e):
 				if (b.tick-e.tick)*b.dt>.42: _silenced(p+Vector2(6,-10)*k,k,b.tick*b.dt,c)
 
 func _impact(e,t:float,order:int):
+	if field.atmosphere.running: return # The world-space batch owns these contacts.
 	# Retain one cue per locked target, including overflow casts.
 	var a=(1.-smoothstep(.47,.92,t))/(1.+order*.56)
 	if a<.035: return

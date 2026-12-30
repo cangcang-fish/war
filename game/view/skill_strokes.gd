@@ -143,7 +143,7 @@ func _eruption(p:Vector2,t:float,rock:bool):
 	var a=1.-smoothstep(.24,.89,t)
 	var rise=1.-pow(1.-minf(1.,t*1.65),2.)
 	if not rock:
-		hud._glow(p,k*(22.+14.*rise),c,.58*a)
+		hud._glow(p,k*(22.+14.*rise),c,.29*a)
 	for i in (11 if elite else (8 if rich else 4)):
 		var v=i*2.4+seed
 		var rand=.5+.5*sin(7.1*i+seed)
@@ -202,6 +202,17 @@ func _throw(src:Vector2,end:Vector2,t:float,route:String):
 		if elite:
 			for j in [-1.,1.]: _line(rear+side*k*j*4.,front,c,1.06,a*.68)
 	Style.moving_head(hud,front,d,route,k,t*.5,a)
+
+# The main stroke is depth tested. Keep only the low, trailing breakup.
+func after_cut(route:String,start:Vector2,aim:Vector2,tip:Vector2,t:float):
+	if t<.065 or not rich: return
+	var progress=(t-.065)/.935
+	match route:
+		"O8","OK":
+			_fissure(start,tip,progress)
+			if elite: _eruption(start.lerp(tip,.23),progress,true)
+		"H6","O2": _eruption(aim,progress,true)
+		"E8": _eruption(start,progress,false)
 
 func lead(route:String,source:Vector2,start:Vector2,aim:Vector2,tip:Vector2,dir:Vector2,t:float):
 	if t>=.96: return

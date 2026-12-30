@@ -22,6 +22,7 @@ const SURFACES=[
 	[Color("79e8ff"),Color("3fbbf9"),6,8,1.55]]
 const CARDS={"M01":Style.EMBER,"M02":Style.FROST,"M03":Style.VOLT,"M04":Style.VOLT,"M05":Style.LEAF,
 	"M06":Style.EMBER,"M07":Style.VOLT,"M08":Style.EMBER,"M09":Style.BLOOD,"M10":Style.SOUL}
+var ribbons=preload("strike_ribbons.gd").new()
 var illumination=preload("contact_light.gd").new()
 var weave=preload("spell_weave.gd").new()
 var soldiers=[]
@@ -54,6 +55,8 @@ class Batch:
 func setup(view):
 	field=view
 	models=view.models
+	ribbons.field=view
+	add_child(ribbons)
 	add_child(illumination)
 	add_child(ice)
 	add_child(weave)
@@ -92,6 +95,7 @@ func _flake():
 	return tool.commit()
 
 func clear():
+	ribbons.clear()
 	illumination.clear()
 	ice.clear()
 	weave.clear()
@@ -136,30 +140,33 @@ func present(seconds:float,distance:float):
 		batch.surface.set_shader_parameter("pixel_scale",clampf(distance/7.8,.78,1.65))
 
 # Project only at emission, for local budgeting. Movement stays in world space.
-func _spray(at:Vector3,axis:Vector2,t:float,seed_id:int,kind:int,strength:float,density:float,route:String,air:bool,skill=false,card=false):
+func _spray(at:Vector3,axis:Vector2,t:float,seed_id:int,kind:int,strength:float,density:float,route:String,air:bool,skill=false,card=false,primary=true):
 	var p=field.camera.unproject_position(at)*field.image.size/Vector2(field.stage.size)
 	var cell=Vector2i(floori(p.x/91.),floori(p.y/68.))
 	var load_count:int=spots.get(cell,0)
 	spots[cell]=load_count+1
 	var profile=SURFACES[kind]
 	var heavy=strength>=1.2 or kind==Style.AXE or skill
-	var amount=density*strength/(1.+load_count*(.71 if heavy else 1.15))
+	var focus=primary and load_count==0
+	var amount=density*strength*(1. if primary else .59)/(1.+load_count*(.71 if heavy else 1.15))
 	var heading=axis.angle() if axis.length_squared()>.0001 else seed_id*2.4
 	var salt=seed_id*1.317+t*31.7
 	var dir=Vector3(cos(heading),0.,sin(heading))
-	if load_count<3 or card:
-		illumination.touch(at,axis,t,kind,strength,skill,card,route)
+	if load_count<3 and (primary or load_count==0):
+		illumination.touch(at,axis,t,kind,strength,skill,card,route,primary)
 	if kind==Style.FROST and (load_count<3 or card):
 		ice.emit(at,t,salt,strength,skill or card,route=="M02",air)
-	if not card:
-		var diameter=(.054 if heavy else .034)*strength
-		var time=.135 if heavy else .088
-		var glow=1./(1.+load_count*.48)
-		if kind==Style.WOOD:
-			diameter*=.69
-			glow*=.7
-		var core=Transform3D(Basis.from_scale(Vector3(diameter,time,1.)),at)
-		batches[2].emit(core,t,dir,Color(profile[0],glow))
+	# A single short white accent belongs to the primary heavy strike.
+	# Secondary contacts keep their own smaller material-coloured flecks.
+	var accent=focus and heavy and not card
+	var diameter=(.054 if accent else .031)*strength
+	var time=.128 if accent else .081
+	var glow=(1. if primary else .68)/(1.+load_count*.55)
+	if kind==Style.WOOD:
+		diameter*=.69
+		glow*=.7
+	var core=Transform3D(Basis.from_scale(Vector3(diameter,time,2. if accent else 1.)),at)
+	batches[2].emit(core,t,dir,Color(profile[0],glow))
 	# Keep pinpoints for all hits, drop secondary fragments first.
 	if load_count>=(6 if heavy else 4): return
 	var gravity=.42 if kind==Style.EMBER else (1.24 if kind in [Style.WOOD,Style.STONE,Style.BLOOD] else 1.)
@@ -280,13 +287,14 @@ func collect(sim,fx,last:int,busy:bool):
 			_recoil(sim.soldiers[e.target],e.dir,e.tick*sim.dt,strength)
 		_spray(e.at,e.dir,e.tick*sim.dt,seed_id,kind,strength,density,e.route,sim.soldiers[e.target].airborne)
 		for j in e.extra_at.size():
-			_spray(e.extra_at[j],e.point.direction_to(e.extra[j]),e.tick*sim.dt,seed_id+j+1,kind,.84,density*.64,e.route,sim.soldiers[e.extra_ids[j]].airborne)
+			_spray(e.extra_at[j],e.point.direction_to(e.extra[j]),e.tick*sim.dt,seed_id+j+1,kind,.84,density*.64,e.route,sim.soldiers[e.extra_ids[j]].airborne,false,false,false)
 	if sim.waves:
 		for i in range(sim.waves.releases.size()-1,-1,-1):
 			var e=sim.waves.releases[i]
 			if e.tick<=last or sim.tick-e.tick>3: break
 			var unit=sim.soldiers[e.leader].u
 			var kind=Style.STYLES[unit.route][1]
+			var last_pin=field.world(e.source,Skills.contact_height(models,sim.soldiers[e.leader],e.altitude))
 			for j in e.positions.size():
 				var base=e.positions[j]
 				var prev=e.positions[j-1] if j>0 and e.shape=="链" else e.source
@@ -298,7 +306,12 @@ func collect(sim,fx,last:int,busy:bool):
 				_recoil(target,axis,t,unit.active.visual)
 				if j<(3 if busy else 6):
 					weave.bind_hit(target,base,h,t,e.leader*53+j,kind,unit.route,unit.active.visual,busy)
-				_spray(Vector3(base.x,h,base.y),axis,t,e.leader*53+j,kind,unit.active.visual,density*(.96 if j==0 else .66),unit.route,sim.soldiers[e.ids[j]].airborne,true)
+				var pin=field.world(base,h)
+				if e.shape=="链" or unit.route=="N10":
+					var start=pin+Vector3.UP*.62 if unit.route=="N10" else last_pin
+					ribbons.lightning(start,pin,t,e.tick+e.leader+j,Style.STYLES[unit.route][3],unit.active.visual/(1.+.17*j))
+					last_pin=pin
+				_spray(pin,axis,t,e.leader*53+j,kind,unit.active.visual,density*.96,unit.route,target.airborne,true,false,j==0)
 	for i in range(sim.magic.events.size()-1,-1,-1):
 		var e=sim.magic.events[i]
 		if e.tick<=last or sim.tick-e.tick>3: break
@@ -307,6 +320,7 @@ func collect(sim,fx,last:int,busy:bool):
 			weave.split(e.point,e.tip,e.tick*sim.dt,Elements.LINE_TIME*Elements.DURATION,e.serial,busy)
 		elif e.code=="M01":
 			_eject(e.point,e.tick*sim.dt+Elements.impact_delay(e,0)*Elements.DURATION,e.serial,busy)
+		var last_pin=Vector3.ZERO
 		for j in e.positions.size():
 			var base=e.positions[j]
 			var s=sim.soldiers[e.targets[j]]
@@ -318,7 +332,13 @@ func collect(sim,fx,last:int,busy:bool):
 			var tag=e.serial*23+j
 			var power=1.45 if e.code=="M09" and e.damage[j]==200 else 1.18
 			weave.bind_hit(s,base,h,t,tag,CARDS[e.code],e.code,power,busy)
-			_spray(Vector3(base.x,h,base.y),dir,t,tag,CARDS[e.code],power,density,e.code,s.airborne,false,true)
+			var pin=field.world(base,h)
+			if e.code=="M03" and j==0:
+				ribbons.lightning(pin+Vector3(.034,1.48,0.),pin,t,tag,Color("748aff"),2.1)
+			elif e.code=="M04" and j>0:
+				ribbons.lightning(last_pin,pin,t,tag,Color("529bff"),1.42)
+			last_pin=pin
+			_spray(pin,dir,t,tag,CARDS[e.code],power,density,e.code,s.airborne,false,true,j==0)
 	for batch in batches:
 		if batch.mesh.visible_instance_count!=batch.used:
 			batch.mesh.visible_instance_count=batch.used

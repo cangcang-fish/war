@@ -63,6 +63,9 @@ const STYLES={
 static func tier(unit)->int:
 	return int(unit.tier) if unit.tier>0 else 4
 
+static func spatial_swing(unit)->bool:
+	return unit.route in ["O8","OK","H6","E8","O2","O3","E3","H7","U4"] or (unit.route=="H1" and tier(unit)>=4)
+
 static func heavy(route:String)->bool:
 	return STYLES[route][2] in ["axe","hammer","horn","shell"] or route=="N11"
 
