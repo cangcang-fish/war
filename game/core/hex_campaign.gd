@@ -7,6 +7,7 @@ const Trade=preload("map/hex_trade.gd")
 const Validate=preload("map/hex_validate.gd")
 var hex={}
 var trails={}
+var dispatch_review=[]
 var unified=-1
 var before_order={}
 var save_blocked=false
@@ -473,7 +474,9 @@ func _settle_field(e,won,draw,attacker,defenders):
 		parties[e.victim].army=defenders
 		if won or draw: _displace(e.victim,e.target)
 	if attacker:
-		if won: Raids.arrive(attacker)
+		if won:
+			Raids.arrive(attacker)
+			attacker.steps=attacker.get("steps",0)+1
 		else: Raids.end_order(self,attacker,false,true)
 	elif won: _place(e.side,e.target)
 	note("野战告捷" if attack.involved and b.winner==0 else ("野战失利" if attack.involved and not draw else "野外交锋结束"))
@@ -590,6 +593,7 @@ func read_candidate(path:String)->Dictionary:
 		snapshot=Grid.generate(state.map_seed,state.seats,state.players,state.layout,revision)
 	if not candidate._install_hex(snapshot): return {}
 	_migrate_step_cost(state,snapshot)
+	Raids.migrate(state)
 	candidate.rollback(state)
 	if not Trade.consolidate(candidate) or not Validate.valid(candidate): return {}
 	# Saves before v05.42 did not store the round allowance. Preserve the

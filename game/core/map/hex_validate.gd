@@ -136,6 +136,7 @@ static func _pending(w)->bool:
 	if e.army>=0:
 		var a=w.column(e.army)
 		if w.hex.phase!="end" or not a or a.owner!=e.side or a.returning or a.last_move!=w.cycle: return false
+		if a.issued>=w.cycle or a.get("steps",0)>=Raids.speed(w,a): return false
 		if e.guard!=-1 or e.get("cost")!=0 or a.path[0]!=e.target: return false
 		if tile.city>=0: return a.target==tile.city and e.victim==a.victim and a.earliest<=w.cycle
 		return e.victim>=0 and w.parties[e.victim].king_hex==e.target and not w.parties[e.victim].out

@@ -51,6 +51,7 @@ var font
 var p
 var march=[]
 var marching_id=-1
+var multi_march=false
 var moving=false
 var anim=0.
 
@@ -423,12 +424,39 @@ func play_path(steps):
 	if not riders.has(w.player): _party_group(w.player,steps[0])
 	riders[w.player].begin(route,camera.zoom)
 
-func watch_column(id,steps):
-	marching_id=id
-	march=steps
+func watch_columns(ids):
+	# The backdrop was built before orders were issued. Mount the detached
+	# soldiers now so their first animation starts at the real origin.
+	_sync_units()
+	_stop_framing()
+	marching_id=ids[0]
+	march=w.trails[marching_id]
+	for id in ids:
+		if w.trails[id].size()>march.size(): march=w.trails[id]
 	anim=0.
 	moving=true
-	_stop_framing()
+	multi_march=ids.size()>1
+	if multi_march: overview()
+	else: camera.focus=_world(march[0])
+	_pose_columns(0.)
+	_project()
+
+func _column_position(steps):
+	var progress=minf(anim,steps.size()-1)
+	var i=mini(int(progress),steps.size()-2)
+	return terrain.center(steps[i]).lerp(terrain.center(steps[i+1]),progress-i)
+
+func _pose_columns(delta):
+	for id in w.trails:
+		var steps=w.trails[id]
+		if steps.size()<2: continue
+		var pos=_column_position(steps)
+		for j in 3:
+			var key="a%d.%d"%[id,j]
+			if not models.has(key): continue
+			var unit=models[key]
+			unit[0].position=pos+unit[1]
+			if unit[2]: unit[2].advance(delta)
 
 func _process(delta):
 	if not w: return
@@ -443,22 +471,16 @@ func _process(delta):
 			anim=rider.ride(delta,anim>=march.size()-1)
 			pos=rider.position
 		else:
-			anim=minf(march.size()-1,anim+delta*4.6)
-			var i=mini(int(anim),march.size()-2)
-			pos=terrain.center(march[i]).lerp(terrain.center(march[i+1]),anim-i)
-			for j in 3:
-				var key="a%d.%d"%[marching_id,j]
-				if not models.has(key): continue
-				var unit=models[key]
-				unit[0].position=pos+unit[1]
-				if unit[2]: unit[2].advance(delta)
+			anim=minf(march.size()-1,anim+delta*3.15)
+			_pose_columns(delta)
+			pos=_column_position(w.trails[marching_id])
 		if marching_id<0:
 			var group=riders[w.player]
 			terrain.follow_unit(pos,group.rear_center,clock)
 			camera.focus=Vector2(group.camera_target.x,group.camera_target.z)
 		else:
 			terrain.follow_unit(pos,pos,clock)
-			camera.focus=Vector2(pos.x,pos.z)
+			if not multi_march: camera.focus=Vector2(pos.x,pos.z)
 		_project()
 		if motion:
 			terrain.wind(clock)
@@ -723,7 +745,12 @@ func _draw():
 		elif w.map_snapshot.cells[chosen].kind=="mountain": _mountain_outline(chosen)
 		else: _ring(chosen,RED,.26)
 	for a in w.hex.armies:
-		if a.id!=tracking and a.cell!=hot and (a.victim!=w.player or planning or a.returning): continue
+		var playing=moving and marching_id>=0 and w.trails.has(a.id)
+		if playing:
+			var steps=w.trails[a.id]
+			for j in range(1,steps.size()):
+				draw_line(at(steps[j-1]),at(steps[j]),Color(Realm.COLORS[Realm.realm(w,a.owner)],.8),3.,true)
+		if not playing and a.id!=tracking and a.cell!=hot and (a.victim!=w.player or planning or a.returning): continue
 		var prev=at(a.cell)
 		for k in a.path:
 			route_segments.append([prev,at(k)])
@@ -793,9 +820,9 @@ func _draw():
 		if i==w.player: royal_hit=hit
 	for a in w.hex.armies:
 		var pos=at(a.cell)
-		if a.id==marching_id and moving:
-			var index=mini(int(anim),march.size()-2)
-			pos=at(march[index]).lerp(at(march[index+1]),anim-index)
+		if moving and marching_id>=0 and w.trails.has(a.id):
+			var now=_column_position(w.trails[a.id])
+			pos=_screen(Vector2(now.x,now.z))
 		var col=Realm.COLORS[Realm.realm(w,a.owner)]
 		Marks.ring(self,pos,12.*camera.zoom,slope,col,false)
 		var face=faces.get(a.troops[0].code) if not a.troops.is_empty() else null

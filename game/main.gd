@@ -2501,7 +2501,8 @@ func hex_ui():
 		else:
 			for a in w.hex.armies:
 				if a.victim==w.player and not a.returning:
-					ui.action(hex_title(a)+"   →   "+w.cities[a.target].name+"    第 %d 轮抵达"%w.Raids.eta(w,a),985,91,433,44,hex_track.bind(a.id),"danger","swords",16)
+					var warning_button=ui.action(hex_title(a)+" → "+w.cities[a.target].name+"  ·  "+w.Raids.status(w,a),985,91,433,44,hex_track.bind(a.id),"danger","swords",16)
+					warning_button.tooltip_text="%s  ·  %d 团，军力 %d\n%s"%[hex_destination(a),a.troops.size(),roundi(w.power(a.troops)),hex_progress(a)]
 					break
 	if purchase!="":
 		if is_instance_valid(map_hand): map_hand.flash(purchase)
@@ -2626,7 +2627,7 @@ func hex_preview():
 	var color=PINK if hostile else ICE
 	var caption="野外停留" if t.cost>0 else "禁止通行"
 	if city: caption=("中立" if c.owner<0 else w.cfg.races[c.owner])+"   ·   "+Continent.Insignia.specialty(w,c.id)
-	elif a: caption="野战拦截   ·   预计第 %d 轮抵达"%w.Raids.eta(w,a)
+	elif a: caption="野战拦截  ·  "+w.Raids.status(w,a)
 	elif t.cost>0: caption+="   ·   进入需 %d 点"%t.cost
 	ui.label(caption,17,79,376,42,18,color,1,box)
 	var limit=p.ap
@@ -2718,27 +2719,36 @@ func hex_title(a):
 func hex_track(id):
 	map_camera.track=id
 	map_camera.plan=false
-	close_panel()
 	var a=w.column(id)
+	if a: notice_text=hex_destination(a)+"   ·   "+hex_progress(a)
+	close_panel()
 	if a: map_view.center_cell(a.cell)
+
+func hex_destination(a):
+	var dest=a.home if a.returning else a.target
+	var goal=w.cities[dest].name if dest>=0 else "待命"
+	return "撤回 "+goal if a.returning else w.cities[a.origin].name+" → "+goal
+
+func hex_progress(a):
+	var walked="已走 %d 格，"%a.steps if a.has("steps") else ""
+	return "%s余 %d 格  ·  %s"%[walked,a.path.size(),w.Raids.status(w,a)]
 
 func hex_dispatch():
 	var box=side_frame("军情","",false)
 	ui.label("点选部队查看行军路线",18,84,374,38,17,ICE,1,box)
-	var list=hex_scroll(box,150,584,w.hex.armies.size()*107+w.logbook.size()*60+58)
+	var list=hex_scroll(box,150,584,w.hex.armies.size()*134+w.logbook.size()*60+58)
 	var y=0
 	for a in w.hex.armies:
-		var dest=a.home if a.returning else a.target
 		var color=PINK if a.victim==w.player and not a.returning else ICE
-		var goal=w.cities[dest].name if dest>=0 else "待命"
 		var next="待命"
 		if a.path:
 			var tile=w.map_snapshot.cells[a.path[0]]
 			next=HexMap.TYPES[tile.kind]+" (%d,%d)"%[tile.q,tile.r]
-		var eta=w.Raids.eta(w,a)
-		ui.action(hex_title(a)+("  撤回  " if a.returning else "  →  ")+goal,4,y,333,43,hex_track.bind(a.id),"plain","swords",16,list)
-		ui.label("%d 团  ·  军力 %d  ·  %s\n下一格  %s"%[a.troops.size(),roundi(w.power(a.troops)),"第 %d 轮抵达"%eta if eta>=0 else "受阻",next],6,y+45,330,50,15,color,1,list)
-		y+=107
+		ui.action(hex_title(a)+"  "+hex_destination(a),4,y,333,42,hex_track.bind(a.id),"plain","swords",16,list)
+		var detail="%d 团  ·  军力 %d  ·  下一格 %s\n%s"%[a.troops.size(),roundi(w.power(a.troops)),next,hex_progress(a)]
+		var line=ui.label(detail,6,y+42,330,85,15,color,1,list)
+		line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		y+=134
 	if y==0: ui.label("目前没有在途部队",5,0,334,50,17,MUTED,1,list)
 	y+=51
 	for line in w.logbook:
@@ -2753,7 +2763,7 @@ func hex_manual():
 		["地形","所有可通行地块每格 1 点。山脉、火山、深水不可走，过河需走桥梁或浅滩。"],
 		["接敌","点击目的地确认。进城只付路费，交叉双剑表示要战斗，跨轮行军不会自动开战。"],
 		["补给","野外扎营花 1 点和金币。驻城补兵只花金币。驻己城可购买手牌，布阵时使用。"],
-		["军情","红色虚线标明来袭路线。走入敌军所在格截击，或停在路上迎战。按 J 找敌王。"],
+		["军情","王国军每轮走 4 格，兽群走 2 格，发令当轮出发。沿红色虚线截击，或回城迎战。"],
 		["领土","占齐辖区三城会改变地貌。其他王国全部出局即胜，末城反攻仍算在场。"]]
 	for i in entries.size():
 		var y=86+i*96
@@ -2832,17 +2842,21 @@ func hex_continue():
 			hex_save_error()
 			return
 		if map_camera.get("motion",true) and not w.trails.is_empty() and w.ended<0:
-			var id=w.trails.keys()[0]
-			for key in w.trails:
-				if w.column(key).get("victim",-1)==w.player:
-					id=key
-					break
-			var a=w.column(id)
-			if a:
+			var ids=[]
+			for id in w.trails:
+				var unit=w.column(id)
+				if not unit or w.trails[id].size()<2: continue
+				if unit.victim==w.player and not unit.returning: ids.push_front(id)
+				else: ids.append(id)
+			if ids:
+				var a=w.column(ids[0])
 				mode="hex_move"
 				watch_camera=map_camera.duplicate()
-				map_view.watch_column(id,w.trails[id])
-				ui.label(hex_title(a)+("  ·  撤回" if a.returning else "  →  "+w.cities[a.target].name)+"     ｜     空格跳过",20,779,1400,54,19,ICE)
+				map_view.watch_columns(ids)
+				var title=hex_title(a)+"   "+hex_destination(a)
+				if ids.size()>1: title+="   ·   共 %d 支军队行军"%ids.size()
+				var strip=ui.art("tag",181,747,1078,58,GOLD)
+				ui.text(title+"    "+hex_progress(a)+"    ｜    空格跳过",8,2,1062,54,17,ICE,1,strip)
 				return
 	hex_after_watch()
 

@@ -7,7 +7,9 @@ const AI=preload("../sandbox_ai.gd")
 const Legion=preload("../legion.gd")
 const Validator=preload("validator.gd")
 const CAP=[900,1200,1500]
-const SPEED=2
+const MARCH=4
+const LEGACY_PACE=2
+const KINGDOM_GAP=3
 
 static func _row(n:int,value)->Array:
 	var row=[]
@@ -18,7 +20,7 @@ static func _row(n:int,value)->Array:
 static func setup(w):
 	var n=w.parties.size()
 	var packs=w.map_snapshot.packs.size()
-	var d={next_id=1,last_round=0,last=_row(n+packs,0),history=[],hostile=[],
+	var d={next_id=1,fast_from=1,last_round=0,last=_row(n+packs,0),history=[],hostile=[],
 		completed=_row(n,0),unlock=_row(n,0),last_city=_row(n,-1),rotor=_row(n,0)}
 	for i in n: d.history.append(_row(n+packs,0))
 	for i in packs: d.hostile.append(_row(n,false))
@@ -64,20 +66,38 @@ static func _crown(w,cell:int)->int:
 static func _friendly(w,owner:int,side:int)->bool:
 	return owner>=0 and (owner==side or (side>=0 and w.parties[owner].ally==side))
 
-# Arrival dates are rounded per travel day, not ceil(total_cost / 2).
-static func _arrival(w,path:Array,day:int,earliest:int)->int:
+# Old expeditions retain their previous pace, including the journey home.
+# The boundary survives reloads. IDs increase even after armies disband.
+static func migrate(state):
+	if not state.hex is Dictionary: return
+	var d=state.hex.get("dispatch")
+	if not d is Dictionary or d.has("fast_from"): return
+	d.fast_from=d.get("next_id")
+
+static func speed(w,a)->int:
+	return MARCH if a.owner>=0 and a.id>=w.hex.dispatch.fast_from else LEGACY_PACE
+
+static func _arrival(w,path:Array,day:int,earliest:int,pace:int)->int:
 	var left=0
 	for cell in path:
 		var cost=int(w.map_snapshot.cells[cell].cost)
 		if left<cost:
 			day+=1
-			left=SPEED
+			left=pace
 		left-=cost
 	return maxi(day,earliest)
 
 static func eta(w,a)->int:
 	if a.returning and a.path.is_empty() and a.home<0: return -1
-	return _arrival(w,a.path,maxi(w.cycle-1,a.last_move),0 if a.returning else a.earliest)
+	if w.hex.pending.get("army")==a.id and w.hex.pending.get("kind")=="siege": return w.cycle
+	return _arrival(w,a.path,maxi(w.cycle-1,a.last_move),0 if a.returning else a.earliest,speed(w,a))
+
+static func status(w,a)->String:
+	if a.get("blocked",false) or a.stalled>0 or (a.returning and a.home<0): return "道路受阻"
+	var day=eta(w,a)
+	if a.returning: return "第 %d 轮归队"%day
+	if a.path.size()==1 and a.last_move<a.earliest: return "城外待命 · 第 %d 轮攻城"%day
+	return "预计第 %d 轮攻城"%day
 
 static func arrive(a):
 	if a.path.is_empty(): return
@@ -130,12 +150,14 @@ static func end_order(w,a,lost_city:bool,send_home:bool):
 	if not a.returning and a.victim>=0:
 		var d=w.hex.dispatch
 		var v=int(a.victim)
-		d.unlock[v]=w.cycle+(4 if lost_city else 3)
+		d.unlock[v]=maxi(d.unlock[v],w.cycle+(3 if lost_city else 2))
 		d.completed[v]+=1
 	if not send_home or a.troops.is_empty() or (a.owner>=0 and not _ready(w,a.owner)) or (a.pack>=0 and w.cities[a.origin].owner!=-1):
 		w.hex.armies.erase(a)
 		return
 	a.returning=true
+	a.blocked=false
+	if a.last_move<w.cycle: a.steps=0
 	a.stalled=0
 	a.last_move=w.cycle
 	_home(w,a)
@@ -178,42 +200,51 @@ static func _cut(w,a,cell:int)->bool:
 	var guard=_crown(w,cell)
 	return c<0 and guard>=0 and (a.returning or _friendly(w,a.owner,guard))
 
-static func _move(w,a)->Dictionary:
+static func _move(w,a,departing=false)->Dictionary:
 	if a.last_move>=w.cycle: return {}
 	a.last_move=w.cycle
-	var left=SPEED
+	a.steps=0
+	a.blocked=false
+	var left=speed(w,a)
 	var rerouted=false
-	while not a.path.is_empty():
+	while not a.path.is_empty() and left>0:
 		var next=int(a.path[0])
 		var cost=int(w.map_snapshot.cells[next].cost)
 		if cost>left: break
 		var city=int(w.map_snapshot.cells[next].city)
 		var guard=_crown(w,next)
-		if _cut(w,a,next):
+		# Leave the gate on the path, even on a one-step mission. Waiting
+		# for a warning to expire never counts as an impassable round.
+		if not a.returning and city==a.target and (departing or w.cycle<a.earliest):
+			a.stalled=0
+			return {}
+		if cost<=0 or _cut(w,a,next) or (departing and city<0 and guard>=0):
+			a.blocked=true
 			if rerouted: break
 			rerouted=true
 			if a.returning:
 				_home(w,a)
+				if a.home<0 or a not in w.hex.armies: return {}
 			else:
 				var alternatives=_routes(w,a.owner,a.cell,a.id)
 				var goal=w.cities[a.target].cell
 				if not alternatives.has(goal): break
 				a.path=alternatives[goal].path.duplicate()
+			a.blocked=false
 			continue
-		if not a.returning:
-			if city==a.target:
-				if w.cycle<a.earliest: return {}
-				return {army=a.id,target=next,kind="siege",victim=a.victim}
+		if not a.returning and not departing:
+			if city==a.target: return {army=a.id,target=next,kind="siege",victim=a.victim}
 			if city<0 and guard>=0 and not _friendly(w,a.owner,guard):
 				return {army=a.id,target=next,kind="field",victim=guard}
 		if not w.trails.has(a.id): w.trails[a.id]=[a.cell]
 		arrive(a)
+		a.steps+=1
 		w.trails[a.id].append(a.cell)
 		left-=cost
 		if a.returning and a.path.is_empty():
 			_home(w,a)
 			return {}
-	if left==SPEED and not a.returning:
+	if a.blocked and a.steps==0 and not a.returning:
 		a.stalled+=1
 		if a.stalled>=2: end_order(w,a,false,true)
 	return {}
@@ -312,9 +343,9 @@ static func _preference(w,side:int,c,role:String,defense:float)->float:
 	return 0.
 
 static func _better(a,b)->bool:
-	if a.repeat_city!=b.repeat_city: return not a.repeat_city
 	if a.viable!=b.viable: return a.viable
 	if a.preference!=b.preference: return a.preference>b.preference
+	if a.repeat_city!=b.repeat_city: return not a.repeat_city
 	if a.eta!=b.eta: return a.eta<b.eta
 	if a.delta!=b.delta: return a.delta>b.delta
 	if a.id!=b.id: return a.id<b.id
@@ -332,7 +363,7 @@ static func _near_pack(m,pack:int,k:int,path:Array)->bool:
 		if district!=goal and district not in local: return false
 	return true
 
-static func _offers(w,src:int,occupied:Dictionary)->Array:
+static func _offers(w,src:int,occupied:Dictionary,record:Dictionary)->Array:
 	var n=w.parties.size()
 	var d=w.hex.dispatch
 	var pack=src-n if src>=n else -1
@@ -342,14 +373,19 @@ static func _offers(w,src:int,occupied:Dictionary)->Array:
 	var home_only=role=="warden" and _home_threat(w,side)
 	var offers=[]
 	var origins=w.lands(side) if force else [w.map_snapshot.packs[pack][0]]
-	var cooldown=d.last[src]>0 and w.cycle<d.last[src]+n+4
-	if not force and (cooldown or not d.hostile[pack].has(true)): return []
+	var gap=KINGDOM_GAP if force else n+4
+	var next_order=d.last[src]+gap if d.last[src]>0 else 1
+	var cooldown=w.cycle<next_order
+	if not force and (cooldown or not d.hostile[pack].has(true)):
+		record.reason="发令间隔" if cooldown else "未被激怒"
+		return []
 	for k in origins:
 		var origin=w.cities[k]
 		if _busy(w,origin.cell): continue
 		if force:
 			if origin.extra.is_empty() and w.parties[side].king!=k: continue
 		elif origin.owner!=-1 or origin.neutral.is_empty(): continue
+		if record.reason=="无兵": record.reason="无路或没有合法目标"
 		var paths=_routes(w,side,origin.cell)
 		var groups={}
 		for c in w.cities:
@@ -359,27 +395,43 @@ static func _offers(w,src:int,occupied:Dictionary)->Array:
 			if occupied.has(c.id): continue
 			if v<0:
 				if not force: continue
-				# Leave an army available for the initial warning on a duel map.
-				if n==2 and d.last[src]==0 and w.cycle<n+2: continue
 			else:
-				if cooldown or not _ready(w,v) or w.cycle<d.unlock[v]: continue
-				if v==w.player and w.cycle<n+2: continue
+				if not _ready(w,v): continue
+				# On the last protected round we may hold one idle kingdom.
+				# These proposals never participate in this round's auctions.
+				var day=w.cycle+int(force and v==w.player and d.unlock[v]==w.cycle+1)
+				if day<next_order or day<d.unlock[v]:
+					if v==w.player: record.reason="保护期" if day<d.unlock[v] else "发令间隔"
+					continue
+				if v==w.player and not force and w.cycle<n+2:
+					record.reason="兽群尚未开放"
+					continue
 				if not force:
 					if not d.hostile[pack][v] or c.id in w.map_snapshot.starts or w.lands(v).size()<=1: continue
 					if not _near_pack(w.map_snapshot,pack,c.id,paths[c.cell].path): continue
 			if not groups.has(v): groups[v]=_muster(w,origin,not force,v)
 			var troops=groups[v]
-			if troops.is_empty(): continue
+			if troops.is_empty():
+				if v==w.player: record.reason="兵源不足"
+				continue
 			var path=paths[c.cell].path
 			var defense=w.power(w.defense(c))
 			var attack=w.power(troops)
-			if not force and attack<1.2*defense: continue
+			if not force and attack<1.2*defense:
+				if v==w.player: record.reason="兽群兵力不足"
+				continue
 			if v<0 and attack<defense: continue
 			var earliest=w.cycle+(2 if v>=0 else 1)
 			var preference=_preference(w,side,c,role,defense) if force else float(c.id in w.map_snapshot.packs[pack])
 			offers.append({src=src,owner=side,pack=pack,id=c.id,victim=v,origin=k,path=path,
-				troops=troops,earliest=earliest,eta=_arrival(w,path,w.cycle,earliest),delta=attack-defense,
+				troops=troops,earliest=earliest,eta=_arrival(w,path,w.cycle-1,earliest,MARCH if force else LEGACY_PACE),delta=attack-defense,
 				preference=preference,repeat_city=v>=0 and d.last_city[v]==c.id,viable=attack>=defense})
+	var targets={}
+	for bid in offers:
+		if not targets.has(bid.victim): targets[bid.victim]={}
+		targets[bid.victim][bid.id]=true
+	for bid in offers:
+		if targets[bid.victim].size()==1: bid.repeat_city=false
 	offers.sort_custom(_better)
 	return offers
 
@@ -388,7 +440,7 @@ static func _launch(w,bid):
 	var c=w.cities[bid.origin]
 	var a={id=d.next_id,owner=bid.owner,pack=bid.pack,origin=c.id,target=bid.id,
 		victim=bid.victim,cell=c.cell,path=bid.path.duplicate(),troops=[],issued=w.cycle,
-		earliest=bid.earliest,last_move=w.cycle,returning=false,home=-1,stalled=0,detached=[]}
+		earliest=bid.earliest,last_move=w.cycle-1,steps=0,blocked=false,returning=false,home=-1,stalled=0,detached=[]}
 	for g in bid.troops:
 		if bid.pack>=0:
 			c.neutral.erase(g)
@@ -406,8 +458,7 @@ static func _launch(w,bid):
 		d.history[v][bid.src]=w.cycle
 		d.last_city[v]=a.target
 		d.rotor[v]=(bid.src+1)%d.last.size()
-	var title=w.cfg.races[bid.owner]+"讨伐军" if bid.owner>=0 else c.name+"兽群"
-	w.note("%s  ·  %d 团前往%s，预计第 %d 轮抵达"%[title,a.troops.size(),w.cities[a.target].name,bid.eta])
+	return a
 
 # Resolve competing proposals simultaneously. Losers can bid for a different
 # kingdom or a free neutral settlement, never for a second city of the winner.
@@ -422,31 +473,77 @@ static func _issue(w):
 	var occupied={}
 	var defended={}
 	var busy={}
+	var issued=[]
+	var review={cycle=w.cycle,sources={}}
+	w.dispatch_review.append(review)
+	if w.dispatch_review.size()>32: w.dispatch_review.pop_front()
 	for a in w.hex.armies:
-		busy[_source(w,a)]=true
+		var src=_source(w,a)
+		busy[src]=true
+		review.sources[src]=_record(w,a,"返程" if a.returning else "在途")
 		if not a.returning:
 			occupied[a.target]=true
 			if a.victim>=0: defended[a.victim]=true
 	var pending={}
+	var preferred=null
 	for src in d.last.size():
 		if busy.has(src) or src==w.player: continue
-		if src<w.parties.size() and not _ready(w,src): continue
-		var offers=_offers(w,src,occupied)
-		if not offers.is_empty(): pending[src]=offers
+		if src<w.parties.size() and not _ready(w,src):
+			review.sources[src]={reason="出局或末城反攻"}
+			continue
+		var record={reason="无兵"}
+		review.sources[src]=record
+		var offers=_offers(w,src,occupied,record)
+		if offers.is_empty(): continue
+		record.reason="已有来袭" if defended.has(w.player) else "竞争落选"
+		pending[src]=offers
+		if defended.has(w.player): continue
+		# The first bid for this victim is already the source's best choice.
+		for bid in offers:
+			if bid.victim!=w.player: continue
+			if preferred==null or (bid.viable and not preferred.viable) or (bid.viable==preferred.viable and _priority(d,bid)<_priority(d,preferred)):
+				preferred=bid
+			break
+	if preferred!=null:
+		pending.erase(preferred.src)
+		if d.unlock[w.player]>w.cycle:
+			review.sources[preferred.src].reason="保护期末轮留兵"
+		else:
+			issued.append(_launch(w,preferred))
+			occupied[preferred.id]=true
+			defended[w.player]=true
+	# All player-directed proposals have been considered, including those
+	# earmarked for the following round. None can enter the second auction.
 	while not pending.is_empty():
 		var bids={}
 		for src in pending:
 			for bid in pending[src]:
-				if occupied.has(bid.id) or defended.has(bid.victim): continue
+				if bid.victim==w.player or occupied.has(bid.id) or defended.has(bid.victim): continue
 				var key=bid.victim if bid.victim>=0 else -1-bid.id
 				if not bids.has(key) or _priority(d,bid)<_priority(d,bids[key]): bids[key]=bid
 				break
 		if bids.is_empty(): break
 		for bid in bids.values():
-			_launch(w,bid)
+			issued.append(_launch(w,bid))
 			if bid.victim>=0: defended[bid.victim]=true
 			occupied[bid.id]=true
 			pending.erase(bid.src)
+	# All origins are occupied and all troops detached before the first
+	# step. Launch order is ascending ID. This pass cannot start combat.
+	for a in issued: _move(w,a,true)
+	# Write the player's warning last so the six-entry feed cannot bury it.
+	for i in range(issued.size()-1,-1,-1):
+		var a=issued[i]
+		review.sources[_source(w,a)]=_record(w,a,"发令")
+		var title=w.cfg.races[a.owner]+"军" if a.owner>=0 else "兽群"
+		w.note("%s  %s → %s  ·  %d 团，军力 %d  ·  已走 %d 格，余 %d 格  ·  %s"%[title,w.cities[a.origin].name,w.cities[a.target].name,a.troops.size(),roundi(w.power(a.troops)),a.steps,a.path.size(),status(w,a)])
+
+# Keep a bounded, in-memory record for the developer. No extra save data,
+# hidden inventories or messages in the player's six-line history.
+static func _record(w,a,reason):
+	return {reason=reason,army=a.id,origin=a.origin,target=a.home if a.returning else a.target,
+		troops=a.troops.map(func(g):return g.id),steps=a.get("steps",0),remaining=a.path.size(),
+		earliest=a.earliest,eta=eta(w,a),blocked=a.get("blocked",false)}
 
 static func _diplomacy(w,side:int):
 	if w.living()<3: return
@@ -548,6 +645,7 @@ static func valid(w)->bool:
 	var count=n+m.packs.size()
 	if not d is Dictionary or not w.hex.get("armies") is Array: return false
 	if not Validator.number(d.get("next_id"),1,9007199254740991): return false
+	if not Validator.number(d.get("fast_from"),1,d.next_id): return false
 	if not Validator.number(d.get("last_round"),0,w.cycle): return false
 	if not _numbers(d.get("last"),count,0,w.cycle): return false
 	if not _numbers(d.get("unlock"),n,0,w.cycle+4): return false
@@ -578,7 +676,12 @@ static func valid(w)->bool:
 		if not Validator.number(a.get("issued"),1,w.cycle) or not Validator.number(a.get("last_move"),maxi(w.cycle-1,a.issued),w.cycle): return false
 		if not Validator.number(a.get("stalled"),0,1): return false
 		if a.get("earliest")!=a.issued+(2 if a.victim>=0 else 1): return false
-		if a.victim==w.player and a.issued<n+2: return false
+		var legacy=a.id<d.fast_from
+		if a.pack>=0 and a.victim<0: return false
+		if a.issued>d.last_round: return false
+		if not Validator.number(a.get("steps",0 if legacy else -1),0,speed(w,a)): return false
+		if not a.get("blocked",false) is bool: return false
+		if a.victim==w.player and (legacy or a.pack>=0) and a.issued<n+2: return false
 		if not Validator.number(a.get("cell"),0,m.cells.size()-1) or m.cells[int(a.cell)].cost<1: return false
 		if not a.get("troops") is Array or a.troops.is_empty() or a.troops.size()>n+3: return false
 		if not a.get("detached") is Array or not a.get("path") is Array: return false
