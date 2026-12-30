@@ -86,6 +86,7 @@ class StockStrip extends Control:
 			if wide or compact:
 				node=hud.art("tag",0,0,step-9,104,EDGE,self)
 				var image=HUD.CardFace.artwork(id)
+				var flags=HUD.CardFace.Marks.for_unit(u)
 				if image:
 					var crop=AtlasTexture.new()
 					crop.atlas=image
@@ -97,7 +98,6 @@ class StockStrip extends Control:
 					icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
 					var edge=61 if compact else 71
 					hud.place(icon,(node.size.x-edge)*.5,7,edge,edge,node)
-					var flags=HUD.CardFace.Marks.for_unit(u)
 					if flags:
 						icon.draw.connect(HUD.CardFace.Marks.paint.bind(icon,edge,flags))
 				if compact:
@@ -105,7 +105,8 @@ class StockStrip extends Control:
 				else:
 					hud.text("×%d"%p.hand[id],94,14,37,31,15,MINT,1,node)
 					hud.text(u.name,6,76,node.size.x-12,24,14 if u.name.length()<8 else 12,HUD.PALE,1,node)
-				node.tooltip_text="%s　×%d\n%s"%[u.name,p.hand[id],HUD.CardFace.skill_text(u)]
+				var tag="　"+HUD.CardFace.Marks.GROUND_NAME if flags==HUD.CardFace.Marks.GROUND else ""
+				node.tooltip_text="%s　×%d%s\n%s"%[u.name,p.hand[id],tag,HUD.CardFace.skill_text(u)]
 			else:
 				node=ShopCard.new()
 				node.configure(u,p.hand[id],hud.bold,hud.numerals)

@@ -75,6 +75,7 @@ static func miniature(ui,parent,texture,x,y,d,spell=false):
 
 static func class_badges(n,unit):
 	var mask=Marks.for_unit(unit)
+	if not mask: return
 	var count=0
 	var double=mask==(Marks.FLYING|Marks.MOUNTED)
 	for kind in [Marks.MAGIC,Marks.FLYING,Marks.MOUNTED]:
@@ -82,7 +83,9 @@ static func class_badges(n,unit):
 			Marks._badge(n,Vector2(336,42+count*39 if double else 56),18 if double else 22,kind)
 			count+=1
 	n.draw_set_transform(Vector2.ZERO)
-	if count: return
+	if mask!=Marks.GROUND: return
+	# The upper-right tab still describes attack range for ground troops.
+	Marks.paint(n,n.size.x,mask)
 	if unit.range<2: Trim.emblem(n,"swords",Vector2(336,57),1.18,SUN)
 	else:
 		n.draw_set_transform(Vector2(336,57),0,Vector2.ONE)

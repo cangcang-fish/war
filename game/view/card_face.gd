@@ -39,7 +39,9 @@ func configure(data,count,body,digits):
 	numbers=digits
 	face=artwork(data.id)
 	fallback=face==null
-	if fallback: face=artwork("back")
+	if fallback:
+		face=artwork("back")
+		if marks==Marks.GROUND: marks=0
 	flat=true
 	focus_mode=FOCUS_NONE
 	texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS

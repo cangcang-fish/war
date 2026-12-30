@@ -4,34 +4,48 @@ const Art=preload("regalia.gd")
 const MAGIC=1
 const FLYING=2
 const MOUNTED=4
+const GROUND=8
+const ORDER=[FLYING,MAGIC,MOUNTED,GROUND]
+const GROUND_NAME="地面部队"
 const RIDERS=["H94","O94","OA4","E94"]
-const EDGES={MAGIC:Color("e3b1ff"),FLYING:Color("80f0ff"),MOUNTED:Color("ffda83")}
-const BASES={MAGIC:Color("642396"),FLYING:Color("075980"),MOUNTED:Color("864219")}
+const EDGES={MAGIC:Color("e3b1ff"),FLYING:Color("80f0ff"),MOUNTED:Color("ffda83"),GROUND:Color("ffd78e")}
+const BASES={MAGIC:Color("642396"),FLYING:Color("075980"),MOUNTED:Color("864219"),GROUND:Color("86602a")}
 
 static func for_unit(u)->int:
-	# Ground routes follow the existing anti-mage and anti-cavalry families.
+	# Only roster entries have both a unit tier and a formation size.
+	if not u is Dictionary or not u.get("id") is String or u.id=="" or u.get("tier",0)<=0 or not u.has("count"): return 0
 	var route=u.get("route",u.id.left(2))
 	var mask=FLYING if u.get("airborne",false) else 0
 	if route in ["O1","U2","U8"]: mask|=MAGIC
 	if route in ["H2","E2"] or u.id in RIDERS: mask|=MOUNTED
-	return mask
+	return mask if mask else GROUND
 
 static func describe(mask:int)->String:
 	var kinds=PackedStringArray()
 	if mask&MAGIC: kinds.append("魔法")
 	if mask&FLYING: kinds.append("飞行")
 	if mask&MOUNTED: kinds.append("骑行")
+	if mask&GROUND: kinds.append(GROUND_NAME)
 	return " · ".join(kinds)
 
 static func paint(n:CanvasItem,width:float,mask:int,spell=false):
 	if not mask: return
 	var r=clampf(width*.099,10.,20.)
 	var p=Vector2(maxf(r+1,width*.133),r+width*.053 if spell else width*.28+r*.81)
-	for kind in [FLYING,MAGIC,MOUNTED]:
+	for kind in ORDER:
 		if (mask & kind)==0: continue
 		_badge(n,p.round(),r,kind)
 		p.y+=r*2+1
 	n.draw_set_transform(Vector2.ZERO)
+
+# Shared silhouette for the card medallion and ordinary town pennant.
+static func boot(n,ivory:Color,leather:Color):
+	Art.shape(n,[-9,-10,2,-10,2,-6,1,-6,1,-2,4,2,9,3,11,5,11,7,2,7,-3,5,-4,7,-9,7,-9,2,-8,-1,-8,-6,-9,-6],ivory)
+	n.draw_rect(Rect2(-9,-5,10,2),leather)
+	n.draw_rect(Rect2(-9,8,5,2),ivory)
+	Art.shape(n,[-3,6,3,8,11,8,10,10,2,10,-3,8],ivory)
+	n.draw_line(Vector2(-3,-1),Vector2(2,-2),leather,1.1,true)
+	n.draw_line(Vector2(-1,2),Vector2(3,1),leather,1.2,true)
 
 static func _badge(n:CanvasItem,p:Vector2,r:float,kind:int):
 	var c=EDGES[kind]
@@ -43,6 +57,8 @@ static func _badge(n:CanvasItem,p:Vector2,r:float,kind:int):
 	n.draw_circle(Vector2(0,-1),12.6,bg,true,-1,true)
 	var ivory=Color("fff9e4")
 	match kind:
+		GROUND:
+			boot(n,ivory,Color("784619"))
 		MAGIC:
 			# A diagonal wand with a large four-pointed glint.
 			n.draw_line(Vector2(-8,8),Vector2(2,-2),ivory,3.6,true)

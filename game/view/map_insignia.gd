@@ -1,5 +1,6 @@
 extends RefCounted
 const Art=preload("regalia.gd")
+const Marks=preload("card_marks.gd")
 const Landmark=preload("landmark.gd")
 const ICONS=[preload("../art/landmarks/self.png"),preload("../art/landmarks/enemy.png"),
 	preload("../art/landmarks/ally.png"),preload("../art/landmarks/town.png"),preload("../art/landmarks/wild.png")]
@@ -120,13 +121,23 @@ func _city_plate(n,id,ink,fade):
 		n.draw_line(Vector2(start+length,y-d*.26),Vector2(start+length,y+d*.26),Color(ink,fade*.52))
 		n.draw_string(f,Vector2(start,y+(f.get_ascent(fs)-f.get_descent(fs))*.5).round(),n.w.cities[id].name,HORIZONTAL_ALIGNMENT_CENTER,length,fs,Color(TEXT,fade))
 
+# Old road saves without a shop revision have no specialty assignment.
+# Keep this fallback purely presentational.
+static func specialty(w,id:int)->String:
+	var label=w.specialty(id)
+	return label if label!="" else Marks.GROUND_NAME
+
 func _facility(n,id):
-	return "龙巢" if n.w.lair_gate==id else n.w.specialty(id)
+	return "龙巢" if n.w.lair_gate==id else specialty(n.w,id)
 
 func _draw_facility(n,kind,p,fade):
 	var ink=Color("ffdc8f",fade)
 	n.draw_set_transform(p)
 	match kind:
+		Marks.GROUND_NAME:
+			n.draw_set_transform(p,0.,Vector2.ONE*.64)
+			n.draw_circle(Vector2.ZERO,13.,Color("865726",fade))
+			Marks.boot(n,Color("ffdf9e",fade),Color("603414",fade))
 		"空港": Art.shape(n,[-8,-4,-2,-1,0,3,2,-1,8,-4,6,1,0,6,-6,1],ink)
 		"军械所": Art.shape(n,[-7,-4,7,-4,4,0,2,0,2,3,5,5,-5,5,-2,3,-2,0,-5,0],ink)
 		"兵营": Art.shape(n,[-6,5,-6,-3,0,-6,6,-3,6,5,2,5,2,0,-2,0,-2,5],ink)

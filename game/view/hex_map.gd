@@ -29,6 +29,8 @@ var w
 var camera={}
 var routes={}
 var pins=[]
+var plates=preload("hex_city_plates.gd").new()
+var route_segments=[]
 var royal_hit=Rect2()
 var faces={}
 var district_tag
@@ -110,6 +112,7 @@ func bind(game):
 	target=camera.get("target",-1) if app.tab==5 else -1
 	tracking=camera.get("track",-1)
 	routes=w.paths_for(w.player)
+	plates.bind()
 	hot=-1
 	_sync_units()
 	_project()
@@ -127,6 +130,7 @@ func _bounded_focus(focus:Vector2,zoom:float)->Vector2:
 	return focus.clamp(terrain.origin-limit,terrain.origin+limit)
 
 func _project():
+	plates.clear(self)
 	if not w or size.y<1 or not camera.has("zoom"): return
 	camera.zoom=clampf(camera.zoom,_fit(),5.3)
 	camera.focus=_bounded_focus(camera.focus,camera.zoom)
@@ -193,6 +197,7 @@ func _pick(pos):
 	return -1
 
 func _leave():
+	plates.clear(self)
 	down=false
 	dragging=false
 	hot=-1
@@ -202,7 +207,9 @@ func _gui_input(event):
 	if not w or app.mode!="map" or app.options or moving: return
 	if event is InputEventMouseButton:
 		var key=event.button_index
-		if event.pressed: _stop_framing()
+		if event.pressed:
+			plates.clear(self)
+			_stop_framing()
 		if event.pressed and key in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			var old=_unproject(event.position)
 			camera.zoom=clampf(camera.zoom*(1.16 if key==MOUSE_BUTTON_WHEEL_UP else 1./1.16),_fit(),5.3)
@@ -235,6 +242,7 @@ func _gui_input(event):
 		else:
 			if framing and framing.is_running(): return
 			var k=_pick(event.position)
+			plates.point(self,event.position,k)
 			if hot!=k:
 				hot=k
 				queue_redraw()
@@ -244,6 +252,7 @@ func _stop_framing():
 	framing=null
 
 func plan(value,frame_range=true):
+	plates.clear(self)
 	var entering=value and not planning
 	hot=-1
 	camera.plan=value
@@ -414,6 +423,7 @@ func watch_column(id,steps):
 
 func _process(delta):
 	if not w: return
+	plates.advance(self,delta)
 	tick+=delta
 	var motion=camera.get("motion",true)
 	if motion: clock+=delta
@@ -554,22 +564,24 @@ func _king_pin(i,top,col):
 	Art.emblem(self,"crown",top-Vector2(0,34),1.25,GOLD if i==w.player else col)
 	return box.grow_individual(3,19,3,3)
 
-func _town_label(c,pos,col):
-	var px=14 if camera.zoom<PORTRAIT_ZOOM else (16 if camera.zoom<2.35 else 18)
-	var width=font.get_string_size(c.name,0,-1,px).x+79
-	var box=Rect2(pos-Vector2(width*.5,16),Vector2(width,32))
-	Art.plate(self,box,Color("263345"),Color("0d1624"),Color("c29d60"),5,1.4)
-	var badge=Vector2(box.position.x+14,pos.y)
-	var mark="castle" if c.owner<0 else ("shield" if c.owner in [w.player,p.ally] else "swords")
-	draw_circle(badge,15.5,INK)
-	draw_arc(badge,15.5,0,TAU,24,col,1.5,true)
-	Art.emblem(self,mark,badge,.7,col)
-	_txt(pos-Vector2(5,0),c.name,px,HUD.SUN)
-	var level=Vector2(box.end.x-19,pos.y)
-	draw_circle(level,13.,Color("101c2a"))
-	draw_arc(level,13.,0,TAU,24,Color("c8b27c"),1.3,true)
-	_txt(level,str(c.level),16)
-	return box
+func _town_obstacles(near):
+	var busy=[]
+	for c in w.cities:
+		var pos=at(c.cell)
+		var r=terrain.radius(c.id)*camera.zoom
+		var lift=minf(r*1.4,terrain.top(c.id).y*camera.zoom*elevation)
+		busy.append(Rect2(pos-Vector2(.72*r,lift),Vector2(1.44*r,lift+r*slope*.45)))
+	for site in terrain.habitats.values():
+		var pin=_screen(Vector2(site.position.x,site.position.z))
+		busy.append(Rect2(pin-Vector2(13,17)*camera.zoom,Vector2(26,24)*camera.zoom))
+	for side in w.parties:
+		if side.out or side.king>=0: continue
+		var top=at(side.king_hex)
+		busy.append(Rect2(top-Vector2(25,18.*camera.zoom+10),Vector2(50,18.*camera.zoom+18)))
+	for a in w.hex.armies:
+		var h=14.*camera.zoom+(59. if near else 22.)
+		busy.append(Rect2(at(a.cell)-Vector2(26,h),Vector2(52,h+7.)))
+	return busy
 
 func _ring(k,ink,alpha):
 	var poly=_poly(k)
@@ -613,6 +625,7 @@ func _route(k):
 		if fits:
 			stop=id
 			_ring(id,GOLD,.18)
+		route_segments.append([prev,here])
 		draw_line(prev,here,Color("172233c9"),5.,true)
 		draw_dashed_line(prev,here,GOLD if fits else Color("d7d1c5"),2.6,9.,true)
 		prev=here
@@ -622,6 +635,8 @@ func _route(k):
 func _draw():
 	if not w or not is_inside_tree(): return
 	pins=[]
+	plates.boxes.clear()
+	route_segments.clear()
 	royal_hit=Rect2()
 	var near=camera.zoom>=PORTRAIT_ZOOM
 	var rect=Rect2(Vector2.ZERO,size).grow(150)
@@ -634,20 +649,28 @@ func _draw():
 		if a.id!=tracking and a.cell!=hot and (a.victim!=w.player or planning or a.returning): continue
 		var prev=at(a.cell)
 		for k in a.path:
+			route_segments.append([prev,at(k)])
 			draw_dashed_line(prev,at(k),INK,5.,9.,true)
 			draw_dashed_line(prev,at(k),RED if not a.returning else BLUE,2.8,9.,true)
 			prev=at(k)
+	var show_names=camera.zoom>=LABEL_ZOOM or camera.get("legend",false)
+	var busy=_town_obstacles(near) if show_names else []
+	if chosen>=0 and target<0: busy.append(Rect2(size.x*.5-135.,size.y-50.,270.,46.))
+	if is_instance_valid(district_tag) and district_tag.is_inside_tree(): busy.append(Rect2(district_tag.position-position,district_tag.size))
 	for c in w.cities:
 		var pos=at(c.cell)
 		if not rect.has_point(pos): continue
 		var col=BLUE if c.owner==w.player else (GOLD if c.owner<0 else (MINT if c.owner==p.ally else RED))
-		if camera.zoom>=LABEL_ZOOM or camera.get("legend",false):
+		if show_names:
 			var footprint=terrain.radius(c.id)*camera.zoom
-			var box=_town_label(c,pos+Vector2(0,footprint*slope*.9+8.),col)
+			if Rect2(Vector2.ZERO,size).has_point(pos):
+				var box=plates.place(self,c,pos,footprint,busy,route_segments)
+				busy.append(box)
+				plates.draw_plate(self,c,col,box)
+				pins.push_front([box,c.cell])
 			# Include the raised roof as well as the hex at the castle's feet.
 			var lift=minf(footprint*1.4,terrain.top(c.id).y*camera.zoom*elevation)
 			pins.append([Rect2(pos-Vector2(.65*footprint,lift),Vector2(1.3*footprint,lift)),c.cell])
-			pins.append([box,c.cell])
 		else:
 			Art.gem(self,pos,9,col)
 			_txt(pos,str(c.level),12)
@@ -720,3 +743,4 @@ func _draw():
 			var left=p.ap-route.cost
 			label="%s    ·    全程 %d 点    ·    "%[TYPES[t.kind],route.cost]+("余 %d"%left if left>=0 else "还差 %d"%(-left))
 		_badge(Vector2(size.x*.5,size.y-30.),label,GOLD,"",16)
+	plates.draw_hint(self)

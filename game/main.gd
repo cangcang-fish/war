@@ -1803,7 +1803,7 @@ func hover_city(id:int):
 	var affiliation=Continent.Landmark.allegiance(w,c.owner)
 	var owner=Continent.Insignia.LABELS[affiliation]+(" · "+ruler if c.owner>=0 else "")
 	if c.owner==-1 and guests.size()>0: owner+=" · "+(guests[0]+"借驻" if guests.size()==1 else "%d 王借驻"%guests.size())
-	map_status.text="%s  %s    ·    %s\n%s%s    ·    守军 %d 团    ·    军力 %d"%[c.name,Continent.TIERS[c.level],owner,w.cfg.races[c.local],w.specialty(c.id) if w.specialty(c.id)!="" else "兵源",w.defense(c).size(),roundi(w.power(w.defense(c)))]
+	map_status.text="%s  %s    ·    %s\n%s%s    ·    守军 %d 团    ·    军力 %d"%[c.name,Continent.TIERS[c.level],owner,w.cfg.races[c.local],Continent.Insignia.specialty(w,c.id),w.defense(c).size(),roundi(w.power(w.defense(c)))]
 	hover_panel.visible=id>=0 and (tab<0 or selected!=id)
 	if hover_panel.visible:
 		place_near(hover_panel,id,false)
@@ -1869,11 +1869,10 @@ func attack_panel(c):
 	box.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.text(c.name,21,8,116,47,26 if c.name.length()<5 else 21,HUD.SUN,0,box,"title")
 	ui.text(Continent.TIERS[c.level],134,9,38,46,19,GOLD,0,box)
-	if w.specialty(c.id)=="":
-		ui.label(ruler,169,10,70,46,16,MUTED,1,box)
-	else:
-		ui.label(ruler,169,5,70,24,14,MUTED,1,box)
-		ui.text(w.cfg.races[c.local]+w.specialty(c.id),166,29,82,24,14,HUD.ICE,1,box)
+	ui.label(ruler,169,5,70,24,14,MUTED,1,box)
+	var source=Continent.Insignia.specialty(w,c.id)
+	if w.specialty(c.id)!="": source=w.cfg.races[c.local]+source
+	ui.text(source,166,29,82,24,14,HUD.ICE,1,box)
 	ui.action("×",248,16,37,33,close_panel,"plain","",20,box)
 	ui.rect(20,56,264,1,Color("4c647b"),Color.TRANSPARENT,0,box)
 	var summary=PackedStringArray()
@@ -2014,7 +2013,7 @@ func garrison_panel(box,c,p):
 	var total=0
 	for g in army:
 		if g.kind!="fixed": total+=Legion.cost(g,w.db)
-	ui.label("守备 %d 团  ·  军力 %d  ·  %s%s"%[army.size(),roundi(w.power(army)),w.cfg.races[c.local],w.specialty(c.id) if w.specialty(c.id)!="" else "兵源"],20,137,370,38,17,ICE,1,box)
+	ui.label("守备 %d 团  ·  军力 %d  ·  %s%s"%[army.size(),roundi(w.power(army)),w.cfg.races[c.local],Continent.Insignia.specialty(w,c.id)],20,137,370,38,17,ICE,1,box)
 	var via=false
 	if w.hex.is_empty():
 		var route=route_to_selected()
@@ -2624,7 +2623,7 @@ func hex_preview():
 	var hostile=hex_quote.get("hostile",false)
 	var color=PINK if hostile else ICE
 	var caption="野外停留" if t.cost>0 else "禁止通行"
-	if city: caption=("中立" if c.owner<0 else w.cfg.races[c.owner])+"   ·   "+w.specialty(c.id)
+	if city: caption=("中立" if c.owner<0 else w.cfg.races[c.owner])+"   ·   "+Continent.Insignia.specialty(w,c.id)
 	elif a: caption="野战拦截   ·   预计第 %d 轮抵达"%w.Raids.eta(w,a)
 	elif t.cost>0: caption+="   ·   进入需 %d 点"%t.cost
 	ui.label(caption,17,79,376,42,18,color,1,box)
