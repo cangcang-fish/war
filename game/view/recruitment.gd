@@ -105,7 +105,7 @@ class StockStrip extends Control:
 				else:
 					hud.text("×%d"%p.hand[id],94,14,37,31,15,MINT,1,node)
 					hud.text(u.name,6,76,node.size.x-12,24,14 if u.name.length()<8 else 12,HUD.PALE,1,node)
-				var tag="　"+HUD.CardFace.Marks.GROUND_NAME if flags==HUD.CardFace.Marks.GROUND else ""
+				var tag="　"+HUD.CardFace.Marks.describe(flags) if flags else ""
 				node.tooltip_text="%s　×%d%s\n%s"%[u.name,p.hand[id],tag,HUD.CardFace.skill_text(u)]
 			else:
 				node=ShopCard.new()

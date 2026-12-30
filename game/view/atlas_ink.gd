@@ -76,25 +76,14 @@ static func miniature(ui,parent,texture,x,y,d,spell=false):
 static func class_badges(n,unit):
 	var mask=Marks.for_unit(unit)
 	if not mask: return
-	var count=0
-	var double=mask==(Marks.FLYING|Marks.MOUNTED)
-	for kind in [Marks.MAGIC,Marks.FLYING,Marks.MOUNTED]:
-		if mask&kind:
-			Marks._badge(n,Vector2(336,42+count*39 if double else 56),18 if double else 22,kind)
-			count+=1
-	n.draw_set_transform(Vector2.ZERO)
-	if mask!=Marks.GROUND: return
-	# The upper-right tab still describes attack range for ground troops.
-	Marks.paint(n,n.size.x,mask)
-	if unit.range<2: Trim.emblem(n,"swords",Vector2(336,57),1.18,SUN)
-	else:
-		n.draw_set_transform(Vector2(336,57),0,Vector2.ONE)
-		n.draw_arc(Vector2(-13,13),29,-PI*.52,.04,24,SUN,3,true)
-		n.draw_line(Vector2(-14,-16),Vector2(16,14),GOLD,1.65,true)
-		n.draw_line(Vector2(-15,15),Vector2(15,-15),SUN,3,true)
-		Trim.shape(n,[7,-14,17,-17,14,-7],SUN)
-		Trim.shape(n,[-16,9,-9,6,-11,13,-17,17],SUN)
+	# Mobility below the tier. The right tab always shows attack type.
+	Marks.paint(n,n.size.x,mask & (Marks.GROUND|Marks.FLYING|Marks.MOUNTED))
+	var attack=mask & (Marks.RANGED|Marks.MAGIC)
+	if attack:
+		Marks._badge(n,Vector2(336,56),22.,attack)
 		n.draw_set_transform(Vector2.ZERO)
+	else:
+		Trim.emblem(n,"swords",Vector2(336,57),1.18,SUN)
 
 static func medallion(n,tint):
 	var c=n.size*.5
