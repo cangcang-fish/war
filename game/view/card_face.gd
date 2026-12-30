@@ -41,7 +41,7 @@ func configure(data,count,body,digits):
 	fallback=face==null
 	if fallback:
 		face=artwork("back")
-		if marks==Marks.GROUND: marks=0
+		marks=0
 	flat=true
 	focus_mode=FOCUS_NONE
 	texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
