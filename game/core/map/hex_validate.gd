@@ -26,6 +26,7 @@ static func _groups(w,groups,kind:String,seen:Dictionary)->bool:
 static func _city(w,c,node,seen:Dictionary)->bool:
 	if not c is Dictionary or c.get("id")!=node.id or c.get("cell")!=node.cell: return false
 	if c.get("name")!=node.name or c.get("rank")!=node.rank or c.get("local")!=w.cfg.codes.find(node.race): return false
+	if c.has("relief_round") and not w.integer_between(c.relief_round,1,w.cycle): return false
 	var n=w.parties.size()
 	var owned=node.district<n and (node.district!=w.player or node.id==w.cfg.start[w.player])
 	if c.get("born_neutral")!=(not owned): return false
@@ -52,8 +53,14 @@ static func _party(w,p,side:int,seen:Dictionary)->bool:
 	var tile=m.cells[p.king_hex]
 	if tile.cost<=0 or p.get("king")!=tile.city or not w.integer_between(p.get("king_slot"),-1,47): return false
 	if not w.integer_between(p.get("counter"),-1,m.nodes.size()-1) or not w.integer_between(p.get("ap"),0,w.cfg.ap): return false
-	if p.get("raid_tax") not in [0,80] or not w.integer_between(p.get("gold"),0): return false
-	if not w.integer_between(p.get("tax_lands"),0,m.nodes.size()*80) or p.get("tax_base") not in [0,150]: return false
+	if not w.integer_between(p.get("raid_tax"),0,m.nodes.size()*80) or int(p.raid_tax)%80!=0: return false
+	if not w.integer_between(p.get("gold"),0) or not w.integer_between(p.get("tax_cycle"),1,w.cycle): return false
+	if not p.out and p.tax_cycle!=w.cycle: return false
+	if p.has("relief_purchase") and not w.integer_between(p.relief_purchase,1,w.cycle): return false
+	# A previously settled turn retains its old 150 base until the next levy.
+	if p.get("tax_base")!=150 and not w.integer_between(p.get("tax_base"),0,80): return false
+	var top=m.nodes.size()*80 if p.tax_base==150 else w.income_for(m.nodes.size())-80
+	if not w.integer_between(p.get("tax_lands"),0,top if p.tax_base>=80 else 0): return false
 	if not w.integer_between(p.get("losses"),0,5) or not w.integer_between(p.get("repeat_count"),0,4): return false
 	if not p.get("taken") is Dictionary or not p.get("ledger") is Dictionary: return false
 	for key in p.taken:
@@ -61,6 +68,9 @@ static func _party(w,p,side:int,seen:Dictionary)->bool:
 		if not w.integer_between(p.taken[key],1,w.cycle): return false
 	for key in w.ledger():
 		if key!="bought" and not w.integer_between(p.ledger.get(key),0): return false
+	var ledger=p.ledger
+	if ledger.income<p.tax_base+p.tax_lands: return false
+	if p.gold+ledger.recruit+ledger.supply+ledger.upgrade+ledger.site+ledger.magic!=300+ledger.income: return false
 	if not w.valid_inventory(p.get("hand"),w.db.units) or not w.valid_inventory(p.ledger.get("bought"),w.db.units): return false
 	if not _groups(w,p.get("army"),"army",seen): return false
 	var landless=w.lands(side).is_empty()
@@ -162,6 +172,12 @@ static func _report(w)->bool:
 		report=report.duplicate()
 		report.city=0
 	if not w.valid_report(report,w.db.units,w.cities.size(),w.b.serial,w.duel): return false
+	if report.has("relief"):
+		var r=report.relief
+		if w.last_report.city<0 or not r is Dictionary or r.get("team")!=int(not report.defense): return false
+		if not w.integer_between(r.get("waves"),0,3): return false
+		if not w.integer_between(r.get("arrived"),5*r.waves,12*r.waves): return false
+		if not w.integer_between(r.get("lost"),0,r.arrived): return false
 	if report.id>=w.next_battle_id or report.cycle>w.cycle: return false
 	var limit=4+floori(float(report.seconds)/8.)
 	return w.valid_spells(report.get("spells"),limit) and w.valid_spells(report.get("enemy_spells"),limit)
@@ -193,7 +209,7 @@ static func valid(w)->bool:
 	for i in m.players:
 		var p=w.parties[i]
 		if p.ally>=0 and (w.parties[p.ally].ally!=i or w.living()<3): return false
-		if not _stock(w,i): return false
+		if not _stock(w,i) or not w.Recovery.valid(w,i,seen) or not w.Budget.valid_levy(w,p): return false
 		purchases+=p.ledger.bought.get("N11",0)
 	if purchases==0:
 		if w.dragon_ready!=1: return false

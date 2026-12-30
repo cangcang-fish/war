@@ -5,6 +5,10 @@ const Grid=preload("map/hex_grid.gd")
 const Raids=preload("map/hex_raids.gd")
 const Trade=preload("map/hex_trade.gd")
 const Validate=preload("map/hex_validate.gd")
+const Budget=preload("map/hex_budget.gd")
+const Recovery=preload("map/hex_recovery.gd")
+const Relief=preload("city_relief.gd")
+var hex_rules={}
 var hex={}
 var trails={}
 var dispatch_review=[]
@@ -13,6 +17,9 @@ var before_order={}
 var save_blocked=false
 
 func _install_hex(snapshot):
+	if snapshot.get("map_version")!=3: return false
+	if not hex_rules is Dictionary or hex_rules.is_empty(): hex_rules=db.read("profiles/campaign/hex_balance_v1")
+	if not hex_rules is Dictionary or hex_rules.get("revision")!=2: return false
 	if snapshot.is_empty() or not db.enable_neutrals() or not db.enable_combat(): return false
 	map_snapshot=snapshot
 	layout_id=snapshot.layout
@@ -20,11 +27,11 @@ func _install_hex(snapshot):
 	set_seats(snapshot.seats)
 	duel=snapshot.players==2
 	regional_guards=true
-	economy={gold=300,base=150,ap=ROUND_AP,per_city=80,upgrade=[0,240,400,640,960]}
+	economy={gold=300,base=int(hex_rules.income.base_with_land),ap=ROUND_AP,per_city=60,upgrade=[0,240,400,640,960]}
 	cfg.start=snapshot.starts.duplicate()
 	cfg.gold=300
 	cfg.ap=economy.ap
-	cfg.income=80
+	cfg.income=economy.per_city
 	cfg.upgrade=economy.upgrade.duplicate()
 	cfg.cities=[]
 	cfg.local=[]
@@ -61,7 +68,7 @@ func start_sandbox(code:String,players:int,map_seed:int,ai_seed:int):
 		for u in db.units.values():
 			if u.tier==1 and u.id[0]==cfg.codes[i]: army.append(b.make_group(u.id))
 		var k=cfg.start[i]
-		parties.append({army=army,hand={},spells=[],spell_slots=["","","",""],gold=300,ledger=ledger(),
+		parties.append({army=army,hand={},spells=[],spell_slots=["","","",""],gold=300,ledger=ledger(),recovery=Recovery.empty(),
 			tax_base=0,tax_lands=0,taken={},repeat_count=0,king=k,king_hex=map_snapshot.nodes[k].cell,
 			king_slot=-1,ally=-1,invited=false,ap=cfg.ap,out=false,counter=-1,losses=0,raid_tax=0,camped=false})
 	SandboxAI.deal(parties,player,campaign_seed)
@@ -92,6 +99,14 @@ func _lineup(c):
 	for away in Raids.away(self,c.id): troops.erase(away)
 	return troops
 
+func income_for(count:int)->int:
+	if map_snapshot.get("map_version")!=3: return super.income_for(count)
+	return Budget.due(hex_rules.income,count)
+
+func income(side:int)->int:
+	if map_snapshot.get("map_version")!=3: return super.income(side)
+	return Budget.quote(self,side).net
+
 func _open_round():
 	for s in sites.values(): s.sold=false
 	for c in cities:
@@ -109,14 +124,19 @@ func _open_round():
 			c.fixed.append(home)
 	for side in parties.size():
 		var p=parties[side]
-		if p.out: continue
-		turn=side
-		open_turn()
+		if p.out or p.get("tax_cycle",0)==cycle: continue
+		var receipt=Budget.quote(self,side)
+		p.ap=cfg.ap
+		p.invited=false
+		p.ai_prepared=false
 		p.camped=false
-		var penalty=mini(p.raid_tax,p.tax_lands)
-		p.tax_lands-=penalty
-		p.gold-=penalty
-		p.ledger.income-=penalty
+		p.tax_cycle=cycle
+		p.levy=receipt.levy
+		Recovery.grant(p,receipt)
+		p.tax_base=receipt.base
+		p.tax_lands=receipt.lands
+		p.gold+=receipt.net
+		p.ledger.income+=receipt.net
 		p.raid_tax=0
 	turn=player
 	Trade.refresh(self)
@@ -137,20 +157,38 @@ func first_capture_available(c):
 func can_manage(k):
 	return super.can_manage(k) and (hex.is_empty() or (parties[turn].king==k and Trade.active(self)))
 
+func recruit_cost(k,code):
+	if map_snapshot.get("map_version")==3 and Budget.discounted(self,k,code):
+		return parties[turn].gold
+	return super.recruit_cost(k,code)
+
 func buy(k,code):
 	if not hex.is_empty():
 		var card=Trade.card_for(self,code)
 		if card!="": return Trade.buy_promotion(self,k,card)
+		if not db.units.has(code): return false
+		var discounted=recruit_cost(k,code)<db.units[code].price
+		if not super.buy(k,code): return false
+		if discounted: parties[turn].relief_purchase=cycle
+		Recovery.acquired(self,turn,code,discounted)
+		return true
 	return super.buy(k,code)
 
-func camp(ids:Array):
-	var p=parties[player]
-	if not Trade.active(self) or turn!=player or p.ap<1 or p.king>=0 or p.camped or ids.is_empty(): return false
-	var troops=p.army.filter(func(g): return g.id in ids and Legion.cost(g,db)>0)
-	if troops.size()!=ids.size() or not Legion.supply(troops,p,db): return false
-	p.camped=true
-	p.ap-=1
+func station(k,code):
+	if not super.station(k,code): return false
+	if not hex.is_empty():
+		Recovery.deployed(parties[turn],code)
+		Recovery.trim(self,turn)
 	return true
+
+func camp(ids:Array):
+	return Recovery.supply(self,ids,true)
+
+func eliminate(side):
+	super.eliminate(side)
+	if not hex.is_empty():
+		parties[side].recovery.fallen.clear()
+		Recovery.trim(self,side)
 
 func neighbors(k):
 	if hex.is_empty(): return super.neighbors(k)
@@ -314,7 +352,25 @@ func engagement_name():
 func _stock(side):
 	return parties[side].spells if side>=0 else []
 
-# Orders are checkpointed *before* creating any battle copies. Loading a
+func _battle_king(side:int):
+	var g=king(side)
+	if attack.involved and side!=player and map_snapshot.get("map_version")==3:
+		var final_stats=hex_rules.enemy_king.final_battle_stats[g.code]
+		var unit=db.units[g.code].duplicate(true)
+		unit.hp=int(final_stats.hp)
+		unit.atk=float(final_stats.atk)
+		g.battle_unit=unit
+		g.hp=[unit.hp]
+	return g
+
+func relief_text(c)->String:
+	if c.owner<0: return ""
+	if c.get("relief_round",-1)==cycle: return "守方城援  ·  本轮已用"
+	var entries=[]
+	for wave in Relief.plan(self,c): entries.append("%d秒 +%d人"%[wave.seconds,wave.count])
+	return "守方城援  ·  "+"   ".join(entries)
+
+# Orders are checkpointed before creating any battle copies. Loading a
 # deployment rebuilds it from the same inventory and original troop IDs.
 func deploy_pending():
 	var e=hex.pending
@@ -331,13 +387,13 @@ func deploy_pending():
 	var d=[]
 	if e.army>=0: a=column(e.army).troops.duplicate(true)
 	else:
-		a=[king(left)]+parties[left].army.duplicate(true)
+		a=[_battle_king(left)]+parties[left].army.duplicate(true)
 		if left!=player: deploy_ai(left,a,"army",24)
 	if c>=0:
 		d=defense(cities[c]).duplicate(true)
-		if right>=0 and parties[right].king==c: d.push_front(king(right))
+		if right>=0 and parties[right].king==c: d.push_front(_battle_king(right))
 	if e.guard>=0: d+=column(e.guard).troops.duplicate(true)
-	elif c<0: d=[king(right)]+parties[right].army.duplicate(true)
+	elif c<0: d=[_battle_king(right)]+parties[right].army.duplicate(true)
 	if right>=0 and right!=player:
 		deploy_ai(right,d,"extra" if c>=0 else "army",mini(24,d.size()+2))
 	b.defensive=reverse and c>=0
@@ -362,6 +418,12 @@ func commit_encounter():
 	if hex.is_empty() or attack.is_empty() or attack.get("charged",false): return
 	var e=hex.pending
 	attack.charged=true
+	Recovery.commit(self)
+	if attack.city>=0 and b.running:
+		var c=cities[attack.city]
+		if c.owner>=0 and c.owner==attack.defender and c.get("relief_round",-1)!=cycle:
+			c.relief_round=cycle
+			b.relief=Relief.new(0 if attack.reverse else 1,Relief.plan(self,c))
 	if e.army<0: parties[e.side].ap-=e.cost
 	if e.side>=0 and attack.city>=0: Raids.declare_hostile(self,attack.city,e.side)
 
@@ -381,6 +443,7 @@ func retreat_from_formation():
 func _retained(groups):
 	var troops=[]
 	for g in groups:
+		if g.kind=="relief": continue
 		var kept={id=g.id,code=g.code,kind=g.kind,hp=g.hp,slot=g.slot,xp=0}
 		if g.get("home_guard",false): kept.home_guard=true
 		troops.append(kept)
@@ -389,6 +452,7 @@ func _retained(groups):
 func _take(c,side,troops):
 	var old=c.owner
 	c.owner=side
+	c.relief_round=cycle
 	c.up=-1
 	c.fixed=[]
 	c.neutral=[]
@@ -398,6 +462,7 @@ func _take(c,side,troops):
 		if dest>=0: cities[dest].extra.append_array(c.extra)
 	c.extra=[]
 	for g in troops:
+		if g.kind=="relief": continue
 		g.kind="extra"
 		g.slot=-1
 		c.extra.append(g)
@@ -438,6 +503,7 @@ func _settle_city(e,c,won,attacker,defenders):
 		for g in guard.troops: detached[g.id]=true
 		guard.troops=[]
 	for g in defenders:
+		if g.kind=="relief": continue
 		if detached.has(g.id): guard.troops.append(g)
 		elif g.kind=="fixed":
 			if old<0: c.neutral.append(g)
@@ -452,7 +518,7 @@ func _settle_city(e,c,won,attacker,defenders):
 		return
 	if attacker and e.side<0 and c.id not in map_snapshot.packs[attacker.pack]:
 		parties[old].raid_tax+=80
-		note(c.name+" 受到袭扰，下轮城税减少 80 金")
+		note(c.name+" 受到袭扰，下轮从城税中最多抵扣 80 金")
 		Raids.end_order(self,attacker,false,true)
 		return
 	if attacker:
@@ -495,7 +561,10 @@ func finish():
 	var won=b.winner==int(attack.reverse)
 	var first=won and attack.first_capture
 	var pool=capture_pool() if first else []
-	if attack.involved: collect_report()
+	if attack.involved:
+		collect_report()
+		if b.relief: last_report.relief=b.relief.report(b.groups)
+	Recovery.record(self)
 	var results=Legion.resolve(b,false,false)
 	if attack.involved: complete_report(results[0])
 	if attack.reverse: results.reverse()
@@ -516,6 +585,8 @@ func finish():
 		if first:
 			turn=e.side
 			award_capture(c,pool)
+			var code=captures[str(c.id)].code
+			if code!="": Recovery.acquired(self,turn,code)
 			turn=player
 		_settle_city(e,c,won,a,defenders)
 	else: _settle_field(e,won,b.winner==2,a,defenders)
@@ -524,6 +595,7 @@ func finish():
 	hex.pending={}
 	check_end()
 	Raids.reconcile(self)
+	for side in parties.size(): Recovery.trim(self,side)
 	save_blocked=not save()
 	return true
 
@@ -594,6 +666,12 @@ func read_candidate(path:String)->Dictionary:
 	if not candidate._install_hex(snapshot): return {}
 	_migrate_step_cost(state,snapshot)
 	Raids.migrate(state)
+	for p in state.parties:
+		if not p is Dictionary: return {}
+		if not p.has("tax_cycle"):
+			if p.has("recovery") or p.has("levy"): return {}
+			p.tax_cycle=state.cycle
+			p.recovery=Recovery.empty()
 	candidate.rollback(state)
 	if not Trade.consolidate(candidate) or not Validate.valid(candidate): return {}
 	# Saves before v05.42 did not store the round allowance. Preserve the

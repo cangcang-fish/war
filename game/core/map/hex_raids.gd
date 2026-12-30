@@ -606,8 +606,6 @@ static func _prepare(w,side:int):
 	_diplomacy(w,side)
 	_reinforce(w,side)
 	if p.king>=0 and w.cities[p.king].owner==side:
-		for g in p.army:
-			if not g.hp.is_empty() and Legion.cost(g,w.db)>0: Legion.supply([g],p,w.db)
 		Trade.ai(w,side)
 
 # Each army's own timestamp is the saved cursor. A battle can suspend the

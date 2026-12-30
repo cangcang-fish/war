@@ -146,6 +146,8 @@ static func enlist(w,k:int,code:String)->bool:
 	if p.hand.get(code,0)<1: return false
 	p.hand[code]-=1
 	p.army.append(w.b.make_group(code))
+	w.Recovery.deployed(p,code)
+	w.Recovery.trim(w,w.turn)
 	return true
 
 static func groups(w)->Array:
@@ -200,6 +202,7 @@ static func promote(w,code:String,gid:int)->bool:
 		if g.id!=gid: continue
 		if not eligible(w,g,code): return false
 		_upgrade(w,g)
+		w.Recovery.trim(w,w.turn)
 		p.promotions[code]-=1
 		return true
 	return false
@@ -216,6 +219,9 @@ static func ai(w,side:int):
 	equip(p,w.open_slots(side))
 	if not stationed(w,k): return
 	var c=w.cities[k]
+	for g in groups(w):
+		if Legion.cost(g,w.db)>0: w.Recovery.supply(w,[g.id])
+	for item in p.recovery.fallen.duplicate(): w.Recovery.rebuild(w,item.id)
 	var target=5+w.parties.size()
 	var reserve=100
 	# Retain a light field force for the first dispatch even when an early
@@ -228,9 +234,18 @@ static func ai(w,side:int):
 		if w.db.units[code].tier==1: basics.append(code)
 	for i in maxi(0,3-light):
 		if basics.is_empty(): break
-		var code=basics[(light+i)%basics.size()]
-		if p.hand.get(code,0)<1 and (p.gold<w.db.units[code].price or not w.buy(k,code)): break
-		if not enlist(w,k,code): break
+		# Use a held card first. A single unaffordable selection need not
+		# prevent a cheaper local unit from filling a real dispatch slot.
+		var pick=""
+		for j in basics.size():
+			var option=basics[(light+i+j)%basics.size()]
+			if p.hand.get(option,0)>0:
+				pick=option
+				break
+			if pick=="" and w.recruit_cost(k,option)<=p.gold: pick=option
+		if pick=="": break
+		if p.hand.get(pick,0)<1 and not w.buy(k,pick): break
+		if not enlist(w,k,pick): break
 	if c.level<5 and p.gold>=reserve+w.cfg.upgrade[c.level]: w.upgrade(k)
 	var stock=w.shop_codes(k)
 	var available=w.open_slots(side)

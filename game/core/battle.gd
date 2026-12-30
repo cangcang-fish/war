@@ -397,7 +397,7 @@ func rank_offset(code:String,index:int,count:int,team:int)->Vector2:
 func spawn(team,code,center,group={}):
 	var reinforcement = not alive.is_empty() and (tick>0 or group.get("late",false))
 	if reinforcement: rebuild()
-	var u = db.units[code]
+	var u = group.get("battle_unit",db.units[code])
 	var n = group.hp.size() if group.has("hp") else int(u.count)
 	if n<=0: return
 	var first=soldiers.size()

@@ -1,0 +1,101 @@
+{
+  "revision": 2,
+  "scope": {
+    "mode": "hex_sandbox",
+    "map_version": 3,
+    "players": [2, 3, 4],
+    "profile_baseline": "beta4"
+  },
+  "enemy_king": {
+    "require_actual_king_against_human": true,
+    "final_battle_stats": {
+      "HK": {"hp": 2132, "atk": 89.30},
+      "OK": {"hp": 2074, "atk": 131.90},
+      "EK": {"hp": 1752, "atk": 122.90},
+      "UK": {"hp": 2013, "atk": 139.48}
+    }
+  },
+  "city_reinforcement": {
+    "owned_city_defender_only": true,
+    "battles_per_city_per_round": 1,
+    "require_living_non_king": true,
+    "temporary": true,
+    "team_slot_limit_including_king": 24,
+    "skip_wave_if_full": true,
+    "units_by_local_race_and_tier": {
+      "H": {"1": "H11", "2": "H42"},
+      "O": {"1": "O31", "2": "O42"},
+      "E": {"1": "E51", "2": "E12"},
+      "U": {"1": "U11", "2": "U32"}
+    },
+    "count_rounding": "ceil",
+    "waves_by_city_level": {
+      "1": [{"seconds": 12, "tier": 1, "fraction": 0.5}],
+      "2": [{"seconds": 10, "tier": 1, "fraction": 1}],
+      "3": [{"seconds": 8, "tier": 1, "fraction": 1}, {"seconds": 16, "tier": 1, "fraction": 1}],
+      "4": [{"seconds": 8, "tier": 1, "fraction": 1}, {"seconds": 16, "tier": 2, "fraction": 1}],
+      "5": [{"seconds": 8, "tier": 1, "fraction": 1}, {"seconds": 16, "tier": 2, "fraction": 1}, {"seconds": 24, "tier": 2, "fraction": 1}]
+    }
+  },
+  "income": {
+    "landless": 0,
+    "base_with_land": 80,
+    "marginal_city_tax": [
+      {"from_city": 1, "gold": 60},
+      {"from_city": 3, "gold": 40},
+      {"from_city": 7, "gold": 20}
+    ],
+    "raid_deduct_from_city_tax_only": true,
+    "budget_at_one_city": 1500,
+    "marginal_budget": [
+      {"from_city": 2, "gold": 300},
+      {"from_city": 7, "gold": 100}
+    ],
+    "budget_limits_new_income_only": true,
+    "casualty_credit": {
+      "scope": "all_kingdoms",
+      "source": "unpaid_tax_after_raid_and_cash",
+      "cash_formula": "min(B, max(0, C - A))",
+      "carry_formula": "min(previous_valid_balance, F)",
+      "grant_formula": "min(B - I, F - R)",
+      "variables": {
+        "B": "tax_due_after_raid",
+        "C": "budget_cap",
+        "A": "used_budget_before_tax",
+        "I": "cash_income",
+        "F": "sum_of_outstanding_supply_and_rebuild_costs",
+        "R": "valid_carried_credit"
+      },
+      "grants_per_round": 1,
+      "credit_before_cash_on_payment": true,
+      "cash_payout": 0,
+      "unused_credit_limit": "current_outstanding_costs",
+      "permanent_formations_only": true,
+      "survivor_cost": "Legion.cost",
+      "survivor_missing_value_rate": 0.8,
+      "rebuild_cost": "original_unit_full_price",
+      "rebuild_same_unit_only": true,
+      "rebuild_at_owned_city_with_king": true,
+      "rebuild_destination": "army",
+      "rebuilds_per_destroyed_formation": 1,
+      "replaces_previous_injury_on_destruction": true,
+      "disallow_duplicate_recovery": true,
+      "landless_grant": 0,
+      "legacy_balance": 0,
+      "legacy_rebuild_records": []
+    },
+    "budget_includes": ["gold", "army", "extra", "owned_columns_including_returning", "hand", "promotions"],
+    "formation_value": "floor_sum_of_price_times_remaining_health_fraction",
+    "promotion_face_value": {"T2": 60, "T3": 80, "T4": 120, "T5": 180},
+    "emergency_recruit": {
+      "fallback_after_rebuild_check": true,
+      "max_per_kingdom_per_round": 1,
+      "regular_local_tier": 1,
+      "full_price": 100,
+      "only_at_recruitable_owned_city_with_king": true,
+      "requires_empty_army_and_no_troop_cards": true,
+      "requires_insufficient_cash_and_budget_room": true,
+      "cash_payout": 0
+    }
+  }
+}

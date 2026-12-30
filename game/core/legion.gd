@@ -31,7 +31,7 @@ static func promotion_health(u,promoted,before:int)->int:
 static func supply(army,party,db):
 	var price = 0
 	for g in army:
-		if g.kind=="fixed" or g.kind=="king" or g.hp.is_empty(): return false
+		if g.kind in ["fixed","king","relief"] or g.hp.is_empty(): return false
 		price+=cost(g,db)
 	if party.gold<price: return false
 	party.gold-=price
@@ -41,7 +41,7 @@ static func supply(army,party,db):
 
 static func advance(g,db,duel=false):
 	var u = db.units[g.code]
-	if not g.fought or g.kind=="fixed" or u.next=="": return
+	if not g.fought or g.kind in ["fixed","relief"] or u.next=="": return
 	g.xp+=1
 	if g.xp>=u.tier+1:
 		g.code=u.next
@@ -59,11 +59,11 @@ static func advance(g,db,duel=false):
 static func resolve(board,duel=false,auto_promote=true):
 	var result = [[],[]]
 	for g in board.groups:
-		if g.kind=="king" or g.removed or g.live<=0: continue
+		if g.kind in ["king","relief"] or g.removed or g.live<=0: continue
 		if g.entered: g.hp=[]
 		result[g.team].append(g)
 	for s in board.alive:
-		if not s.group.removed and s.group.kind!="king": s.group.hp.append(s.hp)
+		if not s.group.removed and s.group.kind not in ["king","relief"]: s.group.hp.append(s.hp)
 	if auto_promote:
 		for army in result:
 			for g in army: advance(g,board.db,duel)

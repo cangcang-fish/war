@@ -606,7 +606,7 @@ func update_info():
 		speed_button.disabled=b.winner>=0
 	if king_group:
 		var hp=remaining_hp(king_group)
-		var full=b.db.units[king_group.code].hp
+		var full=king_group.get("battle_unit",b.db.units[king_group.code]).hp
 		king_hp.text="生命  %d / %d"%[hp,full]
 		king_meter.size.x=(96. if shared_deployment() else 128.)*clampf(hp/full,0,1)
 	if field.front: front_hud.refresh()
@@ -635,9 +635,11 @@ func update_observation():
 	subhint.text="候补  +%d / +%d"%[b.queues[0].size(),b.queues[1].size()]
 	hint.add_theme_color_override("font_color",HUD.AQUA)
 	if g:
-		var u=b.db.units[g.code]
+		var u=g.get("battle_unit",b.db.units[g.code])
 		var advance=""
-		if g.kind=="king": advance="战中锁格" if b.running else ("单人军团" if b.db.combat_v2 else "国王不能备战")
+		if g.has("battle_unit"): advance="攻击 %.2f"%u.atk
+		elif g.kind=="relief": advance="本战城援"
+		elif g.kind=="king": advance="战中锁格" if b.running else ("单人军团" if b.db.combat_v2 else "国王不能备战")
 		elif g.kind=="fixed": advance="固定守军"
 		elif u.race=="中立": advance="不晋升"
 		elif u.next=="": advance="满阶"
@@ -1545,7 +1547,13 @@ func map_header(p):
 	ui.text("%d"%p.gold,374,3,117,35,25 if p.gold<100000 else 21,HUD.SUN,0,null,"number")
 	var income=int(p.get("tax_base",0))+int(p.get("tax_lands",0))
 	var tax_label=ui.label("购入  −%d"%purchase_cost if purchase!="" else "税收  +%d"%income,374,38,119,25,15,PINK if purchase!="" else Color("7dedbd"),0)
-	if w.duel and purchase=="":
+	if not w.hex.is_empty() and purchase=="":
+		var q=w.Budget.quote(w,w.player)
+		tax_label.text="实收  +%d"%income
+		tax_label.mouse_filter=Control.MOUSE_FILTER_PASS
+		tax_label.tooltip_text="本轮实收 %d 金，新增补兵抵扣 %d\n军费 %d / %d，抵扣余额 %d\n按当前兵力和城池，下轮预计实收 %d 金，新增抵扣 %d"%[income,p.recovery.received,q.used,q.cap,q.carry,q.net,q.grant]
+		tax_label.tooltip_text+="\n"+w.Budget.status_text(p,q)
+	elif w.duel and purchase=="":
 		tax_label.mouse_filter=Control.MOUSE_FILTER_PASS
 		tax_label.tooltip_text="本轮底薪 %d 金  ·  城税 %d 金\n前两城各 80 金，第 3～6 城各 60 金，之后各 40 金。\n按当前领地，下轮预计收入 %d 金。"%[p.tax_base,p.tax_lands,w.income(w.player)]
 	ui.icon("ap",537,35,.96,ICE)
@@ -2025,29 +2033,57 @@ func garrison_panel(box,c,p):
 	else:
 		ui.action("兵种图鉴",20,186,115,41,open_atlas,"plain","book",15,box)
 	ui.action(up,143,186,121,41,upgrade,"on","",15,box).disabled=fee==0 or p.gold<fee or c.up==w.cycle or not w.can_manage(selected)
-	ui.action("全补 %d"%total if total else "无需补给",271,186,117,41,supply_all,"on","",15,box).disabled=total<=0 or total>p.gold or not w.can_manage(selected)
-	var area=ui.place(ScrollContainer.new(),22,278 if via else 249,367,413 if via else 442,box)
+	var sandbox=not w.hex.is_empty()
+	var credit=p.recovery.credit if sandbox else 0
+	var lost=p.recovery.fallen if sandbox else []
+	var cash=maxi(0,total-credit)
+	var all_btn=ui.action("全补 %d"%cash if total else "无需补给",271,186,117,41,supply_all,"on","",15,box)
+	all_btn.disabled=total<=0 or cash>p.gold or not w.can_manage(selected)
+	if sandbox:
+		all_btn.tooltip_text="补给 %d  ·  抵扣 %d  ·  实付 %d 金"%[total,total-cash,cash]
+		ui.label("全补 %d   ·   抵 %d   ·   付 %d 金   ·   待重建 %d 团"%[total,total-cash,cash,lost.size()],14,230,382,32,15,HUD.SUN,1,box)
+		ui.label(w.relief_text(c),14,262,382,28,14,ICE,1,box)
+	var top=296 if sandbox else (278 if via else 249)
+	var area=ui.place(ScrollContainer.new(),22,top,367,691-top,box)
 	area.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	var list=Control.new()
 	area.add_child(list)
-	list.custom_minimum_size=Vector2(348,maxi(100,army.size()*91))
+	list.custom_minimum_size=Vector2(348,maxi(100,(army.size()+lost.size())*91))
+	for i in lost.size():
+		var item=lost[i]
+		var u=w.db.units[item.code]
+		var y=i*91
+		var paid=maxi(0,int(u.price)-credit)
+		ui.portrait(portraits,field.models,item.code,1,y+6,55,68,list,GOLD)
+		ui.text("%s  ·  %d 阶  ·  满编 %d 人"%[u.name,u.tier,u.count],68,y,278,34,16,HUD.SUN,0,list)
+		ui.label("费用 %d   抵 %d\n实付 %d 金"%[u.price,u.price-paid,paid],68,y+33,157,46,14,HUD.PALE,0,list)
+		var restore_btn=ui.action("重建原团",227,y+37,115,38,hex_rebuild.bind(item.id),"on","",15,list)
+		restore_btn.disabled=not w.Recovery.affordable(w,item)
+		restore_btn.tooltip_text="重建后直接加入随军" if not restore_btn.disabled else ("还需 %d 金，可等下轮抵扣"%(paid-p.gold) if paid>p.gold else "已持有同种唯一兵")
+		ui.rect(0,y+85,346,1,Color("776340"),Color.TRANSPARENT,0,list)
 	for i in army.size():
 		var g=army[i]
 		var u=w.db.units[g.code]
 		var kind={"army":"随军","fixed":"守军","extra":"驻军"}[g.kind]
-		var y=i*91
+		var y=(i+lost.size())*91
 		ui.portrait(portraits,field.models,g.code,1,y+6,55,68,list,ICE)
 		ui.text("%s   %s   %d/%d 人"%[kind,u.name,g.hp.size(),u.count],68,y,278,36,16,HUD.PALE,0,list)
 		var xp="固定编制" if g.kind=="fixed" else ("满阶" if u.next=="" else "经验 %d/%d"%[g.xp,u.tier+1])
-		if not w.hex.is_empty() and g.kind!="fixed": xp="布阵时晋升" if u.next!="" else "不可升阶"
+		if not w.hex.is_empty() and g.kind!="fixed":
+			var fee_each=Legion.cost(g,w.db)
+			xp="费用 %d  抵 %d"%[fee_each,mini(fee_each,credit)] if fee_each>0 else "已满编"
 		if g.get("home_guard",false): xp="主城增援"
 		ui.label("生命 %d\n%s"%[Legion.health(g),xp],68,y+35,114,44,13,MUTED,0,list)
 		if g.kind!="fixed":
 			var cost=Legion.cost(g,w.db)
-			ui.action("补给 %d"%cost,182,y+37,93,36,supply.bind([g]),"plain","",14,list).disabled=cost<=0 or cost>p.gold
+			var paid=maxi(0,cost-credit)
+			var btn=ui.action("补给 %d"%paid,182,y+37,93,36,supply.bind([g]),"plain","",14,list)
+			btn.disabled=cost<=0 or paid>p.gold
+			if sandbox:
+				btn.tooltip_text="补给 %d  ·  抵扣 %d  ·  实付 %d 金"%[cost,cost-paid,paid]
 			if p.king==selected: ui.action("驻扎" if g.kind=="army" else "随军",281,y+37,64,36,transfer.bind(g),"plain","",14,list)
 		ui.rect(0,y+85,346,1,Color("4c647b"),Color.TRANSPARENT,0,list)
-	if army.is_empty(): ui.label("城中暂无守军",0,9,346,68,17,MUTED,1,list)
+	if army.is_empty() and lost.is_empty(): ui.label("城中暂无守军",0,9,346,68,17,MUTED,1,list)
 	var site=w.site_at(selected)
 	if not site.is_empty():
 		ui.action("生物招募  ·  "+site.name,22,710,365,48,select.bind(selected,3),"on","",17,box)
@@ -2295,7 +2331,13 @@ func upgrade(): done(w.upgrade(selected))
 func transfer(g): done(w.transfer(selected,g))
 func supply(groups):
 	if not w.can_manage(selected): return
-	done(Legion.supply(groups,w.parties[w.player],w.db))
+	if not w.hex.is_empty():
+		done(w.Recovery.supply(w,groups.map(func(g):return g.id)))
+	else: done(Legion.supply(groups,w.parties[w.player],w.db))
+
+func hex_rebuild(id:int):
+	if mode!="map" or w.hex.is_empty() or not w.can_manage(selected): return
+	done(w.Recovery.rebuild(w,id))
 
 func supply_all():
 	var army=w.cities[selected].extra.duplicate()
@@ -2320,7 +2362,8 @@ func purchase_card(city,code):
 		return
 	if w.save():
 		purchase=code
-		purchase_cost=w.db.units[code].price
+		purchase_cost=previous[0]-p.gold
+	elif not w.hex.is_empty(): w.rollback(hex_before)
 	else:
 		p.gold=previous[0]
 		p.hand.assign(previous[1])
@@ -2373,6 +2416,18 @@ func show_ledger():
 	left.insert(left.size()-1,["购入魔法",-ledger.get("magic",0)])
 	right.insert(4,["携带魔法","%d / 4"%p.spells.size()])
 	right.append(["已占地块",w.sites.values().filter(func(s): return s.owner==w.player).size()+int(w.lair_owner()==w.player)])
+	var q={}
+	if not w.hex.is_empty():
+		q=w.Budget.quote(w,w.player)
+		var r=p.recovery
+		left[2][0]="购兵与晋升牌"
+		left[4][0]="补给与重建实付"
+		if left.size()<8: left.insert(6,["累计使用补兵抵扣",r.spent])
+		right=[["本轮实收  ·  基础 %d + 城税 %d"%[p.tax_base,p.tax_lands],p.tax_base+p.tax_lands],
+			["下轮预计实收  ·  袭扰扣 %d"%q.raid,q.net],["国库 / 实兵（含外派）","%d / %d"%[q.cash,q.troops]],
+			["库存兵牌 / 晋升牌","%d / %d"%[q.cards,q.promotions]],["军费已用 / 额度","%d / %d"%[q.used,q.cap]],
+			["本轮新增 / 预计下轮新增抵扣","%d / %d"%[r.received,q.grant]],["待重建原团","%d 团"%r.fallen.size()],
+			["抵扣余额 / 待补费用","%d / %d"%[q.carry,q.missing]]]
 	for side in 2:
 		var x=80+side*651
 		var table=left if side==0 else right
@@ -2382,6 +2437,11 @@ func show_ledger():
 			ui.label(table[i][0],x+25,y,372,68,22,HUD.PALE,0)
 			var amount=table[i][1]
 			ui.label(str(amount) if amount is String else "%d"%amount,x+388,y,209,68,24,GOLD if i==7 else ICE,2)
+	if q:
+		var rule=w.Budget.status_text(p,q)
+		ui.label(rule,82,773,1276,40,18,HUD.SUN,0)
+		ui.label("超出额度的税款只抵真实战损。扎营或驻城补给时先抵后付，整团阵亡可在己城「守军」重建原团。",82,815,1276,41,17,MUTED,0)
+		return
 	ui.label("本轮实收 %d 金（底薪 %d，城税 %d）。前两城各 80 金，第 3～6 城各 60 金，之后各 40 金。"%[p.tax_base+p.tax_lands,p.tax_base,p.tax_lands] if w.duel else "收入按回合开始时的领地结算。旧版存档从首次载入时起记账。",82,771,1220,54,18,MUTED,0)
 
 func show_report():
@@ -2395,6 +2455,9 @@ func show_report():
 	ui.button("返回沙盘" if w.ended<0 else "返回结局",1190,47,193,50,map_ui if w.ended<0 else proceed,ACTIVE,GOLD)
 	ui.label("战斗 %.1f 秒     我方损失 %d 人     敌方损失 %d 人     战斗编号 %d"%[r.seconds,r.losses[0],r.losses[1],r.id],55,105,1324,55,20,ICE,0)
 	var reward=w.capture_card(r)
+	if r.has("relief"):
+		var a=r.relief
+		ui.label("守方城援   %d 波   ·   到场 %d 人   ·   损失 %d 人"%[a.waves,a.arrived,a.lost],774,149,594,31,16,HUD.SUN,2)
 	if r.get("spells",[]).size()+r.get("enemy_spells",[]).size()>0:
 		ui.label("施放魔法    我方 %d 次    对方 %d 次"%[r.spells.size(),r.enemy_spells.size()],55,149,710,31,16,HUD.MUTED,0)
 	if reward!="":
@@ -2649,7 +2712,9 @@ func hex_preview():
 		ui.rect(26,224,358,6,color,Color.TRANSPARENT,2,box)
 		if split: ui.rect(26,224,split,6,ICE,Color.TRANSPARENT,2,box)
 		var reward=city and hostile and w.first_capture_available(c) and (not c.neutral.is_empty() or (a and a.pack>=0 and not a.troops.is_empty()))
-		var list=hex_scroll(box,245,173 if reward else 214,guards.size()*52)
+		var owned=city and c.owner>=0
+		if owned: ui.label(w.relief_text(c),14,237,382,35,15,HUD.SUN,1,box)
+		var list=hex_scroll(box,278 if owned else 245,181 if owned else (173 if reward else 214),guards.size()*52)
 		if reward:
 			ui.icon("cards",42,443,.68,GOLD,box)
 			ui.text("首次攻占可获得一张参战守军卡",62,422,326,40,16,HUD.SUN,0,box)
@@ -2698,8 +2763,10 @@ func hex_camp(p):
 		ui.label("生命 %d / %d"%[Legion.health(g),w.db.units[g.code].hp*w.db.units[g.code].count],62,y+32,170,28,14,MUTED,0,list)
 		ui.action("%d 金"%fee,231,y+10,106,44,hex_pick.bind(g.id),"on" if chosen else "plain","",16,list)
 	if groups.is_empty(): ui.label("随军已满员",20,285,370,64,18,MUTED,1,box)
-	ui.label("已选 %d 团   ·   补满共需 %d 金"%[camp_ids.size(),sum],20,600,370,44,18,GOLD,1,box)
-	ui.action("确认补给",24,686,362,58,hex_supply,"on","",20,box,1).disabled=sum<=0 or sum>p.gold or p.ap<1 or p.camped
+	var discount=mini(sum,p.recovery.credit)
+	ui.label("已选 %d 团    ·    补给费 %d    ·    可抵 %d"%[camp_ids.size(),sum,p.recovery.credit],20,578,370,41,16,ICE,1,box)
+	ui.label("抵扣 %d    ·    实付 %d 金"%[discount,sum-discount],20,623,370,43,18,GOLD,1,box)
+	ui.action("确认补给",24,686,362,58,hex_supply,"on","",20,box,1).disabled=sum<=0 or sum-discount>p.gold or p.ap<1 or p.camped
 
 func hex_pick(id):
 	if id in camp_ids: camp_ids.erase(id)
@@ -2761,9 +2828,9 @@ func hex_manual():
 	var entries=[
 		["出发","每轮 %d 点行动力。点王冠查看可达范围，按 K 保持倍率定位选王。悬停查看路线总消耗。"%w.cfg.ap],
 		["地形","所有可通行地块每格 1 点。山脉、火山、深水不可走，过河需走桥梁或浅滩。"],
-		["接敌","点击目的地确认。进城只付路费，交叉双剑表示要战斗，跨轮行军不会自动开战。"],
-		["补给","野外扎营花 1 点和金币。驻城补兵只花金币。驻己城可购买手牌，布阵时使用。"],
-		["军情","王国军每轮走 4 格，兽群走 2 格，发令当轮出发。沿红色虚线截击，或回城迎战。"],
+		["接敌","交叉双剑表示要战斗。王国城池每轮首次守城可获 1～3 波临时援军。军团全灭立即战败。"],
+		["补给","野外扎营花 1 点。补兵先抵扣再付金币。驻己城点「守军」可重建原团，抵扣余额见「收支」。"],
+		["军情","发令当轮出发。新派王国军每轮 4 格，兽群 2 格。沿红色虚线截击，按 J 找敌王。"],
 		["领土","占齐辖区三城会改变地貌。其他王国全部出局即胜，末城反攻仍算在场。"]]
 	for i in entries.size():
 		var y=86+i*96

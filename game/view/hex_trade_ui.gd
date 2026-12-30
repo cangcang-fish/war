@@ -180,6 +180,8 @@ func _shop():
 					tile=_promotion(id,x,y,width,p.promotions.get(id,0),false)
 					_txt(Trade.title(id),x-3,y+width*1.4+4,width-52,28,16,HUD.PALE,0)
 				tile.pressed.connect(_choose.bind(index,id))
+			if index==0 and w.recruit_cost(k,id)<cost:
+				_txt("断兵抵扣",0,width*.55,width,36,16,HUD.SUN,1,tile)
 			if id==chosen: _mark(tile)
 			if sold:
 				ui.rect(0,0,width,width*1.4,Color("08162ab8"),EDGE,4,tile)
@@ -232,6 +234,12 @@ func _shop_detail():
 			sub="%d 阶    ·    %s    ·    %d 人"%[u.tier,u.role,u.count]
 			status="兵牌持有  %d 张    ·    布阵时拖至己方空格"%p.hand.get(id,0)
 			hint=u.skill
+			var payable=w.recruit_cost(k,id)
+			if payable<cost:
+				hint="断兵招募  ·  原价 %d 金  ·  城池抵扣 %d 金  ·  实付 %d 金"%[cost,cost-payable,payable]
+				cost=payable
+			elif p.army.is_empty() and p.recovery.fallen.any(func(item): return w.Recovery.affordable(w,item)):
+				hint="可在己城守备面板重建阵亡军团，优先抵扣补兵费。"
 	if p.gold<cost: caption="缺 %d 金"%(cost-p.gold)
 	if sold: caption="本轮已售"
 	if not _present(): caption="须国王驻守己城"
