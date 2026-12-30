@@ -1,6 +1,7 @@
 extends "landscape.gd"
 # The tile deck is coplanar. Roofs, cliffs, woods and props have volume, but
 # they never supply picking coordinates, adjacency or a second movement graph.
+const Volcano=preload("hex_volcano.gd")
 const HexGrid=preload("../core/map/hex_grid.gd")
 const Flex=preload("landscape_mesh.gd").Flex
 const Soil=preload("hex_soil.gdshader")
@@ -149,7 +150,16 @@ func _place_sites(_w):
 				spot=q
 		for k in selected: _reserved[k]=spot
 		scenery.b.cone(spot,-6.4,14.,12.25,6.55,Color("ad9965"),8)
-		_habitat(id,HABITATS[_map.sites[key].kind],spot,13.9)
+		var code=HABITATS[_map.sites[key].kind]
+		_habitat(id,code,spot,13.9)
+		if code=="N07":
+			var site=habitats[id]
+			var part=site.find_child("Habitat",true,false) as MeshInstance3D
+			if part:
+				var paint=part.get_surface_override_material(0)
+				part.mesh=Volcano.new().make_spring(paint,int(_map.map_seed)*100003+cell)
+				part.set_surface_override_material(0,paint)
+				site.height=part.position.y+part.get_aabb().end.y
 	if _map.lair>=0:
 		var p=_xz(center(_map.lair))
 		scenery.nest(p,.65)
@@ -193,6 +203,16 @@ func _basin():
 	var far=3600.
 	water.quad(Vector3(-far,TIDE-1.,-far),Vector3(far,TIDE-1.,-far),
 		Vector3(far,TIDE-1.,far),Vector3(-far,TIDE-1.,far),Color.BLACK)
+	# Open river mouths fade to deep water as the banks recede. Neighbouring
+	# water triangles use the same average at each shared corner.
+	var channels=PackedFloat32Array()
+	channels.resize(_map.cells.size())
+	for cell in _map.cells:
+		if cell.kind not in WET or cell.kind=="sea": continue
+		var banks=0
+		for k in HexGrid.neighbors(_map,cell.id):
+			if _map.cells[k].kind not in WET: banks+=1
+		channels[cell.id]=minf(1.,.07+.46*banks) if cell.kind=="river" else 1.
 	for c in _map.cells:
 		var p=center(c.id)
 		var poly=_rims[c.id]
@@ -201,10 +221,10 @@ func _basin():
 			for k in HexGrid.neighbors(_map,c.id):
 				if _map.cells[k].kind not in WET: shore+=1
 			var depth=0.14 if shore>0 else 0.
-			var body=Color(depth,1. if c.kind!="sea" else .06,1. if c.kind=="ford" else 0.)
+			var body=Color(depth,channels[c.id],1. if c.kind=="ford" else 0.)
 			var edges=[]
 			for i in 6:
-				var rim=Color.BLACK
+				var rim=Color(0.,channels[c.id],0.)
 				var offshore=false
 				for j in [i,(i+5)%6]:
 					var k=_across(c,j)
@@ -212,12 +232,8 @@ func _basin():
 						offshore=true
 						continue
 					if _map.cells[k].kind not in WET: rim.r=1.
-					if _map.cells[k].kind in ["river","bridge","ford"]: rim.g=1.
-				if c.kind!="sea": rim.g=1.
-				# A river exiting the chart fades into the outer sea.
-				if offshore:
-					rim.g=0.
-					if c.kind=="river": body.g=.28
+					rim.g+=channels[k]
+				rim.g=0. if offshore else rim.g/3.
 				edges.append(rim)
 			for i in 6:
 				var down=Vector3.UP*TIDE
@@ -283,7 +299,7 @@ func _basin():
 					var k=_xz(p)+scenery.dir(j*1.257+.65)*(14.+scenery.r()*4.)
 					scenery.peak(k,7.+scenery.r()*6.,(11.+scenery.r()*11.)*relief,false)
 					_sapling(scenery,k+Vector2(1.,5.),9.,Color("315643"),scenery.oak)
-			"volcano": preload("hex_volcano.gd").new().emit_crater(scenery,c.id,_xz(p),_map.map_seed)
+			"volcano": Volcano.new().emit_crater(scenery,c.id,_xz(p),_map.map_seed)
 	_layer(water,_sea,"SeaAndChannels").cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_layer(scenery.b,_land,"CliffsAndPeaks")
 	scenery.finish_effects()

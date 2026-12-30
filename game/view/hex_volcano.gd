@@ -95,3 +95,56 @@ func _channel(left,right,j:int,end:int,stone:Color,fork:bool):
 		else:
 			b.gradient(lower[i],lower[i+1],upper[i+1],palette[i],palette[i+1],palette[i+1])
 			b.gradient(lower[i],upper[i+1],upper[i],palette[i],palette[i+1],palette[i])
+
+# N07 uses the existing landmark base, bounds, paint clock and site ID.
+# This mesh is in Habitat pivot units, not the world units of the peaks.
+func make_spring(surface:Material,seed_value:int)->ArrayMesh:
+	R.seed=seed_value
+	var inner=[]
+	var rim=[]
+	var bank=[]
+	var center=Vector2(-.06,-.02)
+	var fire=to3(center+Vector2(.12,-.1),.23)
+	var edge_heat=[]
+	var stone=Color("462e39").srgb_to_linear()
+	var crust=Color("8e4832").srgb_to_linear()
+	for i in 22:
+		var a=TAU*i/22.
+		var axis=dir(a)
+		var radius=.44+.075*r()+.05*cos(3.*a)
+		edge_heat.append(Color("fc4110").lerp(Color("ff9617"),.44+.4*sin(3.*a-.83)).srgb_to_linear())
+		inner.append(to3(center+axis*radius,.225))
+		rim.append(to3(center+axis*(radius+.14),.25+.1*r()-.07*sin(a)))
+		bank.append(to3(axis*(.89+.09*r()),.015))
+	for i in 22:
+		var k=(i+1)%22
+		b.gradient(fire,inner[i],inner[k],Color("ffdc5e").srgb_to_linear(),edge_heat[i],edge_heat[k])
+		b.gradient(inner[i],rim[i],rim[k],edge_heat[i],crust,stone)
+		b.gradient(inner[i],rim[k],inner[k],edge_heat[i],stone,edge_heat[k])
+		b.quad(bank[i],bank[k],rim[k],rim[i],pick(BASALT).srgb_to_linear())
+		if i%3==1:
+			b.cone(dir(TAU*i/22.)*.91,.01,.11+.08*r(),.025,.14+.12*r(),stone,5,r())
+	# Basalt rafts give the molten surface an irregular waterline.
+	for i in [1,4,9,13,15,20]:
+		var offset=dir(i*TAU/22.)
+		b.cone(center+offset*(.26+r()*.15),.19,.06+.064*r(),.053,.075+r()*.036,stone,5,r())
+	# Leave the front open. Three carved markers have different heights
+	# and narrow, inlaid gold chevrons facing the viewing side.
+	for i in 3:
+		var at=dir([3.47,4.87,5.96][i])*.78
+		var h=.91 if i==1 else .64
+		var low=PackedVector3Array()
+		var top=PackedVector3Array()
+		for j in 5:
+			var u=dir(TAU*j/5.+.93)
+			low.append(to3(at+u*.195,.03))
+			top.append(to3(at+u*.118,h+.04*u.x))
+		b.join_rings(low,top,stone)
+		var gold=Color("ffc15f").srgb_to_linear()
+		for j in 5:
+			b.triangle(top[j],top[(j+1)%5],to3(at,h+.09),gold)
+		for sign_x in [-1.,1.]:
+			var tip=to3(at+Vector2(0.,.145),h-.25)
+			var wing=tip+Vector3(.103*sign_x,.121,-.01)
+			b.quad(tip,wing,wing+Vector3.UP*.054,tip+Vector3.UP*.054,gold)
+	return b.commit(surface)

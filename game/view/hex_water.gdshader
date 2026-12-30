@@ -35,10 +35,9 @@ void fragment() {
 	vec2 uv=xz/vec2(4.,3.);
 	float flecks=shoal_noise(uv);
 	float shoal=bank.r + .14*(flecks-.5);
-	float stepped=mix(shoal,floor(shoal*9.)/9.,.38);
 	vec3 water=mix(vec3(.041,.164,.286),vec3(.045,.326,.57),bank.g);
-	water=mix(water,vec3(.065,.438,.624),smoothstep(.13,.69,stepped));
-	water=mix(water,vec3(.235,.752,.771),smoothstep(.56,.912,stepped));
+	water=mix(water,vec3(.065,.438,.624),smoothstep(.13,.69,shoal));
+	water=mix(water,vec3(.235,.752,.771),smoothstep(.56,.912,shoal));
 	water=mix(water,vec3(.77,.97,.895),smoothstep(.92,1.,shoal));
 	water=mix(water,vec3(.375,.815,.758),.82*bank.b);
 	water+=vec3(.113,.192,.184)*(flecks-.45)*(.12+.4*shoal);
