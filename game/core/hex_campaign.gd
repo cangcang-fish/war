@@ -1,6 +1,6 @@
 extends "campaign.gd"
 
-const ROUND_AP=8
+const ROUND_AP=6
 const Grid=preload("map/hex_grid.gd")
 const Raids=preload("map/hex_raids.gd")
 const Trade=preload("map/hex_trade.gd")
@@ -672,17 +672,24 @@ func read_candidate(path:String)->Dictionary:
 			if p.has("recovery") or p.has("levy"): return {}
 			p.tax_cycle=state.cycle
 			p.recovery=Recovery.empty()
+	# Validate against the saved allowance first. A fresh eight-point save
+	# can legitimately exceed today's cap. Pre-v05.42 saves had four.
+	var previous=state.get("round_ap",4)
+	if previous not in [4,8,ROUND_AP]: return {}
+	candidate.cfg.ap=previous
 	candidate.rollback(state)
 	if not Trade.consolidate(candidate) or not Validate.valid(candidate): return {}
-	# Saves before v05.42 did not store the round allowance. Preserve the
-	# points already spent, without reopening a turn or renewing a camp.
-	var previous=state.get("round_ap",4)
-	if previous not in [4,ROUND_AP]: return {}
 	if previous!=ROUND_AP:
-		for party in state.parties:
-			if party.ap>previous: return {}
-			if party.out or party.counter>=0 or state.ended>=0 or state.hex.phase=="end": continue
-			party.ap+=ROUND_AP-previous
+		var order=state.hex.pending
+		for side in state.parties.size():
+			var party=state.parties[side]
+			if party.out or party.counter>=0 or state.ended>=0 or state.hex.phase=="end":
+				party.ap=mini(party.ap,ROUND_AP)
+				continue
+			# Preserve spent points and the last step of an accepted attack.
+			# commit_encounter charges that step only when combat starts.
+			var reserved=order.cost if order.get("army",0)==-1 and order.side==side else 0
+			party.ap=maxi(reserved,ROUND_AP-(previous-party.ap))
 		state.round_ap=ROUND_AP
 	return {state=state,snapshot=snapshot,profile=state.profile,digest=content.sha256_text()}
 
