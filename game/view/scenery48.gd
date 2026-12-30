@@ -1,4 +1,5 @@
 extends RefCounted
+const Flex=preload("landscape_mesh.gd").Flex
 var b=preload("landscape_mesh.gd").new()
 # Figure 48. Static meshes and the effect batch have independent lifetimes.
 # T is the owning landscape. Only read its height field during map construction.
@@ -63,20 +64,26 @@ func crown(p,h,radius,high,col):
 		b.triangle(loops[2][i],loops[2][j],top,col.lightened(.04+r()*.09))
 
 func tree(p,h,c):
+	var first=b.vertices.size()
 	var v=y(p)
 	b.cone(p,v-1,h*.057,h*.028,h*.77,oak,6)
 	crown(p,v+h*.68,h*.36,h*.45,c)
 	for i in 3:
 		var q=p+dir(i*2.1)*h*.235
 		crown(q,v+h*(.44+.2*r()),h*.247,h*.277,c.darkened(.15*r()))
+	b.flex(first,p,h,Flex.TREE,v)
 
 func flag(p,h,col,s=1.):
+	var pole=b.vertices.size()
 	b.cone(p,h,.30*s,.21*s,11*s,umber,6)
 	b.cone(p,h+11*s,.75*s,0,1.6*s,gold,6)
+	b.flex(pole,p,1.,Flex.FIXED)
+	var first=b.vertices.size()
 	for i in 6:
 		var o=p+Vector2(i*s,sin(i)*s*.53)
 		var a=h+6*s+.45*s*sin(i*.92)
 		b.box(o,a,1.15*s,.46*s,(4.4-.74*maxi(0,i-3))*s,col.lightened(.24) if i!=1 else gold)
+	b.flex(first,p,5.6*s,Flex.FLAG)
 
 func house(p,s,a,tile,white=true,base=null):
 	var h=y(p)+.2 if base==null else base
@@ -123,12 +130,15 @@ func fence(a,d,sz=1.):
 		z=q
 
 func mill(p,s):
+	var first=b.vertices.size()
 	var h=y(p)
 	b.cone(p,h-2,5.34*s,3.85*s,14*s+2,chalk,10)
 	b.cone(p,h+10*s,5.07*s,5.07*s,1.2*s,umber,10)
 	b.cone(p,h+13*s,5.47*s,1.44*s,6*s,copper,10)
 	b.cone(p,h+19*s,1.47*s,.25*s,2*s,gold,8)
 	b.box(p+Vector2.DOWN*4.64*s,h,2.5*s,1.08*s,4.6*s,umber)
+	# The rotating sails have a fixed axle in their own mesh.
+	b.flex(first,p,1.,Flex.FIXED)
 	var back=start_move()
 	for i in 4:
 		var a=.57+i*PI/2
@@ -163,11 +173,13 @@ func farm(p,w,h,a,style=0):
 			var f=to3(d+off,y(d+off)+.41)
 			var l=to3(x+off,y(x+off)+.41)
 			b.quad(t,e,f,l,col.darkened(.21))
+			var first=b.vertices.size()
 			var m=Vector3.UP*(.36+r()*.4)
 			var hi=col.lightened(r()*.24)
 			b.quad(t,t.lerp(e,1.),e.lerp(f,.61)+m,t.lerp(l,.61)+m,hi)
 			b.quad(t.lerp(l,.61)+m,e.lerp(f,.61)+m,f,l,hi.darkened(.03))
 			if r()<.5:b.cone(x,y(x)+.52,.38,.18,.91,col.lightened(.13),4)
+			b.flex(first,x,1.02,Flex.WHEAT,t.y)
 	fence(p-u*w*.51+v*.535*h,p+u*w*.51+v*.535*h,.8)
 	if style==0:fence(p-u*w*.52-v*.5*h,p-u*w*.52+v*.52*h,.83)
 
@@ -506,6 +518,7 @@ func cemetery(p,a):
 		beam(to3(p-u*12+v*d*10,y(p)+2),to3(p+u*12+v*d*10,y(p)+2),.23,Color("32283d"))
 
 func deadwood(p,s):
+	var first=b.vertices.size()
 	var wood=Color("35263e")
 	var h=y(p)
 	var q=to3(p,h)
@@ -520,6 +533,7 @@ func deadwood(p,s):
 		beam(u,w,s*.56,wood)
 		beam(w,w+(v*(r()*6.-3.)+Vector3.UP*4)*s,s*.31,wood)
 		beam(w,w+(v*3+Vector3.UP*1.33)*s,s*.24,wood)
+	b.flex(first,p,19.*s,Flex.TREE,h)
 
 func nest(p,scale):
 	for i in 32:

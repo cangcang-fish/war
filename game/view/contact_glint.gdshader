@@ -7,11 +7,14 @@ uniform float seconds;
 uniform float pixel_scale;
 varying vec4 ink;
 varying float cooling;
+varying float accent;
 void vertex() {
 	vec3 point=(VIEW_MATRIX*vec4(MODEL_MATRIX[3].xyz,1.0)).xyz;
 	float t=(seconds-INSTANCE_CUSTOM.x)/MODEL_MATRIX[1].y;
 	cooling=clamp(t,0.0,1.0);
 	ink=COLOR;
+	float age=seconds-INSTANCE_CUSTOM.x;
+	accent=step(1.5,MODEL_MATRIX[2].z)*(1.-smoothstep(.009,.05,age));
 	if (t<0.0 || t>=1.0) {
 		VERTEX=vec3(0.0,0.0,1.0);
 	} else {
@@ -29,7 +32,9 @@ void fragment() {
 	float edge=exp(-dot(p,p)*4.5);
 	float flash=exp(-dot(p,p)*17.5);
 	float cut=exp(-abs(p.y+p.x*0.27)*18.0-abs(p.x)*2.9);
-	float glow=0.49*edge+0.69*flash+hot*cut;
-	ALBEDO=mix(ink.rgb,min(vec3(1.0),ink.rgb*1.12+vec3(0.37,0.31,0.17)),flash*hot);
-	ALPHA=ink.a*min(glow,1.0)*(1.0-smoothstep(0.13,1.0,cooling));
+	float glow=0.27*edge+0.74*flash+hot*cut;
+	float rim=exp(-abs(p.y+p.x*.27+.14)*8.-abs(p.x)*2.4);
+	vec3 core=mix(ink.rgb,vec3(1.,.988,.921),accent*flash);
+	ALBEDO=mix(ink.rgb*.27,core,smoothstep(.06,.55,glow));
+	ALPHA=ink.a*min(max(glow,.46*rim),1.)*(1.-smoothstep(.13,1.0,cooling));
 }

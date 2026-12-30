@@ -48,7 +48,7 @@ void vertex() {
 			float phase=scatter*6.283+(t+bounce)*(14.0+scatter*31.0);
 			vec3 norm=spin(normalize(NORMAL*vec3(MODEL_MATRIX[2].z,1.0/MODEL_MATRIX[2].z,1.0)),axis,phase);
 			float light=abs(dot(norm,vec3(-0.48,0.80,0.36)));
-			ink.rgb=ink.rgb*(0.48+0.58*light)+vec3(0.36)*pow(light,12.0);
+			ink.rgb=ink.rgb*(0.48+0.58*light)+vec3(0.21)*pow(light,12.0);
 			float aspect=MODEL_MATRIX[2].z;
 			vec3 shape=vec3(1.0/aspect,aspect,1.0);
 			vec3 offset=spin(VERTEX*shape,axis,phase)*size*1.16*(0.65+0.35*fade);
@@ -85,7 +85,7 @@ void fragment() {
 		float core=1.0-smoothstep(0.08,0.48,d);
 		float halo=1.0-smoothstep(0.05,1.0,d);
 		opacity*=head*(1.0-smoothstep(0.26,1.0,UV.x))*(0.71*core+0.34*halo);
-		tint=mix(tint*0.76,min(tint*1.35+vec3(0.21,0.17,0.12),vec3(1.0)),
+		tint=mix(tint*0.76,min(tint*1.13+vec3(0.095,0.064,0.029),vec3(1.0)),
 			heat*(0.38+0.62*core)*(1.0-UV.x));
 	}
 	ALBEDO=tint;

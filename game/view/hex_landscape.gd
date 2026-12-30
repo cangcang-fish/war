@@ -2,6 +2,7 @@ extends "landscape.gd"
 # The tile deck is coplanar. Roofs, cliffs, woods and props have volume, but
 # they never supply picking coordinates, adjacency or a second movement graph.
 const HexGrid=preload("../core/map/hex_grid.gd")
+const Flex=preload("landscape_mesh.gd").Flex
 const Soil=preload("hex_soil.gdshader")
 const PITCH=42.
 const RADIUS=PITCH/1.7320508075688772
@@ -24,6 +25,10 @@ var _enabled=true
 var _near=true
 var _reserved={}
 var _rims=[]
+# Recent tail of the formation, in map coordinates and presentation seconds.
+const WAKE_SIZE=7
+const SETTLE=.54
+var _wake=PackedVector3Array()
 
 func center(cell_id:int)->Vector3:
 	var c=_map.cells[cell_id]
@@ -72,6 +77,7 @@ func build(w,detail:bool=true):
 	habitats.clear()
 	_groups.clear()
 	_regions.clear()
+	_wake.clear()
 	_owners.clear()
 	_reserved.clear()
 	for node in _map.nodes:
@@ -356,11 +362,43 @@ func _stationed(w):
 		groups[idx].resize(24)
 		mat.set_shader_parameter("columns",groups[idx])
 
-func follow_unit(pos:Vector3,rear:Vector3=pos):
+func follow_unit(pos:Vector3,rear:Vector3,time:float):
+	var tail=_xz(rear)
+	var point=Vector3(tail.x,tail.y,time)
+	# Never drag a wake across the board on a skip or a new route.
+	if not _wake.is_empty() and (time-_wake[-1].z>.22 or tail.distance_to(Vector2(_wake[-1].x,_wake[-1].y))>PITCH*.8):
+		_wake.clear()
+	if _wake.size()<2 or time-_wake[-2].z>=.09:
+		_wake.append(point)
+		if _wake.size()>WAKE_SIZE: _wake.remove_at(0)
+	else: _wake[-1]=point
 	for region in _regions:
 		var mat=region.prop_layer.material_override
 		mat.set_shader_parameter("traveller",_xz(pos))
 		mat.set_shader_parameter("trail",_xz(rear-pos))
+
+func wind(time:float):
+	while not _wake.is_empty() and time-_wake[0].z>SETTLE:
+		_wake.remove_at(0)
+	var samples=_wake.duplicate()
+	if not samples.is_empty(): samples.resize(WAKE_SIZE)
+	for region in _regions: _breeze(region,samples,time)
+	for wave in _waves: _breeze(wave.old,samples,time)
+
+func _breeze(region,samples,time):
+	var mat=region.prop_layer.material_override
+	mat.set_shader_parameter("breeze_time",time)
+	mat.set_shader_parameter("wind_strength",(1. if _near else .32) if _enabled else 0.)
+	mat.set_shader_parameter("wake_count",_wake.size())
+	if not _wake.is_empty(): mat.set_shader_parameter("wake",samples)
+
+func still():
+	super.still()
+	_wake.clear()
+	for region in _regions:
+		var mat=region.prop_layer.material_override
+		mat.set_shader_parameter("wake_count",0)
+		mat.set_shader_parameter("wind_strength",0.)
 
 func _remove_region(region):
 	region.prop_layer.hide()
@@ -408,6 +446,8 @@ func idle(time:float,frame:Rect2=Rect2()):
 func _paint_region(idx:int,kind:int,ruled:bool):
 	var art=Scenery.new()
 	art.T=self
+	art.b.windy=true
+	var herbs=RandomNumberGenerator.new()
 	var mat=ShaderMaterial.new()
 	mat.shader=Soil
 	mat.set_shader_parameter("city_a",_points[3*idx])
@@ -458,6 +498,9 @@ func _paint_region(idx:int,kind:int,ruled:bool):
 			"farm": _cropland(art,c,pos,kind,ruled)
 			"city":
 				_foundations(art,pos,ground)
+		if c.kind in ["plain","forest","farm","hill"]:
+			herbs.seed=int(_map.map_seed)*6803+int(c.id)*277
+			_grasses(art.b,herbs,c,pos,kind)
 	art.prop_layer=_layer(art.b,mat,"District%d"%idx)
 	art.prop_layer.material_override=mat
 	art.finish_effects()
@@ -578,13 +621,19 @@ func _hills(art,c,p:Vector2,tone:Color):
 				art.b.cone(ledge,-.3,2.+art.r()*2.7,1.3,h*.44,art.pick(ROCKS),5)
 		for j in (5 if i==0 else 2):
 			var bush=q+drift+art.dir(j*2.4+angle)*radius*(.1+art.r()*.32)
-			art.b.cone(bush,h*.86,.8+art.r()*.72,0.,2.7+art.r()*2.7,Color("395329"),5)
+			var first=art.b.vertices.size()
+			var width=.8+art.r()*.72
+			var height=2.7+art.r()*2.7
+			art.b.cone(bush,h*.86,width,0.,height,Color("395329"),5)
+			art.b.flex(first,bush,height,Flex.TREE,h*.86)
 
 func _sapling(art,p:Vector2,h:float,leaf:Color,bark:Color):
+	var first=art.b.vertices.size()
 	art.b.cone(p,-.3,.72,.48,h*.64,bark,5)
 	art.b.cone(p,h*.22,h*.287,h*.18,h*.32,leaf.darkened(.19),6)
 	art.b.cone(p,h*.46,h*.248,h*.125,h*.29,leaf,6,.32)
 	art.b.cone(p,h*.654,h*.163,0.,h*.4,leaf.lightened(.075),6,.21)
+	art.b.flex(first,p,h,Flex.TREE)
 
 # The camera looks north. Preserve the skyline away from castle approaches.
 func _relief(at:Vector2)->float:
@@ -607,8 +656,10 @@ func _woods(art,c,p:Vector2,kind:int,ruled:bool):
 		if ruled and kind in [1,2] and i%(4 if kind==1 else 2)==0: art.deadwood(q,h*.059)
 		elif i%4==0:
 			if kind==3 and ruled and art.r()<.13: col=Color("e08794")
+			var first=art.b.vertices.size()
 			art.b.cone(q,-.3,.83,.54,h*.69,art.umber,5)
 			art.crown(q,h*.65,h*.37,h*.39,col)
+			art.b.flex(first,q,h,Flex.TREE)
 		else:
 			_sapling(art,q,h,col,art.chalk if ruled and kind==0 else art.oak)
 	if ruled and kind==2: art.fx(p,2.4,32.,12.,Color("acb8e7"),.18,"mist",.27)
@@ -674,6 +725,29 @@ func _clearing(art,c,p:Vector2,kind:int,ruled:bool):
 		elif kind==3: color=Color("fdd2dc") if i%2 else Color("c9ec72")
 		for j in 5:
 			var tuft=patch+art.dir(j*2.4)*(1.5+art.r()*3.)
-			var h=.61+art.r()*1.48
+			var first=art.b.vertices.size()
+			var h=1.04+art.r()*1.63
 			art.b.cone(tuft,-.12,.59,.035,h,Color("385222") if kind!=1 else Color("725029"),4)
 			if j%2==0: art.b.box(tuft,h-.3,.78,.75,.74,color)
+			art.b.flex(first,tuft,h,Flex.GRASS)
+
+# Small fans of cut leaves. Independent seed keeps all landmarks in place.
+func _grasses(batch,rng:RandomNumberGenerator,c,p:Vector2,kind:int):
+	var shades=[Color("385328"),Color("844125"),Color("39384b"),Color("154631")]
+	var tips=[Color("ccde64"),Color("ffc65c"),Color("ada5ca"),Color("88de77")]
+	var phase=rng.randf()*TAU
+	for i in (12 if c.kind=="plain" else 6):
+		var root=p+Vector2.from_angle(phase+i*2.4)*rng.randf_range(3.,19.8)
+		if not _free(c,root): continue
+		var first=batch.vertices.size()
+		var height=rng.randf_range(1.65,3.35)
+		var light=tips[kind].darkened(rng.randf()*.26)
+		for j in 4:
+			var side=j-1.5
+			var x=root.x+side*.43
+			var z=root.y+rng.randf_range(-.42,.42)
+			var foot=Vector3(x,-.045,z)
+			var edge=Vector3(.36,0.,rng.randf_range(-.21,.21))
+			var top=Vector3(x+side*rng.randf_range(.5,1.),height*(1.-.21*absf(side)),z-.41)
+			batch.gradient(foot-edge,top,foot+edge,shades[kind],light,shades[kind])
+		batch.flex(first,root,height,Flex.GRASS)

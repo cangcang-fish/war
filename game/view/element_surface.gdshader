@@ -73,14 +73,14 @@ void fragment(){
 		rgb=mix(body,fire,fire_a)+vec3(.98,.36,.026)*glow;
 		op=max(fire_a+glow,shock*max((dust*.64+shock_lip*.44)*(1.-f),column*(.86+.14*heat)));
 	}else if(family==3){
-		float hit=bell(t-.13,15.)+.39*bell(t-.294,28.)+.68*bell(t-.606,24.);
+		float hit=smoothstep(.028,.13,t)*exp(-max(0.,t-.13)*11.);
 		vec2 q=p+vec2(0.,1.98*lift);
 		float vapor=fb(q*vec2(12.,21.)+vec2(t*8.,t*3.7));
 		float len=length(q*vec2(1.,2.21))+.45*(.44-vapor);
 		float cloud=disk(len,.09,.55)*smoothstep(.27,.6,vapor);
 		rgb=mix(vec3(.019,.032,.083),vec3(.26,.45,.94),vapor)*(.52+hit);
 		rgb+=vec3(.56,.76,1.)*disk(r,.0,.46)*hit;
-		op=cloud*.72+disk(r,0.,.69)*hit*.49;
+		op=cloud*.46+disk(r,0.,.69)*hit*.19;
 	}else if(family==2){
 		float b=smoothstep(.096,.58,t);
 		vec2 pull=g+vec2(.17*b,0.);

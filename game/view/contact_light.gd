@@ -33,7 +33,7 @@ func clear():
 func meteor(point:Vector2,t:float):
 	_queue(Vector3(point.x,.28,point.y),t,METEOR,8.31,1.68,.61,FIRE,Vector3.ZERO,true)
 
-func touch(at:Vector3,dir:Vector2,t:float,kind:int,power:float,skill:bool,card:bool,route:String):
+func touch(at:Vector3,dir:Vector2,t:float,kind:int,power:float,skill:bool,card:bool,route:String,primary:bool):
 	var axis=Vector3(dir.x,0.,dir.y)
 	var col=SUN
 	var type=EDGE
@@ -53,7 +53,7 @@ func touch(at:Vector3,dir:Vector2,t:float,kind:int,power:float,skill:bool,card:b
 			col=ARC
 			time=.39 if route=="M03" else .237
 			range_m=.81
-			energy=3.5
+			energy=2.91
 		Style.FROST:
 			type=ICE
 			col=BLUE
@@ -75,8 +75,8 @@ func touch(at:Vector3,dir:Vector2,t:float,kind:int,power:float,skill:bool,card:b
 				Style.TIDE: col=Color("4dadff")
 		Style.AXE,Style.STONE:
 			col=SUN if route=="H6" else AMBER
-			energy=2.92
-			range_m=.82
+			energy=2.13
+			range_m=.73
 			time=.234
 		Style.STEEL:
 			if not skill and power<1.2: return
@@ -101,6 +101,10 @@ func touch(at:Vector3,dir:Vector2,t:float,kind:int,power:float,skill:bool,card:b
 	if card and route=="M03":
 		energy*=1.69
 		range_m=1.33
+	if not primary:
+		energy*=.32
+		range_m*=.7
+		time*=.68
 	var p=at+Vector3.UP*.12-axis*.052
 	var travel=axis*(.15 if type==EDGE else .035)
 	_queue(p,t,type,energy*scale,range_m*sqrt(scale),time,col,travel,card or skill)
@@ -125,11 +129,9 @@ func _intensity(a,age:float)->float:
 			if age<0.: return .43*pow(clampf(1.+age/.166,0.,1.),3.)
 			return (.29+.71*exp(-age*14.))*(1.-smoothstep(.13,1.,u))
 		FLASH:
-			var echo=.34*(1.-smoothstep(.0,.18,absf(u-.51)))
-			if a.duration>.35: echo+=.69*(1.-smoothstep(.0,.18,absf(u-.855)))
-			return .94*exp(-u*8.)+echo+.065*(1.-u)
+			return (.82*exp(-u*8.)+.18*pow(1.-u,2.))
 		FLAME:
-			return (1.-smoothstep(.0,1.,u))*(.72+.28*exp(-age*16.)+.105*sin(age*52.+a.at.x*18.))
+			return (1.-smoothstep(.0,1.,u))*(.62+.38*exp(-age*16.))
 		ICE: return (.55+.45*smoothstep(.0,.29,u))*(1.-smoothstep(.28,1.,u))
 		_: return (1.-smoothstep(.045,1.,u))*(.55+.45*exp(-u*9.))
 

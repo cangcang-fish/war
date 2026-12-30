@@ -5,6 +5,22 @@ var vertices=PackedVector3Array()
 var normals=PackedVector3Array()
 var colors=PackedColorArray()
 
+# Optional attributes for the hex districts only. One root and phase per
+# plant. Rigid geometry in the same draw has zero flex.
+enum Flex { RIGID, GRASS, TREE, FLAG, WHEAT, FIXED }
+var windy=false
+var roots=PackedVector2Array()
+var weights=PackedVector2Array()
+
+func flex(first:int,p:Vector2,length:float,kind:Flex,base:float=0.):
+	if not windy: return
+	roots.resize(vertices.size())
+	weights.resize(vertices.size())
+	for i in range(first,vertices.size()):
+		var arm=vertices[i].x-p.x if kind==Flex.FLAG else vertices[i].y-base
+		roots[i]=p
+		weights[i]=Vector2(kind,0. if kind==Flex.FIXED else clampf(arm/length,0.,1.))
+
 func triangle(a:Vector3,b:Vector3,c:Vector3,tint:Color):
 	gradient(a,b,c,tint,tint,tint)
 
@@ -68,6 +84,13 @@ func commit(material:Material)->ArrayMesh:
 		arrays[Mesh.ARRAY_VERTEX]=vertices
 		arrays[Mesh.ARRAY_NORMAL]=normals
 		arrays[Mesh.ARRAY_COLOR]=colors
+		if not roots.is_empty():
+			roots.resize(vertices.size())
+			weights.resize(vertices.size())
+			arrays[Mesh.ARRAY_TEX_UV]=roots
+			arrays[Mesh.ARRAY_TEX_UV2]=weights
+			roots=PackedVector2Array()
+			weights=PackedVector2Array()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 		mesh.surface_set_material(0,material)
 		vertices=PackedVector3Array()

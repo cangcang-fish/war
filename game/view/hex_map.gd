@@ -363,12 +363,7 @@ func _party_group(i,cell):
 	var rider=riders[i]
 	rider.position=terrain.center(cell)
 	rider.escorts.clear()
-	_add_escorts(i,cell,0,2)
-
-func _add_escorts(i,cell,start_slot,end_slot):
-	var rider=riders[i]
-	var party=w.parties[i]
-	for j in range(start_slot,mini(end_slot,party.army.size())):
+	for j in mini(2,party.army.size()):
 		var key="g%d.%d"%[i,j]
 		var code=party.army[j].code
 		_model(key,code,cell,Vector3.ZERO,13.,rider)
@@ -408,7 +403,6 @@ func play_path(steps):
 	var route=PackedVector3Array()
 	for cell in steps: route.append(terrain.center(cell))
 	if not riders.has(w.player): _party_group(w.player,steps[0])
-	_add_escorts(w.player,steps[0],2,4)
 	riders[w.player].begin(route,camera.zoom)
 
 func watch_column(id,steps):
@@ -421,7 +415,8 @@ func watch_column(id,steps):
 func _process(delta):
 	if not w: return
 	tick+=delta
-	clock+=delta
+	var motion=camera.get("motion",true)
+	if motion: clock+=delta
 	if moving:
 		var pos:Vector3
 		if marching_id<0:
@@ -440,13 +435,16 @@ func _process(delta):
 				if unit[2]: unit[2].advance(delta)
 		if marching_id<0:
 			var group=riders[w.player]
-			terrain.follow_unit(pos,group.rear_center)
+			terrain.follow_unit(pos,group.rear_center,clock)
 			camera.focus=Vector2(group.camera_target.x,group.camera_target.z)
 		else:
-			terrain.follow_unit(pos)
+			terrain.follow_unit(pos,pos,clock)
 			camera.focus=Vector2(pos.x,pos.z)
 		_project()
-		tick=0.
+		if motion:
+			terrain.wind(clock)
+			if tick>=.055: terrain.idle(clock,_visible_area())
+		if tick>=.055: tick=0.
 		if anim>=march.size()-1:
 			moving=false
 			if marching_id<0: app.hex_arrived()
@@ -454,18 +452,22 @@ func _process(delta):
 				marching_id=-1
 				app.hex_after_watch()
 		return
-	if not camera.get("motion",true):
+	if not motion:
 		tick=0.
 		return
 	if tick<.055: return
-	var span=size/Vector2(1.,slope)/camera.zoom
-	var visible_area=Rect2(camera.focus-span*.5,span).grow(90.)
+	var visible_area=_visible_area()
+	terrain.wind(clock)
 	for rider in riders.values():
 		if visible_area.has_point(Vector2(rider.position.x,rider.position.z)):
 			rider.player.advance(tick)
 	tick=0.
 	terrain.idle(clock,visible_area)
 	viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+
+func _visible_area()->Rect2:
+	var span=size/Vector2(1.,slope)/camera.zoom
+	return Rect2(camera.focus-span*.5,span).grow(90.)
 
 func _txt(pos,caption,px,tint=HUD.PALE):
 	var wide=font.get_string_size(caption,0,-1,px).x

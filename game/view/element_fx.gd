@@ -218,16 +218,12 @@ func strike(e,p,k,t,a):
 	var at=p+Vector2.UP*12.*k
 	var top=p+Vector2(3.,-198.*lift)*k
 	var age=(t-impact_delay(e,0))*DURATION
-	if age<-.026: return
-	var after=age-.333
-	var weight=1.-smoothstep(.043,.193,age)
-	var echo=smoothstep(-.044,.0,after)*(1.-smoothstep(.0,.119,after))
-	var light=a*(weight+echo*.79)*smoothstep(-.026,.0,age)
-	if light<.013: return
-	var seed=e.serial*5+(2 if echo>0. else 0)
-	var time=maxf(0.,after if echo>0. else age)
-	Discharge.draw(self,top,at,Color("697cff"),k*1.53,time,seed,light,not compact)
-	_glow(at,31.*k,Color("9be9ff"),light*.8)
+	if age<0.: return
+	var light=a*(1.-smoothstep(.009,.2,age))*smoothstep(-.026,.0,age)
+	if light<.013 or field.atmosphere.running: return
+	var seed=e.serial*5
+	Discharge.draw(self,top,at,Color("697cff"),k*1.53,age,seed,light,not compact)
+	_glow(at,24.*k,Color("9be9ff"),light*.24)
 	for j in (2 if compact else 5):
 		var v=Vector2.from_angle(j*2.4+sin(float(seed)))
 		var end=p+v*Vector2(31.,31.*squash)*k*(.73+.42*sin(3.3*j))
@@ -333,9 +329,9 @@ func chain(e,k,t,a):
 		var q=_screen(e.positions[i])+Vector2.UP*13.*k
 		var pulse=1.-smoothstep(.044,.38,local)
 		if pulse>.015:
-			if i>0 and previous.distance_squared_to(q)>1.:
+			if not field.atmosphere.running and i>0 and previous.distance_squared_to(q)>1.:
 				Discharge.draw(self,previous,q,Color("468aff"),k*1.22,local*DURATION,e.serial+i*5,a*pulse,not compact)
-			_glow(q,(9.+15.*pulse)*k,Color("69d2ff"),a*pulse)
+			_glow(q,(7.+11.*pulse)*k,Color("69d2ff"),a*pulse*.28)
 		previous=q
 
 func briars(e,p,k,t,a):
