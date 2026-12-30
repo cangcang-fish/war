@@ -94,7 +94,7 @@ func between_steps(models):
 
 func sync(field,sim,after:float=0.0):
 	var front = field.front and sim.running and not field.gallery
-	_fill.visible = front
+	_fill.visible = front or (field.mustering and field.show_effects)
 	var n = 0
 	if sim.running:
 		if sim.alive.size()>_contacts.instance_count:
@@ -134,7 +134,10 @@ func sync(field,sim,after:float=0.0):
 				var pos = corner+field.preview.offset_for(group.code,i,amount,sim,group.team)
 				var radius=.121 if flying else .084
 				if sim.db.combat_v2: radius=.075*sim.db.units[group.code].stature*(1.18 if flying else 1.)
-				_foot(n,pos,radius,Color.TRANSPARENT,1. if flying else 0.)
+				var ink=Color.TRANSPARENT
+				if field.mustering:
+					ink=TRACKED if group.id==field.highlight else (ALLY if group.team==0 else ENEMY)
+				_foot(n,pos,radius,ink,1. if flying else 0.)
 				n+=1
 	_contacts.visible_instance_count = n
 	# Only the non-combat deployment screen needs an independent wind clock.

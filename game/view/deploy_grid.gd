@@ -4,6 +4,15 @@ extends Control
 # Labels and drag feedback are on the higher HUD canvas.
 var field
 var show_grid = true
+var grid_opacity=1.
+var aiming=false
+var selected=-1
+
+func focus_cell(active:bool,k:int):
+	if active==aiming and selected==k: return
+	aiming=active
+	selected=k
+	queue_redraw()
 var seen = []
 var arcs = []
 const DURATION = .18
@@ -45,14 +54,43 @@ func _shade(top: float,bottom: float,first: Color,last: Color):
 		PackedColorArray([first,first,last,last]))
 
 func _draw():
-	if not field.front:
+	if field.mustering:
+		_shade(0,143,Color("071329aa"),Color("09182200"))
+		_shade(558,738,Color("0b142100"),Color("071329a4"))
+	elif not field.front:
 		_shade(72,193,Color("090f2170"),Color("09182200"))
 		_shade(556,678,Color("0b142100"),Color("07132938"))
 	elif field.watch_mode==0:
 		_shade(0,153,Color("071329bb"),Color("09182200"))
 		_shade(727,900,Color("0b142100"),Color("071329d4"))
-	if show_grid: _draw_grid()
+	if show_grid:
+		if field.mustering: _deployment()
+		else: _draw_grid()
 	for arc in arcs: _lightning(arc.point,arc.age/DURATION)
+
+func _deployment():
+	if grid_opacity<=0.: return
+	# The three central columns remain uninterrupted road, not targets.
+	for side in 2:
+		var x=0 if side==0 else field.Arena.ENEMY
+		var tint=Color("63d5fc") if side==0 else Color("ff8960")
+		var gain=grid_opacity*(.52 if aiming and side else 1.)
+		var polygon=PackedVector2Array()
+		for p in [Vector2(x,0),Vector2(x+4,0),Vector2(x+4,6),Vector2(x,6)]:
+			polygon.append(field.project_ground(p))
+		draw_colored_polygon(polygon,Color(tint,gain*(.102 if aiming and not side else .049)))
+		polygon.append(polygon[0])
+		draw_polyline(polygon,Color(tint,.62*gain),1.35,true)
+		var line=Color(tint,gain*(.58 if aiming and not side else .29))
+		for i in range(1,4):
+			draw_line(field.project_ground(Vector2(x+i,0)),field.project_ground(Vector2(x+i,6)),line,1.,true)
+		for row in range(1,6):
+			draw_line(field.project_ground(Vector2(x,row)),field.project_ground(Vector2(x+4,row)),line,1.,true)
+	if selected>=0 and selected<48 and not aiming:
+		var quad=field.cell_corners(selected)
+		draw_colored_polygon(quad,Color(1.,.84,.36,.1*grid_opacity))
+		quad.append(quad[0])
+		draw_polyline(quad,Color(1.,.82,.43,.88*grid_opacity),1.9,true)
 
 func _draw_grid():
 	# Clip against the footprint on the floor before projecting. The nearest

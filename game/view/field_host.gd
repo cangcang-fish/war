@@ -20,6 +20,7 @@ var chosen={}
 var places={}
 var pool={}
 var flags={}
+var standards=[]
 var battlements=[]
 var colors=["",""]
 var models
@@ -122,6 +123,20 @@ func _flag(race,level,team):
 func _return_flag(flag):
 	flag.hide()
 	pool[flag.get_meta("key")].append(flag)
+
+func place_standard(unit,group,at:Vector2):
+	var race=unit.id.left(1)
+	if standards.size()>=LIMIT or group.kind=="king" or group.live<3: return
+	if not RACES.contains(race) or unit.get("airborne",false): return
+	var level=3 if unit.tier>=5 else (2 if unit.tier>=3 else 1)
+	var flag=_flag(race,level,group.team)
+	var dir=1.-2.*group.team
+	flag.transform=Transform3D(Basis(Vector3.UP,PI*group.team),Vector3(at.x-.047*dir,.016,at.y-.049))
+	standards.append(flag)
+
+func clear_standards():
+	for flag in standards: _return_flag(flag)
+	standards.clear()
 
 func _crests(sim):
 	# A king's banner has priority over the first visible formation.
@@ -229,6 +244,7 @@ func present(sim,time):
 			flag.transform=Transform3D(Basis(Vector3.UP,PI*s.team),Vector3(at.x-.047*dir,.016+lift,at.y-.049))
 
 func reset():
+	clear_standards()
 	for item in flags.values(): _return_flag(item.node)
 	for b in battlements:
 		if b.flag: _return_flag(b.flag)

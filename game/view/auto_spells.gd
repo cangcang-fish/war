@@ -16,6 +16,7 @@ var hover=-1
 var press=-1
 var stamp=-1
 var expanded=false
+var stowed=false
 
 func build(game):
 	app=game
@@ -27,6 +28,10 @@ func build(game):
 		var fx=ui.place(FX.new(),0,0,1440,900)
 		ui.panel.move_child(fx,0)
 		fx.bind_game(app)
+		# Keep automatic casting and the world effects, retire the slot controls.
+		if board.db.combat_v2:
+			hide()
+			set_process(false)
 	queue_redraw()
 
 func active(): return false
@@ -38,7 +43,7 @@ func cancel():
 	queue_redraw()
 
 func _box(i:int)->Rect2:
-	if board.running: return Rect2(918+i*88,774,84,115)
+	if board.running and not stowed: return Rect2(918+i*88,774,84,115)
 	if i<4: return Rect2(18,192+90*i,161,84)
 	return Rect2(202+(i-4)*104,230,98,136)
 
@@ -97,6 +102,7 @@ func handle(event):
 	return true
 
 func _process(_dt):
+	if stowed: return
 	if board.running and board.tick!=stamp:
 		stamp=board.tick
 		queue_redraw()
@@ -111,7 +117,8 @@ func _text(value,x,y,w,color=PAPER,px=15):
 
 func _draw():
 	if not magic: return
-	if not board.running:
+	if board.running and board.db.combat_v2 and not stowed: return
+	if not board.running or stowed:
 		_plate(Rect2(15,148,167,459))
 		_text("自动魔法",15,177,167,GOLD,20)
 		_plate(Rect2(18,555,161,45),expanded or hover==8)
@@ -136,7 +143,7 @@ func _draw():
 		if code!="":
 			var r=Rect2(x+23,y+10,38,54) if board.running else Rect2(x+5,y+6,51,72)
 			draw_texture_rect(Face.artwork(code),r,false,Color.WHITE if live and not used else Color("8591a0"))
-		if board.running:
+		if board.running and not stowed:
 			_text(title,x,y+86,84,PAPER if live else MUTED,13)
 			_text(status,x,y+105,84,tint,13)
 		else:

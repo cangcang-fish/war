@@ -42,6 +42,7 @@ var equipped=[[],[]]
 var unlocked=[0,0]
 var spent=[[false,false,false,false],[false,false,false,false]]
 var wounded=[-1,-1]
+var contact_tick=-1
 
 func bind_slots(left:Array,right:Array,left_count:int,right_count:int):
 	automatic=true
@@ -67,18 +68,24 @@ func arrange(source:int,dest:int,replace=false)->bool:
 	return true
 
 func trigger(b):
-	# Both sides plan before anyone acts. An empty cast still uses its time.
 	for side in 2:
-		var due=[b.tick==0,wounded[side]==b.tick,b.tick==10*b.tps,b.tick>0 and b.tick%(8*b.tps)==0]
-		for slot in unlocked[side]:
-			if not due[slot] or spent[side][slot]: continue
-			if slot!=3: spent[side][slot]=true
-			var code:String=equipped[side][slot]
-			if code.is_empty(): continue
-			var plan=Aim.pick(self,b,side,code)
-			if plan.is_empty(): continue
-			plan.slot=slot
-			_queue(side,code,plan)
+		if wounded[side]==b.tick: _cast_slot(b,side,1)
+		if b.tick==10*b.tps: _cast_slot(b,side,2)
+		if b.tick>0 and b.tick%(8*b.tps)==0: _cast_slot(b,side,3)
+
+func first_contact(b):
+	# Both armies aim from the same field before any damage is settled.
+	for side in 2: _cast_slot(b,side,0)
+
+func _cast_slot(b,side:int,slot:int):
+	if slot>=unlocked[side] or spent[side][slot]: return
+	if slot!=3: spent[side][slot]=true
+	var code:String=equipped[side][slot]
+	if code.is_empty(): return
+	var plan=Aim.pick(self,b,side,code,slot==0)
+	if plan.is_empty(): return
+	plan.slot=slot
+	_queue(side,code,plan)
 
 # A battle owns its serial numbers. Hands refer directly to faction inventories.
 # A confirmed cast removes exactly one slot and never touches the troop hand.
@@ -98,6 +105,7 @@ func bind_battle(id:int,left:Array,right:Array,left_ai:bool,right_ai:bool):
 	unlocked=[0,0]
 	spent=[[false,false,false,false],[false,false,false,false]]
 	wounded=[-1,-1]
+	contact_tick=-1
 	battle_id=id
 	hands=[left,right]
 	ai=[left_ai,right_ai]

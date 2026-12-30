@@ -74,7 +74,7 @@ static func _breaches(b,team:int,foes:Array)->Dictionary:
 			if s.pos.distance_squared_to(ally.pos)<=1.+EPS: result[s.id]=true
 	return result
 
-static func pick(book,b,team:int,code:String)->Dictionary:
+static func pick(book,b,team:int,code:String,opening=false)->Dictionary:
 	var foes=[]
 	for s in b.alive:
 		if book._enemy(s,team) and (code!="M07" or not s.melee): foes.append(s)
@@ -106,7 +106,7 @@ static func pick(book,b,team:int,code:String)->Dictionary:
 			match code:
 				"M01","M10": score+=damage
 				"M02":
-					if b.tick==0 or (s.moving and b.tick>=maxi(s.frost_until,maxi(s.pollen_until,s.slowed_until))): score+=1
+					if opening or b.tick==0 or (s.moving and b.tick>=maxi(s.frost_until,maxi(s.pollen_until,s.slowed_until))): score+=1
 					tie+=1
 				"M04": score+=1
 				"M05":

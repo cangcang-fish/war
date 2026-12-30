@@ -33,6 +33,8 @@ var image: TextureRect
 var overlay
 var grid_lines: MultiMeshInstance3D
 var preview
+var muster=preload("muster.gd").new()
+var mustering=false
 var gallery = false
 var front = false
 var watch_mode = 1
@@ -137,7 +139,7 @@ func _sync_visibility():
 	overlay.visible = image.visible
 	scenery.visible = overlay.visible
 	front_fx.visible = overlay.visible
-	grid_lines.visible = overlay.visible and overlay.show_grid and not front
+	grid_lines.visible = overlay.visible and overlay.show_grid and not front and not wide
 	if not overlay.visible:
 		health_bars.clear()
 		atmosphere.stop()
@@ -183,7 +185,8 @@ func set_view(sim,watch:bool,choice:int):
 		models.set_roster(sim.db)
 		preview.set_roster(sim.db)
 	front=watch
-	grid_lines.visible=overlay.visible and overlay.show_grid and not front
+	mustering=wide and not watch and not gallery and sim!=null and not sim.running
+	grid_lines.visible=overlay.visible and overlay.show_grid and not front and not wide
 	watch_mode=choice
 	camera.projection=Camera3D.PROJECTION_PERSPECTIVE
 	camera.fov=34
@@ -195,12 +198,24 @@ func set_view(sim,watch:bool,choice:int):
 		camera.rotation_degrees=Vector3(-40,0,0)
 		if wide and not front:
 			# Leave the left 182 HUD pixels clear for the four spell slots.
-			camera.rotation_degrees.x=-46.
-			camera.position=Vector3(4.62,0,3)+camera.basis.z*15.92
+			camera.rotation_degrees.x=-muster.PITCH
+			camera.position=muster.FOCUS+camera.basis.z*muster.DISTANCE
 		else:
 			camera.position=Vector3(3.5 if not front else 4.,0,3)+camera.basis.z*(11.85 if not front else 10.85)
 		front_fx.clear()
 	_layout()
+
+func prepare_armies(delta:float,ready:float=0.):
+	if not mustering or gallery or not is_visible_in_tree(): return
+	if show_effects:
+		muster.animate(delta,ready)
+		atmosphere.ambient(muster.clock,Vector2(muster.FOCUS.x,3.),muster.DISTANCE)
+		if landscape.mage.visible: landscape.mage.stand_by(muster.clock)
+
+func open_view(sim):
+	lens.apply(camera,sim,0.)
+	muster.blend(camera,lens)
+	overlay.queue_redraw()
 
 func present_walk(sim,fraction:float,new_sample:bool):
 	if not front or gallery or not sim.running or sim.winner>=0: return
@@ -213,13 +228,20 @@ func present_walk(sim,fraction:float,new_sample:bool):
 
 func follow(sim,delta):
 	if not front or gallery or sim.winner>=0: return
-	if watch_mode==0: lens.apply(camera,sim,delta)
+	if watch_mode==0:
+		lens.apply(camera,sim,delta)
+		if muster.elapsed<muster.OPEN:
+			muster.elapsed=minf(muster.OPEN,muster.elapsed+delta)
+			open_view(sim)
 	elif not sim.paused: director.update(camera,sim,watch_mode,delta)
 	health_bars.present(sim,battle_fx.fraction)
 	if battle_fx.visible and not sim.paused: battle_fx.redraw()
 	if overlay.show_grid or not overlay.arcs.is_empty(): overlay.queue_redraw()
 
 func zoom_overview(sim,amount):
+	if muster.elapsed<muster.OPEN:
+		muster.elapsed=muster.OPEN
+		_layout()
 	if amount==0: lens.reset()
 	else:
 		var uv=image.get_local_mouse_position()/image.size
@@ -235,7 +257,7 @@ func set_grid_visible(enabled: bool):
 	if overlay.show_grid == enabled: return
 	overlay.show_grid = enabled
 	aftermath.set_dim(enabled)
-	grid_lines.visible = overlay.visible and enabled and not front
+	grid_lines.visible = overlay.visible and enabled and not front and not wide
 	overlay.queue_redraw()
 
 func set_gallery(active: bool):
@@ -252,9 +274,9 @@ func _layout():
 	stage.size = Vector2i(maxi(2,roundi(rect_size.x*density)),maxi(2,roundi(rect_size.y*density)))
 	image.size = rect_size
 	image.material = grading if front and watch_mode!=0 and not gallery else null
-	if front and watch_mode==0 and not gallery and atmosphere.running:
+	if not gallery and ((front and watch_mode==0 and atmosphere.running) or (mustering and atmosphere.staged)):
 		image.material=atmosphere.grade
-	image.position = (canvas-rect_size)*.5 + (Vector2.ZERO if gallery or front else CROP)
+	image.position = (canvas-rect_size)*.5 + (Vector2.ZERO if gallery or front or mustering else CROP)
 	overlay.position = (canvas-HUD_SIZE)*.5
 	battle_fx.position=overlay.position
 	battle_fx.size=HUD_SIZE
@@ -503,7 +525,7 @@ func sync(sim,after=0.0):
 	else:
 		if not gallery and aftermath.last_tick>=0: aftermath.reset()
 		battle_fx.reset()
-	atmosphere.host.tents.visible=front and sim.running and not gallery
+	atmosphere.host.tents.visible=(front and sim.running or mustering) and not gallery
 	if overview_fx: atmosphere.host.select_ranks(sim,detailed)
 	else:
 		atmosphere.stop()
@@ -513,19 +535,33 @@ func sync(sim,after=0.0):
 	batches.units.visible_instance_count = 0
 	if not sim.running:
 		ox_contacts.clear()
+		muster.clear()
+		if mustering and show_effects: atmosphere.prepare()
 		var preview_id=-1
 		var cover=[preview.has_cover(sim,0),preview.has_cover(sim,1)]
 		for k in sim.slots:
 			var group = sim.slots[k]
 			var n = group.hp.size()
+			var rear=Vector2.ZERO
+			var best=INF
 			for i in n:
 				var point = _origin(k)+preview.offset_for(group.code,i,n,sim,group.team)
 				preview_id-=1
 				if detailed and preview.pose_at(models,preview_id,group.code,point,group.team,i,cover[group.team]):
-					insignia(point,group.team)
+					if mustering:
+						models.tint(preview_id,2 if group.id==highlight else group.team)
+						muster.remember(models,preview_id,group,i)
+						var rank=point.dot(Vector2(1.-2.*group.team,.36))
+						if rank<best:
+							best=rank
+							rear=point
+					else: insignia(point,group.team)
 					continue
 				var h = 0.24 if group.kind=="king" else 0.13
 				box("units",world(point,preview.level(group.code,cover[group.team],h/2)),Vector3.ONE*h,GOLD if group.kind=="king" else (BLUE if group.team==0 else RED))
+			if mustering and show_effects and best<INF:
+				atmosphere.host.place_standard(sim.db.units[group.code],group,rear)
+		if mustering: prepare_armies(0.)
 		scenery.sync(self,sim,after)
 		return
 	var banners={}

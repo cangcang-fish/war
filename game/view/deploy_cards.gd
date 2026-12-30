@@ -31,6 +31,7 @@ var back
 var next
 var last_slot=-2
 var last_drag=false
+var leaving=0.
 
 func build(game):
 	app=game
@@ -66,6 +67,9 @@ func _page(by):
 		back.disabled=first==0
 		next.disabled=first+2>=spell_nodes.size()
 	queue_redraw()
+
+func selecting():
+	return not held.is_empty()
 
 func active():
 	# Reserved for live combat targeting, which advances the combat clock.
@@ -202,7 +206,7 @@ func _tip(pos,title,line,col):
 
 func _draw():
 	if not magic: return
-	_head(155,338,"兵 种",LIGHT)
+	_head(155,338,"兵 牌",LIGHT)
 	_head(526,444,"晋 升",GOLD)
 	_head(997,216,"魔 法",Color("ddb6ff"))
 	if cards.is_empty(): _text("暂无晋升卡",Vector2(526,802),444,HUD.MUTED)
@@ -213,6 +217,7 @@ func _draw():
 		var p=c.box.position+Vector2(69,3)
 		_plate(Rect2(p,Vector2(31,23)),GOLD)
 		_text("×%d"%stock[c.code],p+Vector2(0,17),31,HUD.PALE,13)
+	if leaving>0.: draw_set_transform(Vector2(-193.*leaving,-246.*leaving))
 	_plate(ROW)
 	_text("自动施法",Vector2(12,174),152,GOLD,20)
 	for i in 4:
@@ -230,6 +235,7 @@ func _draw():
 		var name=Book.CARDS[code].name if code!="" else "待装配"
 		_text(name if unlocked else "%d 级城解锁"%(i+2),pos+Vector2(50,61),92,HUD.PALE if unlocked else HUD.MUTED,14)
 	_text("魔法手牌  %d / 4"%magic.hands[0].size(),Vector2(12,586),152,LIGHT,15)
+	if leaving>0.: return
 	if b.dragging and app.card!="":
 		for k in b.vacancies():
 			if k==app.hover: continue
@@ -254,7 +260,7 @@ func _draw():
 		var pt=app.field.cell_center(app.observed)+Vector2(48,-83)
 		var skill=u.get("active",{}).get("name","")
 		_tip(pt,u.name+"  ·  %d / %d 人"%[g.live,u.count],"生命 %d / %d   %s"%[app.remaining_hp(g),u.hp*u.count,skill],LIGHT)
-	elif app.air_hint.text!="" and not b.dragging:
+	elif app.air_hint.text!="" and not b.dragging and not app.air_hint.text.begins_with("顶栏"):
 		_text(app.air_hint.text.replace("\n","    "),Vector2(235,659),970,LIGHT,15)
 
 func _drag_feedback():

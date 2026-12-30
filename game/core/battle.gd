@@ -972,6 +972,7 @@ func hit(a,b,dist,mult,primary=false):
 
 func impact(a,b,dist,aim:int=-1):
 	if not can_strike(a,b): return
+	if magic.automatic and magic.contact_tick<0: magic.contact_tick=tick
 	a.hits+=1
 	if aim<0: aim=a.aim
 	a.streak = a.streak+1 if a.previous==b.id and a.last_hit_aim==aim else 1
@@ -1056,6 +1057,8 @@ func act(s:Soldier):
 	var dist:float = delta.length()
 	if dist>0: s.facing = delta/dist
 	s.moving = dist>s.reach+0.00001
+	if s.melee and not s.moving and magic.automatic and magic.contact_tick<0:
+		magic.contact_tick=tick
 	if s.station and s.station.task!=Ranks.Task.NONE:
 		if not s.moving: rank_plan.release(s,tick,&"engaged")
 		elif s.station.task==Ranks.Task.APPROACH and s.station.target_pos.distance_to(b.pos)>.120001:
@@ -1126,6 +1129,11 @@ func step():
 		act(s)
 	during_actions=false
 	separate()
+	# A melee reach, a landed shot or a connecting army skill qualifies.
+	# Aiming, launching a projectile and independent wall support do not.
+	if magic.automatic:
+		if magic.contact_tick<0 and waves and not waves.pending.is_empty(): magic.contact_tick=tick
+		if magic.contact_tick==tick: magic.first_contact(self)
 	site.advance(self)
 	if waves: waves.resolve(self)
 	_settle()

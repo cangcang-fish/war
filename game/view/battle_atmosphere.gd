@@ -22,6 +22,7 @@ var recent={}
 var wake={}
 var last=-1
 var running=false
+var staged=false
 var fire
 var lights
 var warmth=ShaderMaterial.new()
@@ -118,7 +119,8 @@ func _billboard(at,w,h):
 	return Transform3D(Basis(Vector3.RIGHT,-.646)*Basis.from_scale(Vector3(w,h,1.)),at)
 
 func stop():
-	if not running: return
+	if not running and not staged: return
+	staged=false
 	if field.landscape.mage.visible: field.landscape.mage.rest()
 	running=false
 	hide()
@@ -141,8 +143,19 @@ func stop():
 	recent.clear()
 	wake.clear()
 
+func prepare():
+	staged=true
+	_light_field()
+	ambient(field.muster.clock,Vector2(4.72,3.),15.82)
+	if field.landscape.mage.visible: field.landscape.mage.rest()
+
 func _start():
 	running=true
+	staged=false
+	host.clear_standards()
+	_light_field()
+
+func _light_field():
 	show()
 	sun.rotation_degrees=Vector3(-26,-128,0)
 	sun.light_color=field.landscape.sky
@@ -251,14 +264,21 @@ func present(sim,fraction):
 	var seconds=(sim.tick+fraction)*sim.dt
 	scatter.present(seconds,field.lens.distance)
 	scatter.ribbons.present(sim,field.battle_fx,seconds)
-	grade.set_shader_parameter("seconds",seconds)
-	grade.set_shader_parameter("offset",field.lens.center*.12)
-	grade.set_shader_parameter("density",field.lens.distance*.14)
-	grade.set_shader_parameter("width_scale",field.image.size.aspect()*.625)
-	field.image.material=grade
-	plume.set_shader_parameter("seconds",seconds)
-	warmth.set_shader_parameter("seconds",seconds)
-	if field.landscape.gate.visible: field.landscape.gate.present(seconds)
+	ambient(seconds+field.muster.clock,field.lens.center,field.lens.distance,seconds)
 	if field.landscape.mage.visible: field.landscape.mage.present(sim.site,seconds,sim.dt,true)
 	shell.present(field.landscape,sim.site,seconds,sim.dt)
-	host.present(sim,seconds)
+	host.present(sim,seconds+field.muster.clock)
+
+func ambient(time:float,center:Vector2,distance:float,particles:float=0.):
+	grade.set_shader_parameter("seconds",time)
+	grade.set_shader_parameter("offset",center*.12)
+	grade.set_shader_parameter("density",distance*.14)
+	grade.set_shader_parameter("width_scale",field.image.size.aspect()*.625)
+	field.image.material=grade
+	# Combat plumes are born on the simulation clock. Torchlight and wind
+	# keep their phase across the signal, without advancing hit particles.
+	plume.set_shader_parameter("seconds",particles)
+	warmth.set_shader_parameter("seconds",time)
+	if field.landscape.gate.visible: field.landscape.gate.present(time)
+	if staged:
+		for mat in host.timers: mat.set_shader_parameter("seconds",time)

@@ -20,9 +20,11 @@ var finish_button
 var quick
 var menu_btn
 var total=0
+var preparing=false
 
-func build(app):
+func build(app,deploy=false):
 	game=app
+	preparing=deploy
 	var ui=game.ui
 	var sim=game.b
 	mouse_filter=MOUSE_FILTER_IGNORE
@@ -36,7 +38,11 @@ func build(app):
 	else:
 		ui.text(round_name,187,3,93,54,17,ui.PALE,1,self)
 	# The crown menu keeps secondary controls off the battlefield.
-	menu_btn=ui.action("战况",302,10,82,39,_menu,"plain","crown",15,self)
+	if preparing:
+		if game.training: ui.action("换阵",302,10,82,39,game.exercise.bind(false,true),"plain","",15,self)
+		else: ui.label("列阵待命",301,9,121,42,18,ui.SUN,1,self)
+	else:
+		menu_btn=ui.action("战况",302,10,82,39,_menu,"plain","crown",15,self)
 	for side in 2:
 		var tint=Color("ffcfbb") if side else Color("bcf2ff")
 		ui.icon("swords" if side else "shield",929 if side else 511,22,.78,tint,self)
@@ -51,12 +57,20 @@ func build(app):
 	for i in Board.SPEEDS.size():
 		var value=Board.SPEEDS[i]
 		speeds.append(ui.action(Board.speed_label(value),1045+i*68,10,64,40,game.set_speed.bind(value),"plain","",15,self))
+	if preparing:
+		clock.text="布 阵"
+		clock.add_theme_font_size_override("font_size",23)
+		pause.disabled=true
+		if game.training: ui.action("百人" if game.stress else "五百人",1319,10,106,40,game.exercise.bind(not game.stress),"plain","",16,self)
+		else: ui.action("快速结算",1319,10,106,40,game.fast_forward,"plain","",16,self)
+		return
 	if game.training:
 		quick=ui.action("重新演武",1319,10,106,40,game.exercise.bind(game.stress),"plain","",16,self)
 	else:
 		quick=ui.action("快速结算",1319,10,106,40,game.fast_forward,"plain","",16,self)
 	radar=ui.place(Radar.new(),21,726,230,149,self)
-	for n in sim.hand.values(): total+=n
+	if not sim.db.combat_v2:
+		for n in sim.hand.values(): total+=n
 	if total>0:
 		ui.icon("cards",403,871,.8,ui.GOLD,self)
 		ui.text("手牌  %d"%total,424,851,91,39,17,ui.PALE,0,self)
@@ -94,6 +108,13 @@ func _style(button,active):
 	if button.get_meta("skin")!=skin:
 		button.set_meta("skin",skin)
 		button.queue_redraw()
+
+func preview(numbers):
+	for side in 2:
+		counts[side].text=str(numbers[side])
+		remaining[side]=1. if numbers[side]>0 else 0.
+	for i in speeds.size(): _style(speeds[i],game.b.speed==Board.SPEEDS[i])
+	queue_redraw()
 
 func refresh():
 	var sim=game.b

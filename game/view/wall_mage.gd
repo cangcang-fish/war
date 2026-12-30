@@ -93,6 +93,10 @@ func station(site,at:Vector3):
 	show()
 	rest()
 
+func stand_by(t:float):
+	if not figure.is_empty():
+		_pose(figure.meta.hit*(.08+.058*sin(t*1.91)),0.)
+
 func rest():
 	if figure.is_empty(): return
 	_pose(0.,0.)

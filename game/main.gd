@@ -70,6 +70,10 @@ var hover=-1
 var expected=-1
 var marker
 var formation_drag
+var deployment_bar
+var retreating=[]
+const DeployCards=preload("view/deploy_cards.gd")
+const FormationPin=preload("view/formation_pin.gd")
 var battle_hand
 var grid_labels: Control
 var view_mode=0
@@ -262,6 +266,10 @@ func exercise(large,formation=false):
 	enter_battle()
 
 func enter_battle():
+	field.muster.elapsed=field.muster.OPEN
+	field.muster.clock=0.
+	field.muster.clear()
+	retreating.clear()
 	b.speed=speed_choice
 	field.battle_fx.reset()
 	field.aftermath.reset()
@@ -276,7 +284,7 @@ func enter_battle():
 func aiming():
 	return is_instance_valid(spell_hand) and spell_hand.is_inside_tree() and spell_hand.active()
 
-func battle_ui():
+func battle_ui(launch=false):
 	spell_hand=null
 	mode="battle"
 	card=""
@@ -289,13 +297,24 @@ func battle_ui():
 	if b.winner<0: after=0.0
 	field.show()
 	field.set_view(b,false,view_mode)
-	field.models.clear()
+	if launch: field.muster.transfer(field.models,b)
+	else:
+		field.muster.clear()
+		field.models.clear()
+		field.muster.elapsed=field.muster.OPEN
+	field.overlay.grid_opacity=1.
 	field.set_preview(b,"",-1)
 	field.highlight=-1
 	ui.clean()
 	labels.clear()
 	bars()
-	battle_header()
+	deployment_bar=null
+	if field.mustering:
+		ui.panel.get_node("Top").hide()
+		ui.panel.get_node("Bottom").modulate.a=.87
+		deployment_bar=ui.place(FrontHUD.new(),0,0,1440,900)
+		deployment_bar.build(self,true)
+	else: battle_header()
 	battle_slots()
 	battle_footer()
 	deploy_controls.clear()
@@ -308,7 +327,7 @@ func battle_ui():
 		ui.panel.move_child(battle_hand,-1)
 		switch_presentation(true)
 	if shared_deployment():
-		spell_hand=ui.place(preload("view/deploy_cards.gd").new(),0,0,1440,900)
+		spell_hand=ui.place(DeployCards.new(),0,0,1440,900)
 		spell_hand.build(self)
 	elif b.running or b.magic.automatic:
 		spell_hand=ui.place(AutoSpells.new() if b.magic.automatic else SpellHand.new(),0,0,1440,900)
@@ -320,6 +339,7 @@ func battle_ui():
 	result=ui.place(Control.new(),467,0,506,391)
 	result.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	result.hide()
+	if launch: field.open_view(b)
 	refresh_battle()
 
 func reset_overview():
@@ -340,7 +360,9 @@ func switch_presentation(watching):
 	for control in deploy_controls: control.visible=not watching
 	front_hud.visible=watching
 	if front_hud.actions.visible: front_hud._menu()
-	battle_hand.set_compact(watching)
+	if b.db.combat_v2 and watching:
+		battle_hand.hide()
+	else: battle_hand.set_compact(watching)
 	field.set_view(b,watching,view_mode)
 	if not watching:
 		for k in labels: update_tag(k,b.slots.get(k),{})
@@ -394,6 +416,10 @@ func sync_battle_grid():
 	var hovered=get_viewport().gui_get_hovered_control()
 	var on_card=mode=="battle" and b.winner<0 and hovered is HUD.CardFace and hovered.get_parent()==battle_hand and hovered.is_visible_in_tree()
 	var show_grid=mode=="battle" and not aiming() and b.winner<0 and (not b.running or b.dragging or on_card)
+	if field.mustering:
+		var selecting=spell_hand is DeployCards and spell_hand.selecting()
+		field.overlay.focus_cell(b.dragging or selecting,hover if b.dragging else (-1 if selecting else observed))
+		show_grid=b.winner<0
 	if field.front:
 		battle_hand.expand_card(hovered if on_card else null)
 		front_hud.tracked.visible=on_card
@@ -405,6 +431,7 @@ func battle_slots():
 	grid_labels.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var red=Board.Arena.ENEMY if b.db.combat_v2 else 5
 	for col in b.arena_width:
+		if field.mustering and col in [4,6]: continue
 		var p=field.project_ground(Vector2(col+.5,0))
 		var color=ICE if col<4 else (MUTED if col<red else PINK)
 		var tag=ui.art("tag",p.x-25,p.y-33,50,21,INK,grid_labels)
@@ -413,6 +440,12 @@ func battle_slots():
 		var p=field.project_ground(Vector2(0,row+.5))
 		ui.icon("diamond",p.x,p.y,.95,Color("71b0cc"),grid_labels)
 		ui.text(str(row+1),p.x-10,p.y-10,20,20,12,HUD.PALE,1,grid_labels,"number")
+	if field.mustering:
+		for k in 48:
+			var pin=ui.place(FormationPin.new(),0,0,40,20,grid_labels)
+			pin.hide()
+			labels[k]=pin
+		return
 	for k in 54:
 		var col=ICE if k>=48 or k%8<4 else PINK
 		var tag=ui.art("tag",0,0,94,20,Color("326981") if col==ICE else Color("924b41"),grid_labels)
@@ -479,7 +512,7 @@ func battle_footer():
 	var spacing=132 if capacity==4 else 157
 	var width=capacity*spacing-16
 	battle_hand=ui.place(HandStrip.new(),(618-width*.5) if expanded else 362,710 if capacity==4 else 692,width,196)
-	battle_hand.build(ui,b.db,b.hand,capacity,spacing,hand_index,start_drag)
+	battle_hand.build(ui,b.db,{} if b.running and b.db.combat_v2 else b.hand,capacity,spacing,hand_index,start_drag)
 	var detail_x=907 if expanded else 700
 	ui.icon("cards",detail_x+17,712 if expanded else 731,.84)
 	ui.text("手牌   %d 张"%count,detail_x+41,690 if expanded else 709,151,44,19,HUD.PALE,0)
@@ -552,21 +585,24 @@ func update_info():
 	if not b.running:
 		air_hint.text=cover_text()
 		if battle_hand.full_capacity>=3 and air_hint.text=="顶栏颜色表示剩余兵力": air_hint.text=""
-	pause_btn.text="继续" if b.paused else "暂停"
-	pause_btn.disabled=not b.running or b.winner>=0
-	info.text="布 阵" if not b.running else ("结 束" if b.winner>=0 else ("暂 停" if b.paused else "交 战"))
-	clock_label.text="%02d:%02d"%[int(b.tick*b.dt/60),int(b.tick*b.dt)%60]
 	var counts=b.counts
 	if not b.running:
 		counts=[0,0]
 		for g in b.groups:
 			if g.kind!="king": counts[g.team]+=g.live
-	for team in 2: counters[team].text=("我方  " if team==0 else "敌军  ")+str(counts[team])
-	for i in speeds.size():
-		var key="on" if Board.SPEEDS[i]==b.speed else "plain"
-		if speeds[i].get_meta("skin")!=key:
-			speeds[i].set_meta("skin",key)
-			speeds[i].queue_redraw()
+	if field.mustering:
+		deployment_bar.preview(counts)
+	else:
+		pause_btn.text="继续" if b.paused else "暂停"
+		pause_btn.disabled=not b.running or b.winner>=0
+		info.text="布 阵" if not b.running else ("结 束" if b.winner>=0 else ("暂 停" if b.paused else "交 战"))
+		clock_label.text="%02d:%02d"%[int(b.tick*b.dt/60),int(b.tick*b.dt)%60]
+		for team in 2: counters[team].text=("我方  " if team==0 else "敌军  ")+str(counts[team])
+		for i in speeds.size():
+			var key="on" if Board.SPEEDS[i]==b.speed else "plain"
+			if speeds[i].get_meta("skin")!=key:
+				speeds[i].set_meta("skin",key)
+				speeds[i].queue_redraw()
 	if king_group:
 		var hp=remaining_hp(king_group)
 		var full=b.db.units[king_group.code].hp
@@ -625,6 +661,12 @@ func observe(k):
 
 func update_tag(k,g,plan):
 	var label=labels[k]
+	if field.mustering:
+		if not g: label.hide()
+		else:
+			var quad=field.cell_corners(k)
+			label.bind(b.db.units[g.code],g,(quad[0]+quad[1])*.5,ui.bold)
+		return
 	var tag=label.get_parent()
 	if b.db.combat_v2 and k>=48:
 		tag.hide()
@@ -675,11 +717,59 @@ func refresh_battle():
 		if not training and not field.front: ui.action("战后结算",1189,706,224,83,finish,"gold","flag",21)
 
 func begin():
+	if mode!="battle" or b.running or b.dragging or aiming(): return
+	if spell_hand is DeployCards and spell_hand.selecting(): return
 	hand_index=battle_hand.offset
-	if b.begin():
-		if not training: w.commit_encounter()
+	if not b.begin():
+		need_troops()
+		return
+	if not training: w.commit_encounter()
+	if not field.mustering or b.winner>=0:
 		battle_ui()
-	else: need_troops()
+		return
+	# Commit once. Retire all card input immediately, including child
+	# buttons, while the existing artwork slides out of the viewport.
+	mode="signal"
+	field.muster.elapsed=0.
+	field.lens.reset()
+	retreating.clear()
+	for item in ui.panel.get_children():
+		_disable_deploy_input(item)
+		if item==deployment_bar: continue
+		if item==spell_hand and item is AutoSpells: item.stowed=true
+		if item.visible:
+			var motion=Vector2.ZERO
+			if item.position.y>=670 or item==battle_hand: motion.y=246.
+			if item==spell_hand:
+				if item is AutoSpells: motion.x=-205.
+				else: motion.y=246.
+			retreating.append([item,item.position,item.modulate.a,motion])
+
+func _disable_deploy_input(item):
+	if item is Control:
+		item.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		item.focus_mode=Control.FOCUS_NONE
+	for child in item.get_children(): _disable_deploy_input(child)
+
+func _signal(delta:float):
+	var cue=field.muster
+	cue.elapsed=minf(cue.elapsed+delta,cue.READY)
+	var t=cue.elapsed/cue.READY
+	var slide=t*t*(2.-t)
+	for entry in retreating:
+		var item=entry[0]
+		item.position=entry[1]+entry[3]*slide
+		item.modulate.a=entry[2]*(1.-smoothstep(.06,.95,t))
+	if spell_hand is DeployCards:
+		spell_hand.leaving=slide
+		spell_hand.queue_redraw()
+	grid_labels.modulate.a=1.-smoothstep(0.,.47,t)
+	field.overlay.grid_opacity=grid_labels.modulate.a
+	field.prepare_armies(delta,t)
+	if t>=1.:
+		retreating.clear()
+		battle_ui(true)
+	else: field.open_view(b)
 
 func start_drag(code,at=Vector2.ZERO):
 	if b.winner>=0 or b.dragging or aiming(): return
@@ -838,6 +928,9 @@ func release_pointer():
 		battle_ui()
 
 func _input(event):
+	if mode=="signal":
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 		left_held=event.pressed
 	var key=event is InputEventKey and event.pressed and not event.echo
@@ -979,6 +1072,9 @@ func window_changed():
 
 func _process(delta):
 	if options or mode=="atlas": return
+	if mode=="signal":
+		_signal(delta)
+		return
 	if mode=="hex_auto":
 		hex_continue()
 		return
@@ -1005,6 +1101,7 @@ func _process(delta):
 		elif b.winner>=0: finish()
 		return
 	if mode!="battle": return
+	if field.mustering: field.prepare_armies(delta)
 	# Hover remains interactive while the battle clock is paused.
 	sync_battle_grid()
 	if b.winner>=0 and processed==b.tick:

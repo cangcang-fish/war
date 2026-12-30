@@ -203,8 +203,6 @@ func begin():
 	evaluate()
 	if magic.automatic and winner<0:
 		magic.lock_slots()
-		magic.trigger(self)
-		if not magic.pending.is_empty(): _settle()
 	return true
 
 func rate():
