@@ -69,7 +69,7 @@ static func valid_levy(w,p)->bool:
 static func status_text(p,q)->String:
 	if q.cap==0: return "无城期间不发税金，也不新增补兵抵扣。"
 	if q.used>=q.cap:
-		if q.missing==0: return "军费已满，暂无战损。占领新城可提高额度。"
+		if q.missing==0: return "军费已满，暂无伤兵。占领新城可提高额度。"
 		return "军费已满，本轮新增 %d 金补兵抵扣，距补满还差 %d 金。"%[p.recovery.received,maxi(0,q.missing-q.carry-p.gold)]
 	return "有城时基础 80 金，前两城各 60 金，第 3～6 城各 40 金，其后各 20 金。"
 
@@ -78,8 +78,6 @@ static func discounted(w,k:int,code:String)->bool:
 	var rule=w.hex_rules.income.emergency_recruit
 	if p.gold>=rule.full_price or p.get("relief_purchase",-1)==w.cycle: return false
 	if not p.army.is_empty() or w.cards(p)>0 or not w.can_recruit(k): return false
-	for item in p.recovery.fallen:
-		if Recovery.affordable(w,item): return false
 	var u=w.db.units[code]
 	if u.tier!=1 or u.price!=rule.full_price or u.get("airborne",false): return false
 	if code[0]!=w.cfg.codes[w.cities[k].local] or code not in w.shop_codes(k): return false

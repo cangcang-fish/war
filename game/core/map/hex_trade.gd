@@ -146,8 +146,6 @@ static func enlist(w,k:int,code:String)->bool:
 	if p.hand.get(code,0)<1: return false
 	p.hand[code]-=1
 	p.army.append(w.b.make_group(code))
-	w.Recovery.deployed(p,code)
-	w.Recovery.trim(w,w.turn)
 	return true
 
 static func groups(w)->Array:
@@ -221,7 +219,6 @@ static func ai(w,side:int):
 	var c=w.cities[k]
 	for g in groups(w):
 		if Legion.cost(g,w.db)>0: w.Recovery.supply(w,[g.id])
-	for item in p.recovery.fallen.duplicate(): w.Recovery.rebuild(w,item.id)
 	var target=5+w.parties.size()
 	var reserve=100
 	# Retain a light field force for the first dispatch even when an early

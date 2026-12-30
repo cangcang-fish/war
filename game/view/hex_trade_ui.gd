@@ -238,8 +238,6 @@ func _shop_detail():
 			if payable<cost:
 				hint="断兵招募  ·  原价 %d 金  ·  城池抵扣 %d 金  ·  实付 %d 金"%[cost,cost-payable,payable]
 				cost=payable
-			elif p.army.is_empty() and p.recovery.fallen.any(func(item): return w.Recovery.affordable(w,item)):
-				hint="可在己城守备面板重建阵亡军团，优先抵扣补兵费。"
 	if p.gold<cost: caption="缺 %d 金"%(cost-p.gold)
 	if sold: caption="本轮已售"
 	if not _present(): caption="须国王驻守己城"

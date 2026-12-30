@@ -170,16 +170,8 @@ func buy(k,code):
 		var discounted=recruit_cost(k,code)<db.units[code].price
 		if not super.buy(k,code): return false
 		if discounted: parties[turn].relief_purchase=cycle
-		Recovery.acquired(self,turn,code,discounted)
 		return true
 	return super.buy(k,code)
-
-func station(k,code):
-	if not super.station(k,code): return false
-	if not hex.is_empty():
-		Recovery.deployed(parties[turn],code)
-		Recovery.trim(self,turn)
-	return true
 
 func camp(ids:Array):
 	return Recovery.supply(self,ids,true)
@@ -187,7 +179,6 @@ func camp(ids:Array):
 func eliminate(side):
 	super.eliminate(side)
 	if not hex.is_empty():
-		parties[side].recovery.fallen.clear()
 		Recovery.trim(self,side)
 
 func neighbors(k):
@@ -564,7 +555,6 @@ func finish():
 	if attack.involved:
 		collect_report()
 		if b.relief: last_report.relief=b.relief.report(b.groups)
-	Recovery.record(self)
 	var results=Legion.resolve(b,false,false)
 	if attack.involved: complete_report(results[0])
 	if attack.reverse: results.reverse()
@@ -577,7 +567,10 @@ func finish():
 		p.army=attackers
 		if not won:
 			if p.counter>=0: eliminate(e.side)
-			elif p.army.is_empty() and not lands(e.side).is_empty(): _place(e.side,cities[_nearest(e.side,p.king_hex)].cell)
+			# walk() left the king on the approach tile. Only a won
+			# siege advances into the city, even if no troops survive.
+			elif e.kind=="field" and p.army.is_empty() and not lands(e.side).is_empty():
+				_place(e.side,cities[_nearest(e.side,p.king_hex)].cell)
 	if e.side>=0:
 		parties[e.side].ledger.attacks+=1
 	if attack.city>=0:
@@ -585,8 +578,6 @@ func finish():
 		if first:
 			turn=e.side
 			award_capture(c,pool)
-			var code=captures[str(c.id)].code
-			if code!="": Recovery.acquired(self,turn,code)
 			turn=player
 		_settle_city(e,c,won,a,defenders)
 	else: _settle_field(e,won,b.winner==2,a,defenders)
@@ -679,6 +670,7 @@ func read_candidate(path:String)->Dictionary:
 	candidate.cfg.ap=previous
 	candidate.rollback(state)
 	if not Trade.consolidate(candidate) or not Validate.valid(candidate): return {}
+	for side in state.parties.size(): Recovery.migrate(candidate,side)
 	if previous!=ROUND_AP:
 		var order=state.hex.pending
 		for side in state.parties.size():

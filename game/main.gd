@@ -2035,37 +2035,24 @@ func garrison_panel(box,c,p):
 	ui.action(up,143,186,121,41,upgrade,"on","",15,box).disabled=fee==0 or p.gold<fee or c.up==w.cycle or not w.can_manage(selected)
 	var sandbox=not w.hex.is_empty()
 	var credit=p.recovery.credit if sandbox else 0
-	var lost=p.recovery.fallen if sandbox else []
 	var cash=maxi(0,total-credit)
 	var all_btn=ui.action("全补 %d"%cash if total else "无需补给",271,186,117,41,supply_all,"on","",15,box)
 	all_btn.disabled=total<=0 or cash>p.gold or not w.can_manage(selected)
 	if sandbox:
 		all_btn.tooltip_text="补给 %d  ·  抵扣 %d  ·  实付 %d 金"%[total,total-cash,cash]
-		ui.label("全补 %d   ·   抵 %d   ·   付 %d 金   ·   待重建 %d 团"%[total,total-cash,cash,lost.size()],14,230,382,32,15,HUD.SUN,1,box)
+		ui.label("全补 %d   ·   抵扣 %d   ·   实付 %d 金"%[total,total-cash,cash],14,230,382,32,15,HUD.SUN,1,box)
 		ui.label(w.relief_text(c),14,262,382,28,14,ICE,1,box)
 	var top=296 if sandbox else (278 if via else 249)
 	var area=ui.place(ScrollContainer.new(),22,top,367,691-top,box)
 	area.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	var list=Control.new()
 	area.add_child(list)
-	list.custom_minimum_size=Vector2(348,maxi(100,(army.size()+lost.size())*91))
-	for i in lost.size():
-		var item=lost[i]
-		var u=w.db.units[item.code]
-		var y=i*91
-		var paid=maxi(0,int(u.price)-credit)
-		ui.portrait(portraits,field.models,item.code,1,y+6,55,68,list,GOLD)
-		ui.text("%s  ·  %d 阶  ·  满编 %d 人"%[u.name,u.tier,u.count],68,y,278,34,16,HUD.SUN,0,list)
-		ui.label("费用 %d   抵 %d\n实付 %d 金"%[u.price,u.price-paid,paid],68,y+33,157,46,14,HUD.PALE,0,list)
-		var restore_btn=ui.action("重建原团",227,y+37,115,38,hex_rebuild.bind(item.id),"on","",15,list)
-		restore_btn.disabled=not w.Recovery.affordable(w,item)
-		restore_btn.tooltip_text="重建后直接加入随军" if not restore_btn.disabled else ("还需 %d 金，可等下轮抵扣"%(paid-p.gold) if paid>p.gold else "已持有同种唯一兵")
-		ui.rect(0,y+85,346,1,Color("776340"),Color.TRANSPARENT,0,list)
+	list.custom_minimum_size=Vector2(348,maxi(100,army.size()*91))
 	for i in army.size():
 		var g=army[i]
 		var u=w.db.units[g.code]
 		var kind={"army":"随军","fixed":"守军","extra":"驻军"}[g.kind]
-		var y=(i+lost.size())*91
+		var y=i*91
 		ui.portrait(portraits,field.models,g.code,1,y+6,55,68,list,ICE)
 		ui.text("%s   %s   %d/%d 人"%[kind,u.name,g.hp.size(),u.count],68,y,278,36,16,HUD.PALE,0,list)
 		var xp="固定编制" if g.kind=="fixed" else ("满阶" if u.next=="" else "经验 %d/%d"%[g.xp,u.tier+1])
@@ -2083,7 +2070,7 @@ func garrison_panel(box,c,p):
 				btn.tooltip_text="补给 %d  ·  抵扣 %d  ·  实付 %d 金"%[cost,cost-paid,paid]
 			if p.king==selected: ui.action("驻扎" if g.kind=="army" else "随军",281,y+37,64,36,transfer.bind(g),"plain","",14,list)
 		ui.rect(0,y+85,346,1,Color("4c647b"),Color.TRANSPARENT,0,list)
-	if army.is_empty() and lost.is_empty(): ui.label("城中暂无守军",0,9,346,68,17,MUTED,1,list)
+	if army.is_empty(): ui.label("城中暂无守军",0,9,346,68,17,MUTED,1,list)
 	var site=w.site_at(selected)
 	if not site.is_empty():
 		ui.action("生物招募  ·  "+site.name,22,710,365,48,select.bind(selected,3),"on","",17,box)
@@ -2335,10 +2322,6 @@ func supply(groups):
 		done(w.Recovery.supply(w,groups.map(func(g):return g.id)))
 	else: done(Legion.supply(groups,w.parties[w.player],w.db))
 
-func hex_rebuild(id:int):
-	if mode!="map" or w.hex.is_empty() or not w.can_manage(selected): return
-	done(w.Recovery.rebuild(w,id))
-
 func supply_all():
 	var army=w.cities[selected].extra.duplicate()
 	if selected==w.parties[w.player].king: army+=w.parties[w.player].army
@@ -2421,12 +2404,12 @@ func show_ledger():
 		q=w.Budget.quote(w,w.player)
 		var r=p.recovery
 		left[2][0]="购兵与晋升牌"
-		left[4][0]="补给与重建实付"
+		left[4][0]="补给实付"
 		if left.size()<8: left.insert(6,["累计使用补兵抵扣",r.spent])
 		right=[["本轮实收  ·  基础 %d + 城税 %d"%[p.tax_base,p.tax_lands],p.tax_base+p.tax_lands],
 			["下轮预计实收  ·  袭扰扣 %d"%q.raid,q.net],["国库 / 实兵（含外派）","%d / %d"%[q.cash,q.troops]],
 			["库存兵牌 / 晋升牌","%d / %d"%[q.cards,q.promotions]],["军费已用 / 额度","%d / %d"%[q.used,q.cap]],
-			["本轮新增 / 预计下轮新增抵扣","%d / %d"%[r.received,q.grant]],["待重建原团","%d 团"%r.fallen.size()],
+			["本轮新增 / 预计下轮新增抵扣","%d / %d"%[r.received,q.grant]],["随军 / 驻军","%d / %d 团"%[p.army.size(),troops]],
 			["抵扣余额 / 待补费用","%d / %d"%[q.carry,q.missing]]]
 	for side in 2:
 		var x=80+side*651
@@ -2440,7 +2423,7 @@ func show_ledger():
 	if q:
 		var rule=w.Budget.status_text(p,q)
 		ui.label(rule,82,773,1276,40,18,HUD.SUN,0)
-		ui.label("超出额度的税款只抵真实战损。扎营或驻城补给时先抵后付，整团阵亡可在己城「守军」重建原团。",82,815,1276,41,17,MUTED,0)
+		ui.label("超出军费额度的税款可抵扣伤兵补给费。扎营或驻城补给时先抵扣，再付金币。",82,815,1276,41,17,MUTED,0)
 		return
 	ui.label("本轮实收 %d 金（底薪 %d，城税 %d）。前两城各 80 金，第 3～6 城各 60 金，之后各 40 金。"%[p.tax_base+p.tax_lands,p.tax_base,p.tax_lands] if w.duel else "收入按回合开始时的领地结算。旧版存档从首次载入时起记账。",82,771,1220,54,18,MUTED,0)
 
@@ -2829,7 +2812,7 @@ func hex_manual():
 		["出发","每轮 %d 点行动力。点王冠查看可达范围，按 K 保持倍率定位选王。悬停查看路线总消耗。"%w.cfg.ap],
 		["地形","所有可通行地块每格 1 点。山脉、火山、深水不可走，过河需走桥梁或浅滩。"],
 		["接敌","交叉双剑表示要战斗。王国城池每轮首次守城可获 1～3 波临时援军。军团全灭立即战败。"],
-		["补给","野外扎营花 1 点。补兵先抵扣再付金币。驻己城点「守军」可重建原团，抵扣余额见「收支」。"],
+		["补给","野外扎营花 1 点，驻己城可在「守军」补给。全灭的军团需重新招募。"],
 		["军情","发令当轮出发。新派王国军每轮 4 格，兽群 2 格。沿红色虚线截击，按 J 找敌王。"],
 		["领土","占齐辖区三城会改变地貌。其他王国全部出局即胜，末城反攻仍算在场。"]]
 	for i in entries.size():
